@@ -154,6 +154,11 @@ type PushOperations interface {
 type PushCanaryOperations interface {
 	PushCanary(context.Context, string, string, json.RawMessage) (json.RawMessage, int, error)
 }
+type RelatedOperations interface {
+	RelatedArticles(context.Context, int64) (json.RawMessage, error)
+	SubmitRelatedFeedback(context.Context, int64, json.RawMessage) (json.RawMessage, error)
+	ListRelatedFeedback(context.Context, string) (json.RawMessage, error)
+}
 
 func (c *Client) Configuration(ctx context.Context, method, group string, body json.RawMessage) (json.RawMessage, error) {
 	if group != "telegram" && group != "viber" && group != "operational" && group != "readiness" {
@@ -595,4 +600,28 @@ var _ AISettingsOperations = (*Client)(nil)
 // Topics reads the bounded shadow operator view.
 func (c *Client) Topics(ctx context.Context, query string) (json.RawMessage, error) {
 	return c.rawJSON(ctx, http.MethodGet, "/topics?"+query, nil, "")
+}
+
+var _ RelatedOperations = (*Client)(nil)
+
+func (c *Client) RelatedArticles(ctx context.Context, articleID int64) (json.RawMessage, error) {
+	if articleID < 1 {
+		return nil, &APIError{Status: 422, Detail: "Invalid article ID"}
+	}
+	return c.rawJSON(ctx, http.MethodGet, fmt.Sprintf("/articles/%d/related", articleID), nil, "")
+}
+
+func (c *Client) SubmitRelatedFeedback(ctx context.Context, articleID int64, body json.RawMessage) (json.RawMessage, error) {
+	if articleID < 1 || len(body) == 0 {
+		return nil, &APIError{Status: 422, Detail: "Invalid feedback request"}
+	}
+	return c.rawJSON(ctx, http.MethodPost, fmt.Sprintf("/articles/%d/related/feedback", articleID), bytes.NewReader(body), "application/json")
+}
+
+func (c *Client) ListRelatedFeedback(ctx context.Context, query string) (json.RawMessage, error) {
+	endpoint := "/related-feedback"
+	if query != "" {
+		endpoint += "?" + query
+	}
+	return c.rawJSON(ctx, http.MethodGet, endpoint, nil, "")
 }

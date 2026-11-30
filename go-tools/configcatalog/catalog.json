@@ -1396,7 +1396,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-domain/cmd/news-domain/main.go:443",
+      "go-domain/cmd/news-domain/main.go:453",
       "go-domain/cmd/news-domain/runtime_config.go:25",
       "go-processing/runner/runner.go:122"
     ],
@@ -1566,7 +1566,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-domain/cmd/news-domain/main.go:431",
+      "go-domain/cmd/news-domain/main.go:441",
       "go-domain/cmd/news-domain/runtime_config.go:25",
       "go-processing/runner/runner.go:121"
     ],
@@ -2070,7 +2070,7 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/cmd/news-domain/main.go:353",
+      "go-domain/cmd/news-domain/main.go:363",
       "go-domain/cmd/news-domain/runtime_config.go:25"
     ],
     "class": "runtime",
@@ -2109,7 +2109,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-domain/cmd/news-domain/healthcheck.go:31",
-      "go-domain/cmd/news-domain/main.go:357",
+      "go-domain/cmd/news-domain/main.go:367",
       "go-domain/cmd/news-domain/runtime_config.go:25"
     ],
     "class": "runtime",
@@ -3009,7 +3009,7 @@
     "migration": "opt in for the semantic shadow pilot",
     "precedence": "selected role manifest, or standalone environment",
     "sources": [
-      "go-domain/cmd/news-domain/semantic_shadow.go:32"
+      "go-domain/cmd/news-domain/semantic_shadow.go:33"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3045,7 +3045,8 @@
     "migration": "opt in for the semantic shadow pilot",
     "precedence": "selected role manifest, or standalone environment",
     "sources": [
-      "go-domain/cmd/news-domain/semantic_shadow.go:29"
+      "go-domain/cmd/news-domain/semantic_shadow.go:30",
+      "go-domain/cmd/news-domain/semantic_shadow.go:68"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3063,7 +3064,8 @@
     "migration": "opt in for the semantic shadow pilot",
     "precedence": "selected role manifest, or standalone environment",
     "sources": [
-      "go-domain/cmd/news-domain/semantic_shadow.go:30"
+      "go-domain/cmd/news-domain/semantic_shadow.go:31",
+      "go-domain/cmd/news-domain/semantic_shadow.go:69"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3081,7 +3083,8 @@
     "migration": "opt in for the semantic shadow pilot",
     "precedence": "selected role manifest, or standalone environment",
     "sources": [
-      "go-domain/cmd/news-domain/semantic_shadow.go:28"
+      "go-domain/cmd/news-domain/semantic_shadow.go:29",
+      "go-domain/cmd/news-domain/semantic_shadow.go:67"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -4301,7 +4304,7 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/cmd/news-domain/main.go:295",
+      "go-domain/cmd/news-domain/main.go:305",
       "go-domain/cmd/news-domain/runtime_config.go:25",
       "go-domain/cmd/news-domain/runtime_config.go:26",
       "go-web/internal/backend/backend.go:113",

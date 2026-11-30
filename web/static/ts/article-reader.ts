@@ -15,6 +15,7 @@ interface ReaderCategory {
   mapped_to?: string;
 }
 interface ReaderArticle {
+  id?: number;
   title?: string;
   summary?: string;
   content?: string;
@@ -49,6 +50,224 @@ interface Window {
   let fallback = '';
   let fallbackAttempted = false;
   let failedImages = new Set<string>();
+  let activeArticleId: number | null = null;
+  let relatedController: AbortController | null = null;
+  let relatedGeneration = 0;
+
+  interface RelatedNewsItem {
+    id: number;
+    title: string;
+    source_name?: string;
+    published_at?: string;
+    article_url: string;
+    token: string;
+  }
+
+  const isSerbianLocale = (): boolean => document.documentElement.lang === 'sr-Latn';
+  const safeInternalArticleURL = (value: unknown): string => {
+    if (typeof value !== 'string') return '';
+    return /^\/article\/\d+(?:\?locale=sr-Latn)?$/.test(value) ? value : '';
+  };
+  const formatRelatedDate = (raw?: string): string => {
+    if (!raw) return '';
+    const parsed = new Date(/(?:Z|[+-]\d\d:\d\d)$/i.test(raw) ? raw : raw + 'Z');
+    if (isNaN(parsed.valueOf())) return '';
+    const pad = (n: number): string => String(n).padStart(2, '0');
+    return `${pad(parsed.getUTCDate())}.${pad(parsed.getUTCMonth() + 1)}.${parsed.getUTCFullYear()}`;
+  };
+  const clearRelated = (preserveRefreshState = false): void => {
+    relatedGeneration++;
+    if (relatedController) {
+      relatedController.abort();
+      relatedController = null;
+    }
+    activeArticleId = null;
+    const section = document.getElementById('articleRelated');
+    const list = document.getElementById('articleRelatedList');
+    const live = document.getElementById('articleRelatedLive');
+    const retry = document.querySelector<HTMLButtonElement>('#articleRelatedRetry');
+    if (list) list.replaceChildren();
+    if (preserveRefreshState) return;
+    if (live) {
+      live.textContent = '';
+      live.hidden = true;
+    }
+    if (section) section.hidden = true;
+    if (retry) {
+      retry.hidden = true;
+      retry.onclick = null;
+    }
+  };
+  const submitRelatedFeedback = async (
+    sourceId: number,
+    item: RelatedNewsItem,
+    button: HTMLButtonElement,
+    statusEl: HTMLElement,
+    gen: number,
+    signal: AbortSignal
+  ): Promise<void> => {
+    const sr = isSerbianLocale();
+    const live = document.getElementById('articleRelatedLive');
+    if (live) {
+      live.textContent = '';
+      live.hidden = true;
+    }
+    button.disabled = true;
+    statusEl.textContent = sr ? 'Čuvanje…' : 'Сохраняем…';
+    statusEl.className = 'article-related-item-status';
+    try {
+      const response = await fetch(`/api/public/article/${sourceId}/related/feedback`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ related_article_id: item.id, token: item.token }),
+        signal
+      });
+      if (signal.aborted || gen !== relatedGeneration || activeArticleId !== sourceId) return;
+      if (response.ok) {
+        button.dataset.saved = 'true';
+        button.textContent = sr ? 'Sačuvano' : 'Отправлено';
+        statusEl.textContent = sr ? 'Povratna informacija je sačuvana.' : 'Отзыв сохранён.';
+        statusEl.className = 'article-related-item-status is-saved';
+        return;
+      }
+      button.disabled = false;
+      if (response.status === 403) {
+        const refreshedMsg = sr
+          ? 'Veza je istekla — lista je osvežena, kliknite ponovo.'
+          : 'Ссылка устарела — список обновлён, нажмите ещё раз.';
+        await loadRelated(sourceId, false, refreshedMsg);
+        return;
+      }
+      let errText = sr ? 'Greška pri čuvanju. Pokušajte ponovo.' : 'Не удалось сохранить. Повторите попытку.';
+      if (response.status === 429) {
+        errText = sr ? 'Previše zahteva. Pokušajte kasnije.' : 'Слишком много запросов. Попробуйте позже.';
+      }
+      statusEl.textContent = errText;
+      statusEl.className = 'article-related-item-status is-error';
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError' || signal.aborted || gen !== relatedGeneration || activeArticleId !== sourceId) return;
+      button.disabled = false;
+      statusEl.textContent = sr ? 'Greška mreže. Pokušajte ponovo.' : 'Ошибка сети. Повторите попытку.';
+      statusEl.className = 'article-related-item-status is-error';
+    }
+  };
+  const loadRelated = async (articleId: number, isAd: boolean, notice?: string): Promise<void> => {
+    clearRelated(Boolean(notice));
+    const section = document.getElementById('articleRelated');
+    const list = document.getElementById('articleRelatedList');
+    const live = document.getElementById('articleRelatedLive');
+    const retry = document.querySelector<HTMLButtonElement>('#articleRelatedRetry');
+    if (!section || !list || !Number.isInteger(articleId) || articleId < 1 || isAd) return;
+    activeArticleId = articleId;
+    const gen = ++relatedGeneration;
+    const controller = new AbortController();
+    relatedController = controller;
+    const sr = isSerbianLocale();
+    const endpoint = sr
+      ? `/api/public/article/${articleId}/related?locale=sr-Latn`
+      : `/api/public/article/${articleId}/related`;
+    if (retry) retry.disabled = true;
+    try {
+      const response = await fetch(endpoint, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal: controller.signal
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json() as { items?: RelatedNewsItem[] };
+      if (controller.signal.aborted || gen !== relatedGeneration || activeArticleId !== articleId) return;
+      const rawItems = Array.isArray(data?.items) ? data.items : [];
+      const items = rawItems.filter(item =>
+        item &&
+        typeof item === 'object' &&
+        Number.isInteger(item.id) &&
+        item.id > 0 &&
+        typeof item.title === 'string' &&
+        item.title.trim() !== '' &&
+        safeInternalArticleURL(item.article_url) !== '' &&
+        typeof item.token === 'string' &&
+        item.token !== ''
+      ).slice(0, 3);
+      if (items.length === 0) {
+        if (notice) throw new Error('No replacement recommendations');
+        return;
+      }
+
+      list.replaceChildren();
+      for (const item of items) {
+        const li = document.createElement('li');
+        li.className = 'article-related-item';
+
+        const main = document.createElement('div');
+        main.className = 'article-related-main';
+
+        const link = document.createElement('a');
+        link.className = 'article-related-link';
+        link.href = safeInternalArticleURL(item.article_url);
+        link.textContent = item.title;
+        main.append(link);
+
+        const metaParts: string[] = [];
+        const dateText = formatRelatedDate(item.published_at);
+        if (dateText) metaParts.push(dateText);
+        if (typeof item.source_name === 'string' && item.source_name.trim()) {
+          metaParts.push(item.source_name.trim());
+        }
+        if (metaParts.length > 0) {
+          const meta = document.createElement('div');
+          meta.className = 'article-related-meta';
+          meta.textContent = metaParts.join(' · ');
+          main.append(meta);
+        }
+
+        const actions = document.createElement('div');
+        actions.className = 'article-related-actions';
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'article-related-feedback-btn';
+        btn.textContent = sr ? 'Nije povezano' : 'Не связано';
+        btn.setAttribute('aria-label', `${sr ? 'Nije povezano' : 'Не связано'}: ${item.title}`);
+
+        const statusEl = document.createElement('span');
+        statusEl.className = 'article-related-item-status';
+        statusEl.setAttribute('role', 'status');
+        statusEl.setAttribute('aria-live', 'polite');
+
+        btn.addEventListener('click', () => {
+          if (btn.disabled || btn.dataset.saved === 'true') return;
+          void submitRelatedFeedback(articleId, item, btn, statusEl, gen, controller.signal);
+        });
+
+        actions.append(btn, statusEl);
+        li.append(main, actions);
+        list.append(li);
+      }
+      if (live && notice) {
+        live.textContent = notice;
+        live.hidden = false;
+      }
+      if (retry) {
+        retry.hidden = true;
+        retry.onclick = null;
+      }
+      section.hidden = false;
+    } catch {
+      if (!notice || controller.signal.aborted || gen !== relatedGeneration || activeArticleId !== articleId) return;
+      if (live) {
+        live.textContent = sr ? 'Nije moguće osvežiti listu.' : 'Не удалось обновить список.';
+        live.hidden = false;
+      }
+      if (retry) {
+        retry.hidden = false;
+        retry.disabled = false;
+        retry.onclick = () => void loadRelated(articleId, isAd, notice);
+      }
+      section.hidden = false;
+    }
+  };
 
   const safeURL = (value: unknown): string => {
     if (typeof value !== 'string') return '';
@@ -164,8 +383,14 @@ interface Window {
     gallery.querySelectorAll<HTMLImageElement>('#galleryImages img').forEach(image => {
       if (image.complete && image.naturalWidth === 0) imageFailed(image);
     });
+    const initialId = Number(root().dataset.articleId || '0');
+    const initialIsAd = root().dataset.isAd === 'true';
+    if (Number.isInteger(initialId) && initialId > 0 && !initialIsAd) {
+      void loadRelated(initialId, false);
+    }
   };
   const reset = (): void => {
+    clearRelated();
     if (document.fullscreenElement === el('modalGallery')) void document.exitFullscreen().catch(() => {});
     (el('modalContentSpoiler') as HTMLDetailsElement).open = false;
     el('modalGallery').style.display = 'none';
@@ -284,6 +509,10 @@ interface Window {
     if (!el('galleryImages').children.length && fallback) {
       fallbackAttempted = true;
       addImage(fallback, 'Image');
+    }
+    const renderedId = Number(article.id || 0);
+    if (Number.isInteger(renderedId) && renderedId > 0 && !article.is_advertisement) {
+      void loadRelated(renderedId, false);
     }
   };
   window.articleReader = {render, reset, safeURL, navigate, fullscreen};

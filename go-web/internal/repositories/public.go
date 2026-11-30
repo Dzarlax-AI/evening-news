@@ -18,6 +18,22 @@ func isSerbian(ctx context.Context) bool { return ctx.Value(publicLocaleKey{}) =
 // LocalizedPublicReader indicates that locale context is honored for public reads.
 type LocalizedPublicReader interface{ SupportsPublicLocale(string) bool }
 
+// RelatedArticleSummary holds the public display fields for one visible
+// related news recommendation in the caller's locale.
+type RelatedArticleSummary struct {
+	ID          int64
+	Title       string
+	SourceName  string
+	PublishedAt *time.Time
+	FetchedAt   *time.Time
+}
+
+// RelatedArticleReader filters candidate IDs through the public visibility,
+// localization, advertisement, and exact-duplicate policies of news-web.
+type RelatedArticleReader interface {
+	RelatedArticleCandidates(context.Context, []int64) (map[int64]RelatedArticleSummary, error)
+}
+
 // PublicReader is the read-only query boundary used by public HTTP handlers.
 // It deliberately excludes commands such as article reprocessing.
 type PublicReader interface {

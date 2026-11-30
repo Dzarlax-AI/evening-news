@@ -94,7 +94,7 @@ window.openArticleModal = async function(articleId) {
         const article = await window.readApiResponse(response);
         if (request !== requestGeneration) return;
 
-
+        if (!article.id) article.id = Number(articleId);
         window.articleReader.render(article);
 
         // Set up the source link only for safe HTTP(S) URLs.

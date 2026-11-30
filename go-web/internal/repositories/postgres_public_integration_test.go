@@ -507,4 +507,14 @@ func testPublicExactFeedDuplicatePolicy(t *testing.T, ctx context.Context, reade
 			t.Fatalf("direct link to %d returned article ID %v, err=%v", id, article["article_id"], err)
 		}
 	}
+	// Related candidates honor exact-duplicate exclusion in RU (43 hidden because 42 is visible)
+	// and localization fallback in sr-Latn (42 is retry_wait so 43 becomes eligible with Serbian title).
+	ruRelated, err := filtered.RelatedArticleCandidates(ctx, []int64{42, 43, 44})
+	if err != nil || len(ruRelated) != 2 || ruRelated[42].ID != 42 || ruRelated[44].ID != 44 {
+		t.Fatalf("expected RU related candidates {42,44} without duplicate 43, got %+v, err=%v", ruRelated, err)
+	}
+	srRelated, err := filtered.RelatedArticleCandidates(sr, []int64{42, 43, 44})
+	if err != nil || len(srRelated) != 1 || srRelated[43].Title != "Duplikat" {
+		t.Fatalf("expected sr-Latn related candidate {43:'Duplikat'}, got %+v, err=%v", srRelated, err)
+	}
 }

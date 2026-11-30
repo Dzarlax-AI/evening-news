@@ -288,6 +288,16 @@ func run() error {
 	}
 	worker := source.get("BACKGROUND_EXECUTION_MODE") != "embedded"
 	web := &webbackend.Server{Credentials: credentials, Guard: guard, Pool: pool, Runtime: runtime, Worker: worker, AllowCreateAll: allowCreateAll, TelegramToken: config.TelegramToken, ChatID: config.TelegramMain, ServiceChatID: config.TelegramService, ViberSiteBase: config.SiteBase}
+	if relatedReader, relErr := openRelatedReader(source.get); relErr != nil {
+		log.Print("related news reader disabled: ", relErr)
+	} else if relatedReader != nil {
+		web.Related = relatedReader
+	}
+	if source.managed {
+		web.RelatedTokenKey = webbackend.DeriveRelatedTokenKey(source.key)
+	} else if backendToken := source.get("WEB_BACKEND_TOKEN"); backendToken != "" {
+		web.RelatedTokenKey = webbackend.DeriveRelatedTokenKey([]byte(backendToken))
+	}
 	pushDone := make(chan struct{})
 	if source.managed {
 		ipKey := sha256.Sum256(append([]byte("push-ip-hmac-v1"), source.key...))

@@ -6,9 +6,38 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Dzarlax-AI/evening-news/go-tools/runtimeconfig"
+	"golang.org/x/sys/unix"
 )
+
+func TestReadSemanticSecretRejectsFIFOWithoutWaiting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "qdrant-key")
+	if err := os.WriteFile(path, []byte("fixture-key\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if key, err := readSemanticSecret(path); err != nil || key != "fixture-key" {
+		t.Fatalf("regular key file did not load: %v", err)
+	}
+	fifo := path + ".fifo"
+	if err := unix.Mkfifo(fifo, 0600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := readSemanticSecret(fifo)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("FIFO accepted as a credential file")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("reading a FIFO blocked startup")
+	}
+}
 
 func TestManagedSourceFailsClosedAndDoesNotInheritEnv(t *testing.T) {
 	t.Setenv("DATABASE_URL", "legacy-secret")

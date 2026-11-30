@@ -90,8 +90,8 @@ func TestManagedRolePrivileges(t *testing.T) {
 		}
 	}
 	for name, queries := range map[string][]string{
-		"news_web_runtime":        {"SELECT * FROM topic_shadow_inputs", "SELECT * FROM topic_shadow_events", "SELECT * FROM article_dedup_observations", "SELECT * FROM viber_test_receipts", "SELECT * FROM viber_digest_deliveries", "SELECT * FROM push_installations", "SELECT * FROM push_deliveries", "SELECT enqueue_viber_digest_delivery()", "SELECT * FROM integration_credentials", "UPDATE background_worker_status SET generation=99", "UPDATE articles SET content='changed'"},
-		"news_domain_runtime":     {"UPDATE topic_shadow_editions SET complete=true", "DELETE FROM topic_shadow_events", "SELECT * FROM article_feed_duplicate_predecessors", "SELECT * FROM managed_admin", "SELECT * FROM setup_tokens", "UPDATE background_worker_status SET generation=99", "UPDATE background_jobs SET state='failed'", "DELETE FROM articles"},
+		"news_web_runtime":        {"SELECT * FROM topic_shadow_inputs", "SELECT * FROM topic_shadow_events", "SELECT * FROM related_news_feedback", "SELECT * FROM article_dedup_observations", "SELECT * FROM viber_test_receipts", "SELECT * FROM viber_digest_deliveries", "SELECT * FROM push_installations", "SELECT * FROM push_deliveries", "SELECT enqueue_viber_digest_delivery()", "SELECT * FROM integration_credentials", "UPDATE background_worker_status SET generation=99", "UPDATE articles SET content='changed'"},
+		"news_domain_runtime":     {"UPDATE topic_shadow_editions SET complete=true", "DELETE FROM topic_shadow_events", "DELETE FROM related_news_feedback", "UPDATE related_news_feedback SET similarity_score=0.5", "SELECT * FROM article_feed_duplicate_predecessors", "SELECT * FROM managed_admin", "SELECT * FROM setup_tokens", "UPDATE background_worker_status SET generation=99", "UPDATE background_jobs SET state='failed'", "DELETE FROM articles"},
 		"news_worker_runtime":     {"SELECT * FROM viber_test_receipts", "SELECT * FROM viber_digest_parts", "SELECT * FROM integration_credentials", "SELECT * FROM managed_admin", "UPDATE articles SET content='changed'"},
 		"news_execution_runtime":  {"SELECT * FROM viber_digest_parts", "SELECT enqueue_viber_digest_delivery()", "SELECT * FROM integration_credentials", "UPDATE background_worker_status SET generation=99", "INSERT INTO articles(title,url) VALUES('x','https://fixture.invalid')"},
 		"news_ingestion_runtime":  {"SELECT * FROM article_dedup_observations", "UPDATE articles SET completed_processing_claim=NULL", "SELECT * FROM integration_credentials", "UPDATE background_jobs SET state='failed'", "UPDATE articles SET summary='changed'"},
@@ -167,6 +167,51 @@ func TestManagedRolePrivileges(t *testing.T) {
 			INSERT INTO topic_shadow_editions(policy_version,cutoff_at,revision,created_at,complete,snapshot)
 			VALUES ('test-v1','2026-11-25 12:00:00Z',1,now(),true,'{}')`); err != nil {
 			t.Fatal("domain role could not persist isolated observations:", err)
+		}
+	})
+
+	t.Run("domain/related news feedback and web delete cascade", func(t *testing.T) {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		if _, err = tx.Exec(ctx, `INSERT INTO articles(id,title,url,processing_state) VALUES
+			(811,'Source article','https://fixture.invalid/related/811','completed'),
+			(812,'Related article','https://fixture.invalid/related/812','completed')`); err != nil {
+			t.Fatal("seed related feedback fixture failed:", err)
+		}
+		if _, err = tx.Exec(ctx, "SET LOCAL ROLE "+ident(roles["news_domain_runtime"])); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = tx.Exec(ctx, `SELECT id FROM articles WHERE id IN (811,812) ORDER BY id FOR SHARE`); err != nil {
+			t.Fatal("domain role could not lock feedback articles:", err)
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO related_news_feedback(source_article_id,related_article_id,similarity_score)
+			VALUES (811,812,0.82) ON CONFLICT (source_article_id,related_article_id) DO NOTHING;
+			INSERT INTO related_news_feedback(source_article_id,related_article_id,similarity_score)
+			VALUES (811,812,0.90) ON CONFLICT (source_article_id,related_article_id) DO NOTHING`); err != nil {
+			t.Fatal("domain role could not insert related feedback:", err)
+		}
+		var score float64
+		if err = tx.QueryRow(ctx, `SELECT similarity_score FROM related_news_feedback WHERE source_article_id=811 AND related_article_id=812`).Scan(&score); err != nil || score != 0.82 {
+			t.Fatalf("domain role could not read related feedback: score=%v err=%v", score, err)
+		}
+		if _, err = tx.Exec(ctx, "RESET ROLE"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = tx.Exec(ctx, "SET LOCAL ROLE "+ident(roles["news_web_runtime"])); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = tx.Exec(ctx, `DELETE FROM articles WHERE id=812`); err != nil {
+			t.Fatal("web role could not delete article referenced by related_news_feedback:", err)
+		}
+		if _, err = tx.Exec(ctx, "RESET ROLE"); err != nil {
+			t.Fatal(err)
+		}
+		var remaining int
+		if err = tx.QueryRow(ctx, `SELECT count(*) FROM related_news_feedback WHERE source_article_id=811 OR related_article_id=812`).Scan(&remaining); err != nil || remaining != 0 {
+			t.Fatalf("expected cascade delete to remove feedback row, remaining=%d err=%v", remaining, err)
 		}
 	})
 

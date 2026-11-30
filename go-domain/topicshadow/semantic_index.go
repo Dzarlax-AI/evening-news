@@ -47,20 +47,15 @@ func NewSemanticIndex(c SemanticIndexConfig) (*SemanticIndex, error) {
 	if !semanticCollectionName.MatchString(c.Collection) || c.OpenAIKey == "" || c.ReserveEmbedding == nil {
 		return nil, errors.New("invalid semantic index configuration")
 	}
-	q, e := url.Parse(c.QdrantURL)
-	if e != nil || q.Hostname() == "" || q.User != nil || q.RawQuery != "" || q.Fragment != "" || (q.Scheme != "http" && q.Scheme != "https") {
-		return nil, errors.New("invalid private Qdrant URL")
-	}
-	host := strings.ToLower(q.Hostname())
-	ip := net.ParseIP(host)
-	if !(host == "localhost" || host == "qdrant" || host == "infra-qdrant" || strings.HasSuffix(host, ".internal") || strings.HasSuffix(host, ".local") || ip != nil && (ip.IsPrivate() || ip.IsLoopback())) {
-		return nil, errors.New("Qdrant URL must be private")
+	qdrantURL, e := validatePrivateQdrantURL(c.QdrantURL)
+	if e != nil {
+		return nil, e
 	}
 	o, e := url.Parse(c.OpenAIURL)
 	if e != nil || o.Hostname() == "" || o.User != nil || o.RawQuery != "" || o.Fragment != "" || (o.Scheme != "https" && !(o.Scheme == "http" && net.ParseIP(o.Hostname()) != nil && net.ParseIP(o.Hostname()).IsLoopback())) {
 		return nil, errors.New("invalid embedding URL")
 	}
-	c.QdrantURL = strings.TrimRight(c.QdrantURL, "/")
+	c.QdrantURL = qdrantURL
 	c.OpenAIURL = strings.TrimRight(c.OpenAIURL, "/")
 	if c.HTTPClient == nil {
 		c.HTTPClient = &http.Client{Timeout: 30 * time.Second}

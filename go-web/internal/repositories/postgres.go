@@ -209,6 +209,46 @@ func (p *Postgres) Article(ctx context.Context, id int64, includeUnpublished boo
 	return item, err
 }
 
+func (p *Postgres) RelatedArticleCandidates(ctx context.Context, ids []int64) (map[int64]RelatedArticleSummary, error) {
+	if len(ids) == 0 {
+		return map[int64]RelatedArticleSummary{}, nil
+	}
+	conditions := []string{published(false), `a.is_advertisement IS NOT TRUE`}
+	titleExpr := `a.title`
+	if isSerbian(ctx) {
+		conditions = append(conditions, serbianReady)
+		titleExpr = `(SELECT l.title FROM article_localizations l WHERE l.article_id=a.id AND l.locale='sr-Latn' AND l.status='completed')`
+	}
+	eligible := p.feedEligibility(conditions)
+	query := `SELECT a.id, ` + titleExpr + `, COALESCE(s.name, ''), a.published_at AT TIME ZONE 'UTC', a.fetched_at AT TIME ZONE 'UTC'
+		FROM articles a LEFT JOIN sources s ON s.id=a.source_id
+		WHERE a.id = ANY($1::bigint[]) AND (` + eligible + `)`
+	rows, err := p.pool.Query(ctx, query, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int64]RelatedArticleSummary, len(ids))
+	for rows.Next() {
+		var item RelatedArticleSummary
+		var title *string
+		if scanErr := rows.Scan(&item.ID, &title, &item.SourceName, &item.PublishedAt, &item.FetchedAt); scanErr != nil {
+			return nil, scanErr
+		}
+		if title != nil {
+			item.Title = cleanText(*title)
+		}
+		if strings.TrimSpace(item.Title) == "" {
+			continue
+		}
+		out[item.ID] = item
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (p *Postgres) scanArticle(row interface{ Scan(...any) error }, includeContent, clean bool) (map[string]any, error) {
 	item, _, err := p.scanArticleWithSourcePolicy(row, includeContent, clean)
 	return item, err

@@ -14,6 +14,7 @@ import (
 	"github.com/Dzarlax-AI/evening-news/go-domain/credentialstore"
 	"github.com/Dzarlax-AI/evening-news/go-domain/topicshadow"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sys/unix"
 )
 
 const semanticArchivePassSize = 250
@@ -39,7 +40,7 @@ func readSemanticShadowSettings(get func(string) string) (semanticShadowSettings
 }
 
 func readSemanticSecret(path string) (string, error) {
-	file, err := os.Open(path)
+	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return "", errors.New("semantic credential unavailable")
 	}
@@ -58,6 +59,33 @@ func readSemanticSecret(path string) (string, error) {
 		return "", errors.New("invalid semantic credential")
 	}
 	return key, nil
+}
+
+// openRelatedReader configures the read-only Qdrant lookup client independently
+// of NEWS_TOPIC_SHADOW_ENABLED or OpenAI embedding settings.
+func openRelatedReader(get func(string) string) (*topicshadow.RelatedReader, error) {
+	qdrantURL := strings.TrimSpace(get("NEWS_TOPIC_SHADOW_QDRANT_URL"))
+	collection := strings.TrimSpace(get("NEWS_TOPIC_SHADOW_QDRANT_COLLECTION"))
+	keyFile := strings.TrimSpace(get("NEWS_TOPIC_SHADOW_QDRANT_KEY_FILE"))
+	if qdrantURL == "" && collection == "" {
+		return nil, nil
+	}
+	if qdrantURL == "" || collection == "" || (keyFile != "" && !filepath.IsAbs(keyFile)) {
+		return nil, errors.New("invalid related Qdrant configuration")
+	}
+	qdrantKey := ""
+	if keyFile != "" {
+		var err error
+		qdrantKey, err = readSemanticSecret(keyFile)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return topicshadow.NewRelatedReader(topicshadow.RelatedReaderConfig{
+		QdrantURL:  qdrantURL,
+		Collection: collection,
+		QdrantKey:  qdrantKey,
+	})
 }
 
 func (s semanticShadowSettings) archivePending(ctx context.Context, pool *pgxpool.Pool) bool {

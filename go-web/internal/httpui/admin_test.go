@@ -37,6 +37,7 @@ func TestAdminRoutesRenderExistingPagesAndSetCookie(t *testing.T) {
 		{"/admin/", "Evening News v2 - Admin", "Дашборд", "/admin"},
 		{"/admin/sources", "Источники - Evening News v2", "Источники", "/admin/sources"},
 		{"/admin/topics", "Сюжеты", "topics-list", "/admin/topics"},
+		{"/admin/related-feedback", "Отзывы по связям", "related-feedback-table", "/admin/related-feedback"},
 		{"/admin/summaries", "Дневные сводки - Evening News v2", "Сводки", "/admin/summaries"},
 		{"/admin/stats", "Статистика - Evening News v2", "stats-header", "/admin/stats"},
 		{"/admin/backup", "Резервные Копии", "backups-list", "/admin/backup"},

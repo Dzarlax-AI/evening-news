@@ -209,3 +209,101 @@
     border: 0;
 }
 .modal-overlay [data-article-reader] > .modal-header { padding-right: 64px; }
+
+/* Related news section */
+.article-related {
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+}
+.article-related-title {
+    font-family: var(--font-serif);
+    font-size: 1.05rem;
+    font-weight: 700;
+    margin: 0 0 12px;
+    color: var(--text);
+}
+.article-related-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.article-related-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+}
+.article-related-main {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1;
+}
+.article-related-link {
+    color: var(--text);
+    font-weight: 600;
+    font-size: 0.92rem;
+    line-height: 1.35;
+    text-decoration: none;
+}
+.article-related-link:hover {
+    color: var(--accent);
+    text-decoration: underline;
+}
+.article-related-meta {
+    font-size: 0.8rem;
+    color: var(--text-tertiary);
+}
+.article-related-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    flex-shrink: 0;
+}
+.article-related-feedback-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    border-radius: var(--radius-sm);
+    padding: 5px 10px;
+    font-size: 0.78rem;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all var(--transition);
+}
+.article-related-feedback-btn:hover:not(:disabled) {
+    border-color: var(--text-secondary);
+    color: var(--text);
+    background: var(--surface);
+}
+.article-related-feedback-btn:disabled {
+    opacity: 0.65;
+    cursor: default;
+}
+.article-related-item-status {
+    font-size: 0.75rem;
+    color: var(--text-tertiary);
+    text-align: right;
+}
+.article-related-item-status.is-saved { color: var(--good); }
+.article-related-item-status.is-error { color: var(--danger); }
+.article-related-live {
+    margin: 10px 0 0;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+}
+@media (max-width: 600px) {
+    .article-related-item { flex-direction: column; }
+    .article-related-actions { align-items: flex-start; }
+    .article-related-item-status { text-align: left; }
+}
