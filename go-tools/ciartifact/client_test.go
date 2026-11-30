@@ -213,6 +213,52 @@ func TestDuplicateAndPagination(t *testing.T) {
 	}
 }
 
+func TestArtifactListCountMismatchRequiresCompleteLinks(t *testing.T) {
+	for _, tc := range []struct {
+		name, first, last string
+		duplicate, valid  bool
+	}{
+		{"complete", `<https://api.github.com/artifacts?page=2>; rel="next", <https://api.github.com/artifacts?page=2>; rel="last"`, `<https://api.github.com/artifacts?page=1>; rel="prev"`, false, true},
+		{"no final link", `<https://api.github.com/artifacts?page=2>; rel="next", <https://api.github.com/artifacts?page=2>; rel="last"`, "", false, false},
+		{"premature end", `<https://api.github.com/artifacts?page=2>; rel="next", <https://api.github.com/artifacts?page=3>; rel="last"`, `<https://api.github.com/artifacts?page=1>; rel="prev"`, false, false},
+		{"repeated artifact", `<https://api.github.com/artifacts?page=2>; rel="next", <https://api.github.com/artifacts?page=2>; rel="last"`, `<https://api.github.com/artifacts?page=1>; rel="prev"`, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var rows []artifact
+				switch r.URL.Query().Get("page") {
+				case "1":
+					w.Header().Set("Link", tc.first)
+					rows = make([]artifact, 100)
+					for i := range rows {
+						rows[i].ID = int64(i + 1)
+					}
+				case "2":
+					w.Header().Set("Link", tc.last)
+					id := int64(101)
+					if tc.duplicate {
+						id = 100
+					}
+					rows = []artifact{{ID: id}}
+				default:
+					http.Error(w, "unexpected page", 500)
+					return
+				}
+				json.NewEncoder(w).Encode(map[string]any{"total_count": 102, "artifacts": rows})
+			}))
+			defer srv.Close()
+			got, err := newClient(srv.URL, "", true).list("owner/repo", "")
+			if tc.valid {
+				if err != nil || len(got) != 101 {
+					t.Fatalf("complete artifact list: got %d rows, err %v", len(got), err)
+				}
+			} else if err == nil || err.Error() != "artifact_history_truncated" {
+				t.Fatalf("incomplete artifact list: %v", err)
+			}
+		})
+	}
+}
+
 func TestBaselineLatestCannotRollBack(t *testing.T) {
 	dir := t.TempDir()
 	git := func(args ...string) string {
