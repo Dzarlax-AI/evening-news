@@ -100,6 +100,11 @@ func run() error {
 		EditorialDigestStatus:     db.EditorialDigestStatus,
 	})
 	httpui.RegisterBackend(mux, authService, privateOps, cfg.TrustedProxyCIDRs)
+	httpui.RegisterRelated(mux, httpui.RelatedConfig{
+		Reader:            db,
+		Ops:               privateOps,
+		TrustedProxyCIDRs: cfg.TrustedProxyCIDRs,
+	})
 	if cfg.Managed {
 		client, err := schedules.NewClient(schedules.ClientConfig{Endpoint: cfg.SchedulerURL, Token: cfg.SchedulerToken, AllowHTTP: cfg.SchedulerAllowHTTP, Timeout: 5 * time.Second})
 		if err != nil {

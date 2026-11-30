@@ -34,6 +34,7 @@ func RegisterBackend(mux *http.ServeMux, service *auth.Service, ops backend.Oper
 	h := &backendHandler{ops: ops, trustedProxies: proxies}
 	admin := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, RequireAPIAdmin(service, fn)) }
 	admin("GET /api/v1/topics", h.topicsRead)
+	admin("GET /api/v1/related-feedback", h.relatedFeedbackList)
 	admin("GET /api/v1/ai/settings", h.aiSettingsGet)
 	admin("PUT /api/v1/ai/settings", h.aiSettingsPut)
 	admin("GET /api/v1/credentials/{provider}", h.credential)
@@ -372,4 +373,25 @@ func (h *backendHandler) topicsRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.call(w, r, func(ctx context.Context) (json.RawMessage, error) { return ops.Topics(ctx, q.Encode()) })
+}
+
+func (h *backendHandler) relatedFeedbackList(w http.ResponseWriter, r *http.Request) {
+	ops, ok := h.ops.(backend.RelatedOperations)
+	if !ok {
+		writeProblem(w, 503, "Private operation unavailable")
+		return
+	}
+	q := r.URL.Query()
+	for key, vals := range q {
+		if (key != "limit" && key != "offset") || len(vals) != 1 {
+			writeProblem(w, 422, "Invalid query")
+			return
+		}
+	}
+	if len(r.URL.RawQuery) > 256 {
+		writeProblem(w, 422, "Invalid query")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	h.call(w, r, func(ctx context.Context) (json.RawMessage, error) { return ops.ListRelatedFeedback(ctx, q.Encode()) })
 }

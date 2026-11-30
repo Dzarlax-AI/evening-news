@@ -1,0 +1,28 @@
+{{define "page-title"}}Отзывы по связям{{end}}
+{{define "content"}}
+<header class="admin-page-header">
+    <h1>Отзывы по связям</h1>
+    <div id="related-feedback-status" class="topics-status" role="status">Загрузка…</div>
+</header>
+<section class="card" aria-label="Список отзывов по связанным новостям">
+    <div class="related-feedback-wrap">
+        <table class="related-feedback-table" id="related-feedback-table" hidden>
+            <thead>
+                <tr>
+                    <th>Дата отзыва</th>
+                    <th>Исходная статья</th>
+                    <th>Рекомендованная статья</th>
+                    <th>Сходство</th>
+                </tr>
+            </thead>
+            <tbody id="related-feedback-body"></tbody>
+        </table>
+    </div>
+    <p id="related-feedback-empty" class="related-feedback-empty" hidden>Отзывов пока нет.</p>
+    <div class="topics-pagination">
+        <button id="related-feedback-prev" class="btn btn--secondary" type="button" disabled>Назад</button>
+        <button id="related-feedback-next" class="btn btn--secondary" type="button" disabled>Далее</button>
+    </div>
+</section>
+{{end}}
+{{define "admin-extra-js"}}<script src="/static/js/admin-related-feedback.js" defer></script>{{end}}

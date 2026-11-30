@@ -32,11 +32,17 @@ type Server struct {
 	ViberSiteBase                                    string
 	ViberClient                                      *http.Client
 	Push                                             *apnspush.Handler
+	Related                                          RelatedNeighborReader
+	RelatedTokenKey                                  []byte
+	Now                                              func() time.Time
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /internal/web/v1/topics", s.topicsRead)
+	mux.HandleFunc("GET /internal/web/v1/articles/{articleID}/related", s.relatedArticles)
+	mux.HandleFunc("POST /internal/web/v1/articles/{articleID}/related/feedback", s.relatedFeedbackCreate)
+	mux.HandleFunc("GET /internal/web/v1/related-feedback", s.relatedFeedbackList)
 	mux.HandleFunc("GET /internal/web/v1/configuration/telegram", s.telegramConfiguration)
 	mux.HandleFunc("PUT /internal/web/v1/configuration/telegram", s.telegramConfiguration)
 	mux.HandleFunc("GET /internal/web/v1/configuration/viber", s.viberConfiguration)

@@ -1,5 +1,5 @@
 {{define "article-reader"}}
-<div data-article-reader data-fallback-image="{{.Article.FallbackImage}}">
+<div data-article-reader data-article-id="{{.Article.ID}}" data-is-ad="{{if .Article.IsAdvertisement}}true{{else}}false{{end}}" data-fallback-image="{{.Article.FallbackImage}}">
   <div class="modal-header">
     <div id="modalCategory" class="modal-category" style="background:{{.Article.CategoryColor}};color:{{.Article.CategoryTextColor}}">{{.Article.Category}}</div>
   </div>
@@ -67,6 +67,11 @@
     <p id="readerSourceLink">
       {{if .Article.SourceURL}}<a href="{{.Article.SourceURL}}" target="_blank" rel="noopener noreferrer">{{if eq .Locale "sr-Latn"}}Otvori original{{else}}Открыть оригинал{{end}}</a>{{end}}
     </p>
+    <section id="articleRelated" class="article-related" aria-labelledby="articleRelatedTitle" hidden>
+      <h2 id="articleRelatedTitle" class="article-related-title">{{if eq .Locale "sr-Latn"}}Povezane vesti{{else}}Связанные новости{{end}}</h2>
+      <ul id="articleRelatedList" class="article-related-list"></ul>
+      <p id="articleRelatedLive" class="article-related-live" role="status" aria-live="polite" hidden></p>
+    </section>
   </div>
 </div>
 {{end}}

@@ -60,6 +60,33 @@ func readSemanticSecret(path string) (string, error) {
 	return key, nil
 }
 
+// openRelatedReader configures the read-only Qdrant lookup client independently
+// of NEWS_TOPIC_SHADOW_ENABLED or OpenAI embedding settings.
+func openRelatedReader(get func(string) string) (*topicshadow.RelatedReader, error) {
+	qdrantURL := strings.TrimSpace(get("NEWS_TOPIC_SHADOW_QDRANT_URL"))
+	collection := strings.TrimSpace(get("NEWS_TOPIC_SHADOW_QDRANT_COLLECTION"))
+	keyFile := strings.TrimSpace(get("NEWS_TOPIC_SHADOW_QDRANT_KEY_FILE"))
+	if qdrantURL == "" && collection == "" {
+		return nil, nil
+	}
+	if qdrantURL == "" || collection == "" || (keyFile != "" && !filepath.IsAbs(keyFile)) {
+		return nil, errors.New("invalid related Qdrant configuration")
+	}
+	qdrantKey := ""
+	if keyFile != "" {
+		var err error
+		qdrantKey, err = readSemanticSecret(keyFile)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return topicshadow.NewRelatedReader(topicshadow.RelatedReaderConfig{
+		QdrantURL:  qdrantURL,
+		Collection: collection,
+		QdrantKey:  qdrantKey,
+	})
+}
+
 func (s semanticShadowSettings) archivePending(ctx context.Context, pool *pgxpool.Pool) bool {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
