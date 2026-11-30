@@ -198,10 +198,10 @@ func (c *Client) list(repo, name string) ([]artifact, error) {
 		// count disagrees, require the advertised final page and every link.
 		linkedEnd := linked && p > 1 && lastLinkedPage == p
 		if len(page.Artifacts) < 100 || linkedEnd {
-			if page.Total > len(all) {
-				if !linkedEnd {
-					return nil, fail("artifact_history_truncated")
-				}
+			if lastLinkedPage > p || (page.Total > len(all) && !linkedEnd) {
+				return nil, fail("artifact_history_truncated")
+			}
+			if linkedEnd {
 				seen := make(map[int64]bool, len(all))
 				for _, a := range all {
 					if a.ID <= 0 || seen[a.ID] {

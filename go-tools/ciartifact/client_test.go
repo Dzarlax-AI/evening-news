@@ -213,15 +213,25 @@ func TestDuplicateAndPagination(t *testing.T) {
 	}
 }
 
-func TestArtifactListCountMismatchRequiresCompleteLinks(t *testing.T) {
+func TestArtifactListRequiresCompleteLinks(t *testing.T) {
+	next := `<https://api.github.com/artifacts?page=2>; rel="next"`
+	lastTwo := `<https://api.github.com/artifacts?page=2>; rel="last"`
+	lastThree := `<https://api.github.com/artifacts?page=3>; rel="last"`
+	prev := `<https://api.github.com/artifacts?page=1>; rel="prev"`
 	for _, tc := range []struct {
 		name, first, last string
-		duplicate, valid  bool
+		total             int
+		lastID            int64
+		valid             bool
 	}{
-		{"complete", `<https://api.github.com/artifacts?page=2>; rel="next", <https://api.github.com/artifacts?page=2>; rel="last"`, `<https://api.github.com/artifacts?page=1>; rel="prev"`, false, true},
-		{"no final link", `<https://api.github.com/artifacts?page=2>; rel="next", <https://api.github.com/artifacts?page=2>; rel="last"`, "", false, false},
-		{"premature end", `<https://api.github.com/artifacts?page=2>; rel="next", <https://api.github.com/artifacts?page=3>; rel="last"`, `<https://api.github.com/artifacts?page=1>; rel="prev"`, false, false},
-		{"repeated artifact", `<https://api.github.com/artifacts?page=2>; rel="next", <https://api.github.com/artifacts?page=2>; rel="last"`, `<https://api.github.com/artifacts?page=1>; rel="prev"`, true, false},
+		{"complete with count discrepancy", next + ", " + lastTwo, prev, 102, 101, true},
+		{"complete with matching count", next + ", " + lastTwo, prev, 101, 101, true},
+		{"no final link", next + ", " + lastTwo, "", 102, 101, false},
+		{"premature end with count discrepancy", next + ", " + lastThree, prev, 102, 101, false},
+		{"premature end with matching count", next + ", " + lastThree, prev, 101, 101, false},
+		{"repeated artifact with count discrepancy", next + ", " + lastTwo, prev, 102, 100, false},
+		{"repeated artifact with matching count", next + ", " + lastTwo, prev, 101, 100, false},
+		{"nonpositive ID with matching count", next + ", " + lastTwo, prev, 101, 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -235,16 +245,12 @@ func TestArtifactListCountMismatchRequiresCompleteLinks(t *testing.T) {
 					}
 				case "2":
 					w.Header().Set("Link", tc.last)
-					id := int64(101)
-					if tc.duplicate {
-						id = 100
-					}
-					rows = []artifact{{ID: id}}
+					rows = []artifact{{ID: tc.lastID}}
 				default:
 					http.Error(w, "unexpected page", 500)
 					return
 				}
-				json.NewEncoder(w).Encode(map[string]any{"total_count": 102, "artifacts": rows})
+				json.NewEncoder(w).Encode(map[string]any{"total_count": tc.total, "artifacts": rows})
 			}))
 			defer srv.Close()
 			got, err := newClient(srv.URL, "", true).list("owner/repo", "")
