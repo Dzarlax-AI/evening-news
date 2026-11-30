@@ -347,13 +347,24 @@ func (s *Server) relatedFeedbackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ctx := r.Context()
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		reject(w, 503, "Domain database is unavailable")
+		return
+	}
+	defer tx.Rollback(ctx)
+
 	var visibleCount int
-	err = s.Pool.QueryRow(r.Context(), `
-		SELECT count(*)
-		FROM articles
-		WHERE id IN ($1, $2)
-		  AND processing_state = 'completed'
-		  AND is_advertisement IS NOT TRUE`, sourceID, req.RelatedArticleID).Scan(&visibleCount)
+	err = tx.QueryRow(ctx, `
+		SELECT count(*) FROM (
+			SELECT id FROM articles
+			WHERE id IN ($1, $2)
+			  AND processing_state = 'completed'
+			  AND is_advertisement IS NOT TRUE
+			ORDER BY id
+			FOR SHARE
+		) AS eligible`, sourceID, req.RelatedArticleID).Scan(&visibleCount)
 	if err != nil {
 		reject(w, 503, "Domain database is unavailable")
 		return
@@ -363,7 +374,7 @@ func (s *Server) relatedFeedbackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err = s.Pool.Exec(r.Context(), `
+	_, err = tx.Exec(ctx, `
 		INSERT INTO related_news_feedback (source_article_id, related_article_id, similarity_score)
 		VALUES ($1, $2, $3)
 		ON CONFLICT (source_article_id, related_article_id) DO NOTHING`,
@@ -372,20 +383,24 @@ func (s *Server) relatedFeedbackCreate(w http.ResponseWriter, r *http.Request) {
 		reject(w, 503, "Domain database is unavailable")
 		return
 	}
+	if err := tx.Commit(ctx); err != nil {
+		reject(w, 503, "Domain database is unavailable")
+		return
+	}
 	write(w, 200, map[string]any{"saved": true})
 }
 
 type relatedFeedbackItem struct {
-	SourceArticleID     int64      `json:"source_article_id"`
-	SourceTitle         string     `json:"source_title"`
-	SourceName          string     `json:"source_name"`
-	SourcePublishedAt   *time.Time `json:"source_published_at,omitempty"`
-	RelatedArticleID    int64      `json:"related_article_id"`
-	RelatedTitle        string     `json:"related_title"`
-	RelatedSourceName   string     `json:"related_source_name"`
-	RelatedPublishedAt  *time.Time `json:"related_published_at,omitempty"`
-	SimilarityScore     float64    `json:"similarity_score"`
-	CreatedAt           time.Time  `json:"created_at"`
+	SourceArticleID    int64      `json:"source_article_id"`
+	SourceTitle        string     `json:"source_title"`
+	SourceName         string     `json:"source_name"`
+	SourcePublishedAt  *time.Time `json:"source_published_at,omitempty"`
+	RelatedArticleID   int64      `json:"related_article_id"`
+	RelatedTitle       string     `json:"related_title"`
+	RelatedSourceName  string     `json:"related_source_name"`
+	RelatedPublishedAt *time.Time `json:"related_published_at,omitempty"`
+	SimilarityScore    float64    `json:"similarity_score"`
+	CreatedAt          time.Time  `json:"created_at"`
 }
 
 func (s *Server) relatedFeedbackList(w http.ResponseWriter, r *http.Request) {
@@ -419,13 +434,21 @@ func (s *Server) relatedFeedbackList(w http.ResponseWriter, r *http.Request) {
 		offset = v
 	}
 
+	ctx := r.Context()
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		reject(w, 503, "Domain database is unavailable")
+		return
+	}
+	defer tx.Rollback(ctx)
+
 	var total int
-	if err := s.Pool.QueryRow(r.Context(), `SELECT count(*) FROM related_news_feedback`).Scan(&total); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM related_news_feedback`).Scan(&total); err != nil {
 		reject(w, 503, "Domain database is unavailable")
 		return
 	}
 
-	rows, err := s.Pool.Query(r.Context(), `
+	rows, err := tx.Query(ctx, `
 		SELECT f.source_article_id,
 		       COALESCE(sa.title, ''),
 		       COALESCE(ss.name, ''),
@@ -463,6 +486,10 @@ func (s *Server) relatedFeedbackList(w http.ResponseWriter, r *http.Request) {
 		items = append(items, item)
 	}
 	if rows.Err() != nil {
+		reject(w, 503, "Domain database is unavailable")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
 		reject(w, 503, "Domain database is unavailable")
 		return
 	}

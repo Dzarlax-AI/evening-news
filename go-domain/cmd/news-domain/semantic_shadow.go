@@ -14,6 +14,7 @@ import (
 	"github.com/Dzarlax-AI/evening-news/go-domain/credentialstore"
 	"github.com/Dzarlax-AI/evening-news/go-domain/topicshadow"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sys/unix"
 )
 
 const semanticArchivePassSize = 250
@@ -39,7 +40,7 @@ func readSemanticShadowSettings(get func(string) string) (semanticShadowSettings
 }
 
 func readSemanticSecret(path string) (string, error) {
-	file, err := os.Open(path)
+	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return "", errors.New("semantic credential unavailable")
 	}

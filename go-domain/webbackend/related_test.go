@@ -3,6 +3,7 @@ package webbackend
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Dzarlax-AI/evening-news/go-domain/migration"
 	"github.com/Dzarlax-AI/evening-news/go-domain/topicshadow"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -67,16 +69,20 @@ func TestRelatedNewsAndFeedbackPostgres(t *testing.T) {
 		t.Skip("TEST_DATABASE_URL is not set")
 	}
 	ctx := context.Background()
-	schema := "related_backend_test"
+	schema := pgx.Identifier{"related_backend_" + strings.ToLower(rand.Text())}.Sanitize()
 	adminPool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer adminPool.Close()
-	if _, err := adminPool.Exec(ctx, "DROP SCHEMA IF EXISTS "+schema+" CASCADE; CREATE SCHEMA "+schema); err != nil {
+	if _, err := adminPool.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _, _ = adminPool.Exec(context.Background(), "DROP SCHEMA IF EXISTS "+schema+" CASCADE") }()
+	defer func() {
+		if _, err := adminPool.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE"); err != nil {
+			t.Errorf("cleanup related feedback schema: %v", err)
+		}
+	}()
 
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
@@ -143,8 +149,8 @@ func TestRelatedNewsAndFeedbackPostgres(t *testing.T) {
 				{VersionID: point11, ArticleID: 11, Claim: topicshadow.LegacySnapshotClaim, Score: 0.84},
 				{VersionID: point12StaleSnapshot, ArticleID: 12, Claim: topicshadow.LegacySnapshotClaim, Score: 0.91}, // must be rejected: active receipt exists
 				{VersionID: point12Active, ArticleID: 12, Claim: activeClaim, Score: 0.77},
-				{VersionID: point13Ad, ArticleID: 13, Claim: topicshadow.LegacySnapshotClaim, Score: 0.88},       // must be rejected: ad
-				{VersionID: "stale-point-id", ArticleID: 11, Claim: topicshadow.LegacySnapshotClaim, Score: 0.95}, // must be rejected: stale point
+				{VersionID: point13Ad, ArticleID: 13, Claim: topicshadow.LegacySnapshotClaim, Score: 0.88},          // must be rejected: ad
+				{VersionID: "stale-point-id", ArticleID: 11, Claim: topicshadow.LegacySnapshotClaim, Score: 0.95},   // must be rejected: stale point
 				{VersionID: expectedSourcePoint, ArticleID: 10, Claim: topicshadow.LegacySnapshotClaim, Score: 1.0}, // self
 			}, nil
 		},
@@ -231,5 +237,22 @@ func TestRelatedNewsAndFeedbackPostgres(t *testing.T) {
 		item.RelatedArticleID != 11 || item.RelatedTitle != "Архивная новость Б" ||
 		item.SimilarityScore != 0.84 {
 		t.Fatalf("unexpected feedback item: %+v", item)
+	}
+
+	recEmpty := httptest.NewRecorder()
+	handler.ServeHTTP(recEmpty, httptest.NewRequest(http.MethodGet, "/internal/web/v1/related-feedback?limit=10&offset=10", nil))
+	if recEmpty.Code != 200 || json.Unmarshal(recEmpty.Body.Bytes(), &listResp) != nil ||
+		listResp.Total != 1 || len(listResp.Items) != 0 {
+		t.Fatalf("unexpected out-of-range feedback page: %d %s", recEmpty.Code, recEmpty.Body.String())
+	}
+
+	now = now.Add(-relatedTokenTTL - time.Minute)
+	if _, err := pool.Exec(ctx, "UPDATE articles SET is_advertisement = true WHERE id = 11"); err != nil {
+		t.Fatal(err)
+	}
+	recHidden := httptest.NewRecorder()
+	handler.ServeHTTP(recHidden, httptest.NewRequest(http.MethodPost, "/internal/web/v1/articles/10/related/feedback", bytes.NewReader(postBody)))
+	if recHidden.Code != 404 {
+		t.Fatalf("expected 404 for an ineligible duplicate, got %d", recHidden.Code)
 	}
 }

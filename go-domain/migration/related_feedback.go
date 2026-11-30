@@ -19,11 +19,11 @@ func relatedFeedbackMigration() migration {
 			err := tx.QueryRow(ctx, `SELECT count(*) FROM pg_catalog.pg_class c
 				JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 				WHERE n.nspname = current_schema() AND c.relname = ANY($1)`,
-				[]string{"related_news_feedback", "idx_related_news_feedback_created"}).Scan(&found)
+				[]string{"related_news_feedback", "idx_related_news_feedback_created", "idx_related_news_feedback_related_article"}).Scan(&found)
 			if err != nil {
 				return false, err
 			}
-			return found != 2, nil
+			return found != 3, nil
 		},
 		Apply: func(ctx context.Context, tx pgx.Tx) (map[string]any, error) {
 			return map[string]any{"related_news_feedback": true}, schemaSQL(ctx, tx, relatedFeedbackSQL)

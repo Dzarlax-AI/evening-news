@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS __SCHEMA_Q__.related_news_feedback (
 
 CREATE INDEX IF NOT EXISTS idx_related_news_feedback_created
     ON __SCHEMA_Q__.related_news_feedback (created_at DESC, source_article_id, related_article_id);
+CREATE INDEX IF NOT EXISTS idx_related_news_feedback_related_article
+    ON __SCHEMA_Q__.related_news_feedback (related_article_id);
 
 REVOKE ALL ON __SCHEMA_Q__.related_news_feedback FROM PUBLIC;
 DO $related_feedback_grants$

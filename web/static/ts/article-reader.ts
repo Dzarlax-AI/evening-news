@@ -75,7 +75,7 @@ interface Window {
     const pad = (n: number): string => String(n).padStart(2, '0');
     return `${pad(parsed.getUTCDate())}.${pad(parsed.getUTCMonth() + 1)}.${parsed.getUTCFullYear()}`;
   };
-  const clearRelated = (): void => {
+  const clearRelated = (preserveRefreshState = false): void => {
     relatedGeneration++;
     if (relatedController) {
       relatedController.abort();
@@ -85,12 +85,18 @@ interface Window {
     const section = document.getElementById('articleRelated');
     const list = document.getElementById('articleRelatedList');
     const live = document.getElementById('articleRelatedLive');
+    const retry = document.querySelector<HTMLButtonElement>('#articleRelatedRetry');
     if (list) list.replaceChildren();
+    if (preserveRefreshState) return;
     if (live) {
       live.textContent = '';
       live.hidden = true;
     }
     if (section) section.hidden = true;
+    if (retry) {
+      retry.hidden = true;
+      retry.onclick = null;
+    }
   };
   const submitRelatedFeedback = async (
     sourceId: number,
@@ -148,9 +154,11 @@ interface Window {
     }
   };
   const loadRelated = async (articleId: number, isAd: boolean, notice?: string): Promise<void> => {
-    clearRelated();
+    clearRelated(Boolean(notice));
     const section = document.getElementById('articleRelated');
     const list = document.getElementById('articleRelatedList');
+    const live = document.getElementById('articleRelatedLive');
+    const retry = document.querySelector<HTMLButtonElement>('#articleRelatedRetry');
     if (!section || !list || !Number.isInteger(articleId) || articleId < 1 || isAd) return;
     activeArticleId = articleId;
     const gen = ++relatedGeneration;
@@ -160,13 +168,14 @@ interface Window {
     const endpoint = sr
       ? `/api/public/article/${articleId}/related?locale=sr-Latn`
       : `/api/public/article/${articleId}/related`;
+    if (retry) retry.disabled = true;
     try {
       const response = await fetch(endpoint, {
         credentials: 'same-origin',
         cache: 'no-store',
         signal: controller.signal
       });
-      if (!response.ok) return;
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json() as { items?: RelatedNewsItem[] };
       if (controller.signal.aborted || gen !== relatedGeneration || activeArticleId !== articleId) return;
       const rawItems = Array.isArray(data?.items) ? data.items : [];
@@ -181,7 +190,10 @@ interface Window {
         typeof item.token === 'string' &&
         item.token !== ''
       ).slice(0, 3);
-      if (items.length === 0) return;
+      if (items.length === 0) {
+        if (notice) throw new Error('No replacement recommendations');
+        return;
+      }
 
       list.replaceChildren();
       for (const item of items) {
@@ -233,14 +245,27 @@ interface Window {
         li.append(main, actions);
         list.append(li);
       }
-      const live = document.getElementById('articleRelatedLive');
       if (live && notice) {
         live.textContent = notice;
         live.hidden = false;
       }
+      if (retry) {
+        retry.hidden = true;
+        retry.onclick = null;
+      }
       section.hidden = false;
     } catch {
-      // Degrade silently when recommendations are unavailable or aborted.
+      if (!notice || controller.signal.aborted || gen !== relatedGeneration || activeArticleId !== articleId) return;
+      if (live) {
+        live.textContent = sr ? 'Nije moguće osvežiti listu.' : 'Не удалось обновить список.';
+        live.hidden = false;
+      }
+      if (retry) {
+        retry.hidden = false;
+        retry.disabled = false;
+        retry.onclick = () => void loadRelated(articleId, isAd, notice);
+      }
+      section.hidden = false;
     }
   };
 

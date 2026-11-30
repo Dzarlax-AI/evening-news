@@ -290,7 +290,7 @@ func run() error {
 	web := &webbackend.Server{Credentials: credentials, Guard: guard, Pool: pool, Runtime: runtime, Worker: worker, AllowCreateAll: allowCreateAll, TelegramToken: config.TelegramToken, ChatID: config.TelegramMain, ServiceChatID: config.TelegramService, ViberSiteBase: config.SiteBase}
 	if relatedReader, relErr := openRelatedReader(source.get); relErr != nil {
 		log.Print("related news reader disabled: ", relErr)
-	} else {
+	} else if relatedReader != nil {
 		web.Related = relatedReader
 	}
 	if source.managed {

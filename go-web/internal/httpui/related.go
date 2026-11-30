@@ -371,7 +371,8 @@ func (l *ipWindowLimiter) Allow(key string) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if len(l.buckets) >= relatedRateMaxTrackedAddrs {
+	b, exists := l.buckets[key]
+	if !exists && len(l.buckets) >= relatedRateMaxTrackedAddrs {
 		for k, b := range l.buckets {
 			if now.Sub(b.windowStart) >= l.window {
 				delete(l.buckets, k)
@@ -383,7 +384,6 @@ func (l *ipWindowLimiter) Allow(key string) (bool, time.Duration) {
 		}
 	}
 
-	b, exists := l.buckets[key]
 	if !exists || now.Sub(b.windowStart) >= l.window {
 		l.buckets[key] = ipRateBucket{windowStart: now, count: 1}
 		return true, 0

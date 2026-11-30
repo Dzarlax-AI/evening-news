@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,29 @@ import (
 	"github.com/Dzarlax-AI/evening-news/go-web/internal/backend"
 	"github.com/Dzarlax-AI/evening-news/go-web/internal/repositories"
 )
+
+func TestRelatedRateLimiterAtCapacity(t *testing.T) {
+	now := time.Now()
+	limiter := newIPWindowLimiter(2, time.Minute, func() time.Time { return now })
+	for i := range relatedRateMaxTrackedAddrs {
+		if allowed, _ := limiter.Allow(strconv.Itoa(i)); !allowed {
+			t.Fatalf("failed to track bucket %d", i)
+		}
+	}
+	if allowed, _ := limiter.Allow("new"); allowed {
+		t.Fatal("accepted a new address at capacity")
+	}
+	if allowed, _ := limiter.Allow("0"); !allowed {
+		t.Fatal("rejected an existing address with quota remaining")
+	}
+	if allowed, _ := limiter.Allow("0"); allowed {
+		t.Fatal("accepted an existing address above quota")
+	}
+	now = now.Add(time.Minute)
+	if allowed, _ := limiter.Allow("new"); !allowed {
+		t.Fatal("expired buckets did not free capacity")
+	}
+}
 
 type fakeRelatedPublicReader struct {
 	fakeReader

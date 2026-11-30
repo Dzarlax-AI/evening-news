@@ -34,6 +34,8 @@
   const emptyEl = byId('related-feedback-empty');
   const prevBtn = byId<HTMLButtonElement>('related-feedback-prev');
   const nextBtn = byId<HTMLButtonElement>('related-feedback-next');
+  const retryBtn = byId<HTMLButtonElement>('related-feedback-retry');
+  retryBtn.textContent = sr ? 'Pokušaj ponovo' : 'Повторить';
 
   let offset = 0;
   let activeRequest: AbortController | null = null;
@@ -75,6 +77,7 @@
     statusEl.textContent = sr ? 'Učitavanje…' : 'Загрузка…';
     prevBtn.disabled = true;
     nextBtn.disabled = true;
+    retryBtn.disabled = true;
 
     try {
       const params = new URLSearchParams({ limit: String(pageSize), offset: String(offset) });
@@ -90,11 +93,12 @@
       const items = Array.isArray(data?.items) ? data.items : [];
       const total = typeof data?.total === 'number' ? data.total : items.length;
 
+      retryBtn.hidden = true;
       bodyEl.replaceChildren();
       if (items.length === 0) {
         tableEl.hidden = true;
-        emptyEl.hidden = false;
-        statusEl.textContent = sr ? 'Ukupno prijava: 0' : 'Всего отзывов: 0';
+        emptyEl.hidden = total !== 0;
+        statusEl.textContent = sr ? `Ukupno prijava: ${total}` : `Всего отзывов: ${total}`;
       } else {
         emptyEl.hidden = true;
         for (const item of items) {
@@ -131,6 +135,8 @@
       statusEl.textContent = sr
         ? 'Nije moguće učitati prijave.'
         : 'Не удалось загрузить отзывы.';
+      retryBtn.hidden = false;
+      retryBtn.disabled = false;
     }
   }
 
@@ -142,6 +148,7 @@
     offset += pageSize;
     void load();
   });
+  retryBtn.addEventListener('click', () => void load());
 
   void load();
 })();

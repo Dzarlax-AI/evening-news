@@ -71,6 +71,7 @@
       <h2 id="articleRelatedTitle" class="article-related-title">{{if eq .Locale "sr-Latn"}}Povezane vesti{{else}}Связанные новости{{end}}</h2>
       <ul id="articleRelatedList" class="article-related-list"></ul>
       <p id="articleRelatedLive" class="article-related-live" role="status" aria-live="polite" hidden></p>
+      <button id="articleRelatedRetry" class="article-related-feedback-btn" type="button" hidden>{{if eq .Locale "sr-Latn"}}Osveži listu{{else}}Обновить список{{end}}</button>
     </section>
   </div>
 </div>

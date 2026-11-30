@@ -184,6 +184,9 @@ func TestManagedRolePrivileges(t *testing.T) {
 		if _, err = tx.Exec(ctx, "SET LOCAL ROLE "+ident(roles["news_domain_runtime"])); err != nil {
 			t.Fatal(err)
 		}
+		if _, err = tx.Exec(ctx, `SELECT id FROM articles WHERE id IN (811,812) ORDER BY id FOR SHARE`); err != nil {
+			t.Fatal("domain role could not lock feedback articles:", err)
+		}
 		if _, err = tx.Exec(ctx, `INSERT INTO related_news_feedback(source_article_id,related_article_id,similarity_score)
 			VALUES (811,812,0.82) ON CONFLICT (source_article_id,related_article_id) DO NOTHING;
 			INSERT INTO related_news_feedback(source_article_id,related_article_id,similarity_score)
