@@ -130,19 +130,44 @@ func (c *Client) request(endpoint string) (*http.Response, error) {
 	return resp, nil
 }
 func (c *Client) json(endpoint string, out any) error {
+	_, e := c.jsonHeaders(endpoint, out)
+	return e
+}
+func (c *Client) jsonHeaders(endpoint string, out any) (http.Header, error) {
 	r, e := c.request(endpoint)
 	if e != nil {
-		return e
+		return nil, e
 	}
 	defer r.Body.Close()
 	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
 	if dec.Decode(out) != nil {
-		return fail("github_response_invalid")
+		return nil, fail("github_response_invalid")
 	}
-	return nil
+	return r.Header, nil
+}
+func artifactPageLinks(header http.Header) map[string]int {
+	pages := map[string]int{}
+	for _, value := range header.Values("Link") {
+		for _, link := range strings.Split(value, ",") {
+			raw, relation, ok := strings.Cut(link, ">; rel=\"")
+			if !ok || !strings.HasSuffix(relation, "\"") {
+				continue
+			}
+			u, err := url.Parse(strings.TrimPrefix(strings.TrimSpace(raw), "<"))
+			if err != nil {
+				continue
+			}
+			if page, err := strconv.Atoi(u.Query().Get("page")); err == nil && page > 0 {
+				pages[strings.TrimSuffix(relation, "\"")] = page
+			}
+		}
+	}
+	return pages
 }
 func (c *Client) list(repo, name string) ([]artifact, error) {
 	var all []artifact
+	lastLinkedPage := 0
+	linked := true
 	for p := 1; p <= maxPages; p++ {
 		var page struct {
 			Total     int        `json:"total_count"`
@@ -152,19 +177,42 @@ func (c *Client) list(repo, name string) ([]artifact, error) {
 		if name != "" {
 			q.Set("name", name)
 		}
-		if e := c.json("/repos/"+repo+"/actions/artifacts?"+q.Encode(), &page); e != nil {
+		headers, e := c.jsonHeaders("/repos/"+repo+"/actions/artifacts?"+q.Encode(), &page)
+		if e != nil {
 			return nil, e
 		}
 		all = append(all, page.Artifacts...)
-		if len(page.Artifacts) < 100 {
-			if page.Total > len(all) {
+		links := artifactPageLinks(headers)
+		if p == 1 {
+			lastLinkedPage = links["last"]
+		} else {
+			linked = linked && links["prev"] == p-1
+		}
+		if next := links["next"]; next != 0 {
+			if next != p+1 {
 				return nil, fail("artifact_history_truncated")
+			}
+			continue
+		}
+		// A complete Link chain can end before GitHub's total_count. When the
+		// count disagrees, require the advertised final page and every link.
+		linkedEnd := linked && p > 1 && lastLinkedPage == p
+		if len(page.Artifacts) < 100 || linkedEnd {
+			if lastLinkedPage > p || (page.Total > len(all) && !linkedEnd) {
+				return nil, fail("artifact_history_truncated")
+			}
+			if linkedEnd {
+				seen := make(map[int64]bool, len(all))
+				for _, a := range all {
+					if a.ID <= 0 || seen[a.ID] {
+						return nil, fail("artifact_history_truncated")
+					}
+					seen[a.ID] = true
+				}
 			}
 			return all, nil
 		}
-		if p == maxPages {
-			return nil, fail("artifact_history_truncated")
-		}
+		linked = false
 	}
 	return nil, fail("artifact_history_truncated")
 }
