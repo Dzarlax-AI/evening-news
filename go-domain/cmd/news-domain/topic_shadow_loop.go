@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Dzarlax-AI/evening-news/go-domain/appsettings"
 	"github.com/Dzarlax-AI/evening-news/go-domain/authority"
 	"github.com/Dzarlax-AI/evening-news/go-domain/credentialstore"
 	"github.com/Dzarlax-AI/evening-news/go-domain/topicshadow"
@@ -16,7 +17,8 @@ import (
 )
 
 const (
-	topicShadowInterval        = 15 * time.Minute
+	topicShadowInterval        = appsettings.DefaultTopicShadowIntervalMinutes * time.Minute
+	topicShadowCadenceRefresh  = 15 * time.Second
 	topicShadowArchiveInterval = time.Minute
 	topicShadowTimeout         = 12 * time.Minute
 	topicShadowBatch           = 50
@@ -110,89 +112,136 @@ func runTopicShadowLoop(ctx context.Context, pool *pgxpool.Pool, owner string, c
 		}
 		return
 	}
-	interval := topicShadowInterval
-	if settings.semantic != nil && settings.semantic.archivePending(ctx, pool) {
-		interval = topicShadowArchiveInterval
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	setInterval := func(next time.Duration) {
-		if next != interval {
-			ticker.Reset(next)
-			interval = next
+	var readInterval func(context.Context) (time.Duration, error)
+	if credentials != nil {
+		store := appsettings.Store{Pool: pool}
+		readInterval = func(ctx context.Context) (time.Duration, error) {
+			readCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			value, err := store.TopicShadowCadence(readCtx)
+			return time.Duration(value.IntervalMinutes) * time.Minute, err
 		}
 	}
+	archive := settings.semantic != nil && settings.semantic.archivePending(ctx, pool)
+	runTopicShadowSchedule(ctx, archive, readInterval, func(ctx context.Context) shadowPassResult {
+		return runTopicShadowPass(ctx, pool, owner, credentials, standaloneKey, guard, settings)
+	})
+}
+
+type shadowPassResult struct {
+	archiveComplete bool
+	failed          bool
+}
+
+func runTopicShadowSchedule(ctx context.Context, archive bool, readInterval func(context.Context) (time.Duration, error), run func(context.Context) shadowPassResult) {
+	lastStart := time.Now()
+	interval := topicShadowInterval
+	var cooldownUntil time.Time
+	var refreshTicks <-chan time.Time
+	if readInterval != nil {
+		ticker := time.NewTicker(topicShadowCadenceRefresh)
+		defer ticker.Stop()
+		refreshTicks = ticker.C
+	}
+	refresh := func() {
+		if readInterval != nil {
+			if next, err := readInterval(ctx); err == nil && next > 0 {
+				interval = next
+			}
+		}
+	}
+	delay := func() time.Duration {
+		period := interval
+		if archive {
+			period = topicShadowArchiveInterval
+		}
+		due := lastStart.Add(period)
+		if cooldownUntil.After(due) {
+			due = cooldownUntil
+		}
+		return time.Until(due)
+	}
+	refresh()
+	timer := time.NewTimer(delay())
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			if guard == nil || guard.Check(ctx) != nil {
-				continue
-			}
-			apiKey := strings.TrimSpace(standaloneKey)
-			if credentials != nil {
-				resolveCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-				raw, meta, err := credentials.Resolve(resolveCtx, "openai")
-				cancel()
-				if err != nil || !meta.Configured || len(raw) == 0 {
-					log.Print("topic shadow unavailable: OpenAI credential not configured")
-					setInterval(topicShadowInterval)
-					continue
+		case <-refreshTicks:
+			refresh()
+		case <-timer.C:
+			refresh()
+			if delay() <= 0 && ctx.Err() == nil {
+				lastStart = time.Now()
+				result := run(ctx)
+				if result.archiveComplete {
+					archive = false
 				}
-				apiKey = string(raw)
-				for i := range raw {
-					raw[i] = 0
+				if result.failed {
+					cooldownUntil = time.Now().Add(topicShadowInterval)
 				}
-			}
-			if apiKey == "" {
-				log.Print("topic shadow unavailable: OpenAI credential not configured")
-				continue
-			}
-			runner := topicshadow.Runner{
-				Pool: pool, Version: topicshadow.DefaultPolicyVersion, Owner: owner,
-				Client: topicshadow.NewDecisionsClient(apiKey, nil), DailyRequestLimit: settings.dailyRequestLimit,
-			}
-			passCtx, cancel := context.WithTimeout(ctx, topicShadowTimeout)
-			if settings.semantic != nil {
-				if credentials == nil {
-					log.Print("semantic topic shadow unavailable: managed credentials required")
-					cancel()
-					continue
-				}
-				resolveCtx, stop := context.WithTimeout(passCtx, 3*time.Second)
-				raw, meta, err := credentials.Resolve(resolveCtx, "jev")
-				stop()
-				if err != nil || !meta.Configured || len(raw) == 0 {
-					clear(raw)
-					log.Print("semantic topic shadow unavailable: Jev credential not configured")
-					setInterval(topicShadowInterval)
-					cancel()
-					continue
-				}
-				jevKey := string(raw)
-				clear(raw)
-				complete, err := settings.semantic.run(passCtx, runner, apiKey, jevKey)
-				cancel()
-				switch {
-				case err != nil:
-					log.Printf("semantic topic shadow pass paused: reason=%s", semanticShadowError(err))
-					setInterval(topicShadowInterval)
-				case complete:
-					setInterval(topicShadowInterval)
-				default:
-					setInterval(topicShadowArchiveInterval)
-				}
-				continue
-			}
-			report, err := runner.RunPass(passCtx, time.Now().UTC(), topicShadowBatch)
-			cancel()
-			if err != nil && ctx.Err() == nil {
-				log.Printf("topic shadow pass unavailable: reason=%s", topicshadow.PassErrorCode(err))
-			} else if report.Deferred && ctx.Err() == nil {
-				log.Printf("topic shadow pass deferred: reason=%s processed=%d reviewed=%d scanned=%t",
-					report.DeferredReason, report.Processed, report.Reviewed, report.Scanned)
+				refresh()
 			}
 		}
+		timer.Reset(delay())
 	}
+}
+
+func runTopicShadowPass(ctx context.Context, pool *pgxpool.Pool, owner string, credentials *credentialstore.Store, standaloneKey string, guard *authority.Guard, settings topicShadowSettings) shadowPassResult {
+	if guard == nil || guard.Check(ctx) != nil {
+		return shadowPassResult{}
+	}
+	apiKey := strings.TrimSpace(standaloneKey)
+	if credentials != nil {
+		resolveCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		raw, meta, err := credentials.Resolve(resolveCtx, "openai")
+		cancel()
+		if err != nil || !meta.Configured || len(raw) == 0 {
+			clear(raw)
+			log.Print("topic shadow unavailable: OpenAI credential not configured")
+			return shadowPassResult{failed: true}
+		}
+		apiKey = string(raw)
+		clear(raw)
+	}
+	if apiKey == "" {
+		log.Print("topic shadow unavailable: OpenAI credential not configured")
+		return shadowPassResult{failed: true}
+	}
+	runner := topicshadow.Runner{
+		Pool: pool, Version: topicshadow.DefaultPolicyVersion, Owner: owner,
+		Client: topicshadow.NewDecisionsClient(apiKey, nil), DailyRequestLimit: settings.dailyRequestLimit,
+	}
+	passCtx, cancel := context.WithTimeout(ctx, topicShadowTimeout)
+	defer cancel()
+	if settings.semantic != nil {
+		if credentials == nil {
+			log.Print("semantic topic shadow unavailable: managed credentials required")
+			return shadowPassResult{failed: true}
+		}
+		resolveCtx, stop := context.WithTimeout(passCtx, 3*time.Second)
+		raw, meta, err := credentials.Resolve(resolveCtx, "jev")
+		stop()
+		if err != nil || !meta.Configured || len(raw) == 0 {
+			clear(raw)
+			log.Print("semantic topic shadow unavailable: Jev credential not configured")
+			return shadowPassResult{failed: true}
+		}
+		jevKey := string(raw)
+		clear(raw)
+		complete, err := settings.semantic.run(passCtx, runner, apiKey, jevKey)
+		if err != nil {
+			log.Printf("semantic topic shadow pass paused: reason=%s", semanticShadowError(err))
+		}
+		return shadowPassResult{archiveComplete: complete, failed: err != nil}
+	}
+	report, err := runner.RunPass(passCtx, time.Now().UTC(), topicShadowBatch)
+	if err != nil && ctx.Err() == nil {
+		log.Printf("topic shadow pass unavailable: reason=%s", topicshadow.PassErrorCode(err))
+	} else if report.Deferred && ctx.Err() == nil {
+		log.Printf("topic shadow pass deferred: reason=%s processed=%d reviewed=%d scanned=%t",
+			report.DeferredReason, report.Processed, report.Reviewed, report.Scanned)
+	}
+	return shadowPassResult{failed: err != nil}
 }
