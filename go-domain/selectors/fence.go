@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -12,6 +13,20 @@ import (
 	"github.com/Dzarlax-AI/evening-news/go-domain/authority"
 	"github.com/jackc/pgx/v5"
 )
+
+// ErrFenceUnavailable marks a database failure while checking the selector
+// fence, such as a missing privilege. Callers still reject the request, but
+// must not report it as an ordinary stale fence.
+var ErrFenceUnavailable = errors.New("selector_fence_unavailable")
+
+// fenceLookupError keeps fail-closed behaviour while separating a vanished
+// row (stale) from a query the database refused to run (unavailable).
+func fenceLookupError(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return authority.ErrStale
+	}
+	return fmt.Errorf("%w: %w", ErrFenceUnavailable, err)
+}
 
 type Source struct {
 	Name, URL string
@@ -44,7 +59,10 @@ func (s SourceFence) ValidateTx(ctx context.Context, tx pgx.Tx) (Source, error) 
 	}
 	var state string
 	err := tx.QueryRow(ctx, `SELECT state FROM article_ingestion_runs WHERE id=$1::uuid AND job_id=$2::uuid AND attempt_generation=$3 FOR UPDATE`, ingestionRun(s.Fence.JobID, s.Fence.AttemptGeneration), s.Fence.JobID, s.Fence.AttemptGeneration).Scan(&state)
-	if err != nil || state != "running" {
+	if err != nil {
+		return Source{}, fenceLookupError(err)
+	}
+	if state != "running" {
 		return Source{}, authority.ErrStale
 	}
 	var source Source
@@ -52,7 +70,10 @@ func (s SourceFence) ValidateTx(ctx context.Context, tx pgx.Tx) (Source, error) 
 	var enabled bool
 	var raw []byte
 	err = tx.QueryRow(ctx, `SELECT name,source_type,url,enabled,config,config::text FROM sources WHERE id=$1 FOR SHARE`, s.SourceID).Scan(&source.Name, &typ, &source.URL, &enabled, &raw, &configText)
-	if err != nil || typ != "custom" || !enabled || SourceFingerprint(s.SourceID, source.Name, typ, source.URL, enabled, configText) != s.Fingerprint {
+	if err != nil {
+		return Source{}, fenceLookupError(err)
+	}
+	if typ != "custom" || !enabled || SourceFingerprint(s.SourceID, source.Name, typ, source.URL, enabled, configText) != s.Fingerprint {
 		return Source{}, authority.ErrStale
 	}
 	if json.Unmarshal(raw, &source.Config) != nil || source.Config == nil {

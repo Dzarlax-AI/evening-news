@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"regexp"
 	"strings"
 
 	"github.com/Dzarlax-AI/evening-news/go-domain/authority"
 	"github.com/Dzarlax-AI/evening-news/go-domain/privateapi"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -45,6 +47,23 @@ func detail(w http.ResponseWriter, status int, s string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"detail": s})
+}
+
+// fenceRejected answers a failed selector fence check. A stale fence is an
+// expected race (409); a database failure is an operator problem (503) and is
+// logged with its SQLSTATE only, never with query text or payloads.
+func fenceRejected(w http.ResponseWriter, err error) {
+	if errors.Is(err, ErrFenceUnavailable) {
+		code := "unknown"
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) {
+			code = pgErr.Code
+		}
+		log.Printf("selector callback fence unavailable: sqlstate=%s", code)
+		detail(w, 503, "Ingestion callback fence check is unavailable")
+		return
+	}
+	detail(w, 409, "Ingestion callback fence is stale")
 }
 func sourceDomain(s string) string {
 	s = strings.TrimLeftFunc(s, func(r rune) bool { return r <= 0x20 })
@@ -140,7 +159,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	src, err := f.Validate(r.Context())
 	if err != nil {
-		detail(w, 409, "Ingestion callback fence is stale")
+		fenceRejected(w, err)
 		return
 	}
 	domain := sourceDomain(src.URL)
@@ -154,7 +173,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err = f.Validate(r.Context()); err != nil {
-		detail(w, 409, "Ingestion callback fence is stale")
+		fenceRejected(w, err)
 		return
 	}
 	structure, err := h.Store.PageStructure(r.Context(), domain)
@@ -179,7 +198,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, err = f.Validate(r.Context()); err != nil {
-			detail(w, 409, "Ingestion callback fence is stale")
+			fenceRejected(w, err)
 			return
 		}
 		if e != nil || analysis == nil {
@@ -193,8 +212,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		recorded, recordErr := h.Store.RecordStructure(ctx, domain, analysis, f)
 		err = recordErr
-		if errors.Is(err, authority.ErrStale) {
-			detail(w, 409, "Ingestion callback fence is stale")
+		if errors.Is(err, authority.ErrStale) || errors.Is(err, ErrFenceUnavailable) {
+			fenceRejected(w, err)
 			return
 		}
 		if ctx.Err() != nil {
@@ -206,7 +225,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, err = f.Validate(r.Context()); err != nil {
-			detail(w, 409, "Ingestion callback fence is stale")
+			fenceRejected(w, err)
 			return
 		}
 		if recordErr != nil || !recorded {
@@ -214,7 +233,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if txErr := h.publishAnalysis(ctx, f, src.URL, analysis); txErr != nil {
-			detail(w, 409, "Ingestion callback fence is stale")
+			fenceRejected(w, txErr)
 			return
 		}
 
