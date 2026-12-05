@@ -281,8 +281,10 @@ func (r Runner) finish(ctx context.Context, item queuedArticle, topic shadowTopi
 		}
 		recordedAt := r.recordedAt(item.ReadyAt)
 		report := map[string]any{"match": match, "assessment": novelty, "novelty": novelty.Outcome}
+		var explicitReviewReason string
 		if metadata, ok := ctx.Value(semanticDecisionKey{}).(semanticDecision); ok {
 			report["candidates"] = metadata.CandidateIDs
+			explicitReviewReason = metadata.ReviewReason
 			if metadata.Trace.RequestSHA256 != "" {
 				report["jev_trace"] = map[string]any{
 					"request": string(metadata.Trace.RequestBody), "response": string(metadata.Trace.ResponseBody),
@@ -290,15 +292,24 @@ func (r Runner) finish(ctx context.Context, item queuedArticle, topic shadowTopi
 					"http_status": metadata.Trace.StatusCode,
 				}
 			}
-			if status != "superseded" && metadata.Anchor != nil {
+			if status == "accepted" && metadata.Anchor != nil {
 				if err := r.persistSemanticAnchor(ctx, tx, *metadata.Anchor, topic, recordedAt); err != nil {
 					return err
 				}
 				topic.Revision = 1
 			}
+			if status == "review" && match.Outcome == MatchOutcomeMatch && novelty.Outcome == NoveltyOutcomeReview &&
+				topic.ID == "" && metadata.Anchor != nil {
+				report["provisional_link"] = map[string]any{
+					"article_id": metadata.Anchor.ArticleID,
+					"version_id": metadata.Anchor.IndexVersionID,
+				}
+			}
 		}
 		if status == "review" {
 			switch {
+			case explicitReviewReason != "":
+				report["review_reason"] = explicitReviewReason
 			case hasAmbiguousReferent(articleText(item.ArticleInput)):
 				report["review_reason"] = "unresolved_referent"
 			case match.Outcome == MatchOutcomeReview:
@@ -320,19 +331,22 @@ func (r Runner) finish(ctx context.Context, item queuedArticle, topic shadowTopi
 			report["topic_skipped"] = "no_material_topic"
 		case r.Semantic != nil && status == "accepted" && topic.Revision == 0:
 			topicID = topic.ID
-			topic.State.MaterialCount = 1
 			report["candidate_seed"] = true
-			report["fact"] = match.EvidenceSpan
-			report["material_applied"] = true
+			fact := novelty.EvidenceSpan
+			if fact == "" {
+				fact = match.EvidenceSpan
+			}
+			report["fact"] = fact
 			seed := LifecycleResult{State: topic.State}
 			seed.State.MaterialCount = 0
 			report["material_applied"] = false
-			if novelty.Outcome == NoveltyOutcomeMaterialUpdate && novelty.ConcreteStatusChange {
+			if novelty.Outcome == NoveltyOutcomeMaterialUpdate {
 				seed = ApplyLifecycle(seed.State, LifecycleDecision{
 					CandidateID: topic.ID, AvailableAt: item.ReadyAt, FactID: strconv.FormatInt(item.ArticleID, 10),
-					SourceIDs: articleSourceIDs(item.SourceID), MaterialUpdate: true, ConcreteStatusChange: true,
+					SourceIDs: articleSourceIDs(item.SourceID), MaterialUpdate: true,
+					ConcreteStatusChange: novelty.ConcreteStatusChange, IndependentMaterialCount: 1,
 				}, DefaultQuietAfter)
-				report["material_applied"] = true
+				report["material_applied"] = seed.State.MaterialCount > 0
 			}
 			if err := r.persistTopic(ctx, tx, topic, seed, &item, recordedAt); err != nil {
 				return err

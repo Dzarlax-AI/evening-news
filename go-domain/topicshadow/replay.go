@@ -5,10 +5,109 @@ import (
 	"errors"
 	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
+
+// ErrReplayBudget is returned when an isolated replay exhausts its total Jev or
+// embedding call allowance across all cutoffs.
+var ErrReplayBudget = errors.New("topic shadow replay budget exhausted")
+
+// ReplayBudget enforces a hard total cap on Jev decisions and embedding index
+// operations across an entire multi-cutoff replay, independent of DailyRequestLimit.
+type ReplayBudget struct {
+	mu            sync.Mutex
+	maxDecisions  int
+	maxEmbeddings int
+	decisions     int
+	embeddings    int
+}
+
+func NewReplayBudget(maxDecisions, maxEmbeddings int) *ReplayBudget {
+	return &ReplayBudget{maxDecisions: maxDecisions, maxEmbeddings: maxEmbeddings}
+}
+
+func (b *ReplayBudget) Decisions() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.decisions
+}
+
+func (b *ReplayBudget) Embeddings() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.embeddings
+}
+
+func (b *ReplayBudget) reserveDecision() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.maxDecisions > 0 && b.decisions >= b.maxDecisions {
+		return ErrReplayBudget
+	}
+	b.decisions++
+	return nil
+}
+
+func (b *ReplayBudget) reserveEmbedding() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.maxEmbeddings > 0 && b.embeddings >= b.maxEmbeddings {
+		return ErrReplayBudget
+	}
+	b.embeddings++
+	return nil
+}
+
+func (b *ReplayBudget) WrapDecisions(inner DecisionsTransport) DecisionsTransport {
+	return replayBudgetDecisions{budget: b, inner: inner}
+}
+
+func (b *ReplayBudget) WrapSemantic(inner SemanticSearch) SemanticSearch {
+	return replayBudgetSemantic{budget: b, inner: inner}
+}
+
+type replayBudgetDecisions struct {
+	budget *ReplayBudget
+	inner  DecisionsTransport
+}
+
+func (w replayBudgetDecisions) Decide(ctx context.Context, input string, questions []ChoiceQuestion) (DecisionsResult, error) {
+	if err := w.budget.reserveDecision(); err != nil {
+		return DecisionsResult{}, err
+	}
+	return w.inner.Decide(ctx, input, questions)
+}
+
+type replayBudgetSemantic struct {
+	budget *ReplayBudget
+	inner  SemanticSearch
+}
+
+func (b *ReplayBudget) refundEmbedding() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.embeddings > 0 {
+		b.embeddings--
+	}
+}
+
+func (w replayBudgetSemantic) Index(ctx context.Context, a IndexedArticle) (bool, error) {
+	if err := w.budget.reserveEmbedding(); err != nil {
+		return false, err
+	}
+	created, err := w.inner.Index(ctx, a)
+	if err == nil && !created {
+		w.budget.refundEmbedding()
+	}
+	return created, err
+}
+
+func (w replayBudgetSemantic) Neighbors(ctx context.Context, a IndexedArticle, limit int) ([]SemanticNeighbor, error) {
+	return w.inner.Neighbors(ctx, a, limit)
+}
 
 // Replay runs explicit release cutoffs against an isolated loopback fixture.
 // Populate the fixture with immutable article versions and real readiness

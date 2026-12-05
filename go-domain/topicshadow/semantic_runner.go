@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -24,6 +25,7 @@ type semanticDecision struct {
 	CandidateIDs []string
 	Trace        JevTrace
 	Anchor       *queuedArticle
+	ReviewReason string
 }
 
 func articleSourceIDs(id *int64) []string {
@@ -38,7 +40,7 @@ func semanticSeed(item queuedArticle) shadowTopic {
 	if item.PublishedAt != nil && !item.PublishedAt.After(sourceAt) {
 		sourceAt = *item.PublishedAt
 	}
-	card := TopicCard{ID: item.Claim, Title: truncateUTF8(item.Title, maxCardTextBytes), Context: truncateUTF8(item.Summary, 400)}
+	card := TopicCard{ID: item.Claim, Title: truncateUTF8(item.Title, maxCardTextBytes), Context: truncateUTF8(item.Summary, maxCardContextBytes)}
 	if item.SerbianTitle != "" && item.SerbianTitle != item.Title {
 		card.Aliases = []string{truncateUTF8(item.SerbianTitle, maxCardTextBytes)}
 	}
@@ -48,16 +50,36 @@ func semanticSeed(item queuedArticle) shadowTopic {
 
 func (r Runner) evaluateSemantic(ctx context.Context, item queuedArticle, cutoff time.Time) (bool, error) {
 	var fetched time.Time
-	var title, summary string
-	err := r.Pool.QueryRow(ctx, `SELECT coalesce(fetched_at, ready_at),title,summary FROM topic_shadow_inputs
-		WHERE article_id=$1 AND claim_token=$2`, item.ArticleID, item.Claim).Scan(&fetched, &title, &summary)
+	var title, summary, serbianTitle, serbianSummary string
+	err := r.Pool.QueryRow(ctx, `SELECT coalesce(fetched_at, ready_at),title,summary,
+		coalesce(serbian_title,''),coalesce(serbian_summary,'') FROM topic_shadow_inputs
+		WHERE article_id=$1 AND claim_token=$2`, item.ArticleID, item.Claim).Scan(
+		&fetched, &title, &summary, &serbianTitle, &serbianSummary)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, r.finish(ctx, item, shadowTopic{}, MatchResult{}, NoveltyResult{}, "superseded")
 	}
 	if err != nil {
 		return false, err
 	}
+	if strings.TrimSpace(title) == "" || strings.TrimSpace(summary) == "" {
+		metadata := semanticDecision{ReviewReason: "invalid_article"}
+		return true, r.finish(context.WithValue(ctx, semanticDecisionKey{}, metadata), item, shadowTopic{},
+			MatchResult{Outcome: MatchOutcomeReview}, NoveltyResult{Outcome: NoveltyOutcomeReview}, "review")
+	}
+	item.Title = truncateUTF8(title, 512)
+	item.Summary = truncateUTF8(summary, 2400)
+	if strings.TrimSpace(serbianTitle) != "" {
+		item.SerbianTitle = truncateUTF8(serbianTitle, 512)
+	}
+	if strings.TrimSpace(serbianSummary) != "" {
+		item.SerbianSummary = truncateUTF8(serbianSummary, 2400)
+	}
 	indexed := IndexedArticle{ArticleID: item.ArticleID, Claim: item.Claim, Title: truncateUTF8(title, 1024), Summary: truncateUTF8(summary, 12000), FetchedAt: fetched, AvailableAt: item.ReadyAt}
+	if err := validateSemantic(indexed); err != nil {
+		metadata := semanticDecision{ReviewReason: "invalid_article"}
+		return true, r.finish(context.WithValue(ctx, semanticDecisionKey{}, metadata), item, shadowTopic{},
+			MatchResult{Outcome: MatchOutcomeReview}, NoveltyResult{Outcome: NoveltyOutcomeReview}, "review")
+	}
 	if _, err := r.Semantic.Index(ctx, indexed); err != nil {
 		return false, err
 	}
@@ -87,14 +109,19 @@ func (r Runner) evaluateSemantic(ctx context.Context, item queuedArticle, cutoff
 	status := "review"
 	switch match.Outcome {
 	case MatchOutcomeNewCandidate:
-		topic = semanticSeed(item)
-		status = "accepted"
+		if novelty.Outcome != NoveltyOutcomeReview {
+			topic = semanticSeed(item)
+			status = "accepted"
+		}
 	case MatchOutcomeMatch:
 		topic = topics[match.TopicID]
 		if topic.ID != "" {
 			metadata.Anchor = anchors[topic.ID]
 			if novelty.Outcome != NoveltyOutcomeReview {
 				status = "accepted"
+			} else if metadata.Anchor != nil {
+				// Keep the versioned anchor in the decision without creating a topic.
+				topic = shadowTopic{}
 			}
 		}
 	}
@@ -102,14 +129,10 @@ func (r Runner) evaluateSemantic(ctx context.Context, item queuedArticle, cutoff
 }
 
 func (r Runner) semanticCandidates(ctx context.Context, current queuedArticle, neighbors []SemanticNeighbor) ([]JevCandidate, map[string]shadowTopic, map[string]*queuedArticle, error) {
-	cards := make([]JevCandidate, 0, 8)
-	topics := make(map[string]shadowTopic)
-	anchors := make(map[string]*queuedArticle)
+	seen := make(map[string]bool)
+	var options []semanticCardOption
 	for _, neighbor := range neighbors {
-		if len(cards) == 8 {
-			break
-		}
-		anchor, linked, err := r.resolveSemanticNeighbor(ctx, current, neighbor)
+		anchor, linked, assessment, err := r.resolveSemanticNeighbor(ctx, current, neighbor)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
@@ -120,7 +143,7 @@ func (r Runner) semanticCandidates(ctx context.Context, current queuedArticle, n
 		if id == "" {
 			id = anchor.Claim
 		}
-		if _, seen := topics[id]; seen {
+		if seen[id] {
 			continue
 		}
 		rows, err := r.Pool.Query(ctx, `SELECT topic_id::text,revision,state,card,first_source_at,first_available_at,
@@ -130,70 +153,157 @@ func (r Runner) semanticCandidates(ctx context.Context, current queuedArticle, n
 			return nil, nil, nil, err
 		}
 		t, err := pgx.CollectExactlyOneRow(rows, scanTopic)
+		option := semanticCardOption{}
 		if errors.Is(err, pgx.ErrNoRows) && linked == "" {
 			t = semanticSeed(anchor)
-			anchors[id] = &anchor
+			option.anchor = &anchor
+			option.official = verifiedOfficialAnchor(anchor, assessment)
 		} else if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		} else if err != nil {
 			return nil, nil, nil, err
 		}
-		facts, err := r.facts(ctx, id, current)
+		option.topic = t
+		options = append(options, option)
+		seen[id] = true
+	}
+	cards := make([]JevCandidate, 0, 8)
+	topics := make(map[string]shadowTopic)
+	anchors := make(map[string]*queuedArticle)
+	for _, option := range selectSemanticCards(options) {
+		t := option.topic
+		facts, err := r.facts(ctx, t.ID, current)
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		if len(facts) > 0 {
-			facts = facts[:min(3, len(facts))]
-			for i := range facts {
-				facts[i] = truncateUTF8(facts[i], 360)
-			}
+		facts = selectSemanticFacts(current.ArticleInput, facts, 4)
+		cards = append(cards, JevCandidate{Card: t.TopicCard, Facts: facts, Status: t.State.Status, MaterialCount: t.State.MaterialCount})
+		topics[t.ID] = t
+		if option.anchor != nil {
+			anchors[t.ID] = option.anchor
 		}
-		cards = append(cards, JevCandidate{Card: t.TopicCard, Facts: facts})
-		topics[id] = t
 	}
 	return cards, topics, anchors, nil
 }
 
-func (r Runner) resolveSemanticNeighbor(ctx context.Context, current queuedArticle, neighbor SemanticNeighbor) (queuedArticle, string, error) {
+type semanticCardOption struct {
+	topic    shadowTopic
+	anchor   *queuedArticle
+	official bool
+}
+
+func selectSemanticCards(options []semanticCardOption) []semanticCardOption {
+	const cardLimit, anchorLimit = 8, 3
+	var saved, free []semanticCardOption
+	official := -1
+	for _, option := range options {
+		if option.anchor == nil {
+			saved = append(saved, option)
+			continue
+		}
+		if official < 0 && option.official {
+			official = len(free)
+		}
+		free = append(free, option)
+	}
+	savedLimit := cardLimit
+	if official >= 0 {
+		savedLimit--
+	}
+	selected := append(make([]semanticCardOption, 0, cardLimit), saved[:min(len(saved), savedLimit)]...)
+	freeLimit := min(len(free), cardLimit-len(selected), anchorLimit)
+	if official >= freeLimit && freeLimit > 0 {
+		selected = append(selected, free[:freeLimit-1]...)
+		return append(selected, free[official])
+	}
+	return append(selected, free[:freeLimit]...)
+}
+
+func verifiedOfficialAnchor(anchor queuedArticle, assessment []byte) bool {
+	var novelty NoveltyResult
+	if json.Unmarshal(assessment, &novelty) != nil || !novelty.ConcreteStatusChange ||
+		novelty.OfficialConfidence < matchConfidenceThreshold || novelty.OfficialMargin < otherConfidenceThreshold {
+		return false
+	}
+	excerpt, ok := excerptByID(makeJevSummaryExcerpts(anchor.Summary), novelty.EvidenceExcerptID)
+	return ok && excerpt.text == novelty.EvidenceSpan
+}
+
+// selectSemanticFacts keeps the newest facts plus the strongest lexical match
+// from older facts returned by r.facts so long-running topics retain relevant
+// historical milestones within the 12 KiB facts budget across 8 candidates.
+func selectSemanticFacts(article ArticleInput, facts []string, maxCount int) []string {
+	if len(facts) == 0 || maxCount <= 0 {
+		return nil
+	}
+	selected := facts
+	if len(facts) > maxCount {
+		terms := tokenize(articleText(article))
+		best, overlap := maxCount-1, -1
+		for i := maxCount - 1; i < len(facts); i++ {
+			score := 0
+			for term := range tokenize(facts[i]) {
+				if _, present := terms[term]; present {
+					score++
+				}
+			}
+			if score > overlap {
+				best, overlap = i, score
+			}
+		}
+		selected = make([]string, 0, maxCount)
+		selected = append(selected, facts[:maxCount-1]...)
+		selected = append(selected, facts[best])
+	}
+	out := make([]string, len(selected))
+	for i, fact := range selected {
+		out[i] = truncateUTF8(fact, 360)
+	}
+	return out
+}
+
+func (r Runner) resolveSemanticNeighbor(ctx context.Context, current queuedArticle, neighbor SemanticNeighbor) (queuedArticle, string, []byte, error) {
+	var assessment []byte
 	var anchor queuedArticle
 	var linked, fingerprintTitle, fingerprintSummary string
 	var fetched time.Time
 	var err error
 	if neighbor.Claim == semanticSnapshotClaim {
 		if neighbor.AvailableAt.After(current.ReadyAt) || neighbor.ArticleID == current.ArticleID {
-			return anchor, "", pgx.ErrNoRows
+			return anchor, "", nil, pgx.ErrNoRows
 		}
 		anchor.Claim = neighbor.VersionID
 		anchor.ReadyAt = neighbor.AvailableAt
 		err = r.Pool.QueryRow(ctx, `SELECT a.id,a.source_id,a.title,a.summary,a.published_at AT TIME ZONE 'UTC',
-			a.fetched_at AT TIME ZONE 'UTC',coalesce(d.topic_id::text,'')
+			a.fetched_at AT TIME ZONE 'UTC',coalesce(d.topic_id::text,''),d.decision->'assessment'
 			FROM articles a LEFT JOIN topic_shadow_decisions d ON d.policy_version=$1 AND d.article_id=a.id AND d.claim_token=$2
 			WHERE a.id=$3 AND a.summary_processed IS TRUE AND a.is_advertisement IS NOT TRUE
 			AND NOT EXISTS (SELECT 1 FROM topic_shadow_inputs i WHERE i.article_id=a.id)`,
 			r.Version, anchor.Claim, neighbor.ArticleID).Scan(&anchor.ArticleID, &anchor.SourceID, &fingerprintTitle, &fingerprintSummary,
-			&anchor.PublishedAt, &fetched, &linked)
+			&anchor.PublishedAt, &fetched, &linked, &assessment)
 		anchor.SnapshotAnchor = true
 	} else {
 		err = r.Pool.QueryRow(ctx, `SELECT i.article_id,i.claim_token::text,i.ready_at,i.source_id,i.title,i.summary,
-			i.published_at,left(coalesce(i.serbian_title,''),240),left(coalesce(i.serbian_summary,''),650),coalesce(d.topic_id::text,''),
-			coalesce(i.fetched_at,i.ready_at)
+			i.published_at,left(coalesce(i.serbian_title,''),512),left(coalesce(i.serbian_summary,''),2400),coalesce(d.topic_id::text,''),
+			coalesce(i.fetched_at,i.ready_at),d.decision->'assessment'
 			FROM topic_shadow_inputs i LEFT JOIN topic_shadow_decisions d
 			  ON d.policy_version=$1 AND d.article_id=i.article_id AND d.claim_token=i.claim_token AND d.state IN ('accepted','review')
 			WHERE i.article_id=$2 AND i.claim_token::text=$3 AND (i.ready_at,i.article_id,i.claim_token) < ($4,$5,$6::uuid)`,
 			r.Version, neighbor.ArticleID, neighbor.Claim, current.ReadyAt, current.ArticleID, current.Claim).Scan(
 			&anchor.ArticleID, &anchor.Claim, &anchor.ReadyAt, &anchor.SourceID, &fingerprintTitle, &fingerprintSummary,
-			&anchor.PublishedAt, &anchor.SerbianTitle, &anchor.SerbianSummary, &linked, &fetched)
+			&anchor.PublishedAt, &anchor.SerbianTitle, &anchor.SerbianSummary, &linked, &fetched, &assessment)
 	}
 	if err != nil {
-		return anchor, "", err
+		return anchor, "", nil, err
 	}
 	version := IndexedArticle{ArticleID: anchor.ArticleID, Claim: neighbor.Claim, Title: truncateUTF8(fingerprintTitle, 1024), Summary: truncateUTF8(fingerprintSummary, 12000)}
 	if version.PointID() != neighbor.VersionID || !fetched.Equal(neighbor.FetchedAt) || !anchor.ReadyAt.Equal(neighbor.AvailableAt) {
-		return anchor, "", pgx.ErrNoRows
+		return anchor, "", nil, pgx.ErrNoRows
 	}
 	anchor.Title = truncateUTF8(fingerprintTitle, 512)
-	anchor.Summary = truncateUTF8(fingerprintSummary, 1600)
-	return anchor, linked, nil
+	anchor.Summary = truncateUTF8(fingerprintSummary, 2400)
+	anchor.IndexVersionID = neighbor.VersionID
+	return anchor, linked, assessment, nil
 }
 
 // persistSemanticAnchor attaches a previously unassigned, still current item

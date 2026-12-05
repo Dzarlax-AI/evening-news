@@ -22,6 +22,7 @@ type queuedArticle struct {
 	ReadyAt        time.Time
 	Attempts       int
 	SnapshotAnchor bool
+	IndexVersionID string
 }
 
 type shadowTopic struct {
@@ -89,8 +90,8 @@ func (r Runner) enqueue(ctx context.Context, cutoff time.Time, limit int) (bool,
 			FROM topic_shadow_checkpoints WHERE policy_version=$1`, r.Version).Scan(&after, &article, &claim, &started); err != nil {
 			return err
 		}
-		const projection = `SELECT i.article_id,i.claim_token::text,i.ready_at,i.source_id,left(i.title,240),left(i.summary,650),
-			i.published_at,left(coalesce(i.serbian_title,''),240),left(coalesce(i.serbian_summary,''),650)
+		const projection = `SELECT i.article_id,i.claim_token::text,i.ready_at,i.source_id,left(i.title,512),left(i.summary,2400),
+			i.published_at,left(coalesce(i.serbian_title,''),512),left(coalesce(i.serbian_summary,''),2400)
 			FROM topic_shadow_inputs i`
 		for _, reconciliation := range []bool{false, true} {
 			var rows pgx.Rows
@@ -226,10 +227,14 @@ func scanTopicFields(row pgx.CollectableRow, extra ...any) (shadowTopic, error) 
 	return t, err
 }
 
-// Old decisions predate the applied flag. Recover only historical decisions
-// that were not explicitly excluded by the late-arrival guard.
-const appliedMaterial = `coalesce((decision->>'material_applied')::boolean,
-	decision->>'novelty'='material_update' AND NOT (decision ? 'late_historical'))`
+// Old decisions predate the applied flag, and early semantic candidate seeds
+// recorded material_applied=false even for confirmed material updates. Recover
+// only confirmed material updates not excluded by the late-arrival guard.
+const appliedMaterial = `(coalesce((decision->>'material_applied')::boolean,
+	decision->>'novelty'='material_update' AND NOT (decision ? 'late_historical'))
+	OR (coalesce((decision->>'candidate_seed')::boolean, false)
+		AND decision->>'novelty'='material_update'
+		AND NOT (decision ? 'late_historical')))`
 
 func (r Runner) facts(ctx context.Context, topic string, item queuedArticle) ([]string, error) {
 	rows, err := r.Pool.Query(ctx, `SELECT coalesce(decision->>'fact','') FROM topic_shadow_decisions

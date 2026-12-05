@@ -30,6 +30,7 @@ const (
 	maxArticleTextBytes = 24 << 10
 	maxCandidateTopics  = 20
 	maxCardTextBytes    = 512
+	maxCardContextBytes = 650
 	maxFacts            = 40
 	maxFactBytes        = 2048
 	maxExcerpts         = maxChoices - 1
@@ -85,6 +86,8 @@ type NoveltyResult struct {
 	EvidenceSpan         string
 	Confidence           float64
 	Margin               float64
+	OfficialConfidence   float64 `json:",omitempty"`
+	OfficialMargin       float64 `json:",omitempty"`
 	Probabilities        []ChoiceProbability
 	ProbabilityJudgments map[string][]ChoiceProbability
 	Usage                TokenUsage
@@ -499,7 +502,7 @@ func validateCards(cards []TopicCard) error {
 	seen := map[string]bool{}
 	total := 0
 	for _, card := range cards {
-		if strings.TrimSpace(card.ID) == "" || len(card.ID) > maxChoiceValueBytes-len(topicChoicePrefix) || strings.TrimSpace(card.Title) == "" || len(card.Title) > maxCardTextBytes || len(card.Aliases) > 24 || len(card.Context) > 400 || seen[card.ID] {
+		if strings.TrimSpace(card.ID) == "" || len(card.ID) > maxChoiceValueBytes-len(topicChoicePrefix) || strings.TrimSpace(card.Title) == "" || len(card.Title) > maxCardTextBytes || len(card.Aliases) > 24 || len(card.Context) > maxCardContextBytes || seen[card.ID] {
 			return &DecisionsError{Code: "invalid_request"}
 		}
 		seen[card.ID] = true
