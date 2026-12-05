@@ -22,8 +22,9 @@ const (
 	NoveltySubjectCandidate      = "candidate"
 	NoveltySubjectOrdinary       = "ordinary"
 
-	matchConfidenceThreshold = 0.85
-	otherConfidenceThreshold = 0.5
+	matchConfidenceThreshold  = 0.85
+	otherConfidenceThreshold  = 0.5
+	semanticEvidenceThreshold = 0.75
 )
 
 const (
@@ -117,7 +118,8 @@ func (c Classifier) Match(ctx context.Context, article ArticleInput, candidates 
 	if !hasDecision || !hasEvidence {
 		return MatchResult{}, &DecisionsError{Code: "invalid_response"}
 	}
-	return finishMatch(article, candidates, excerpts, selected, evidence, result.Usage, result.Model)
+	focalStory, _ := answerByName(result, "focal_story")
+	return finishMatch(article, candidates, excerpts, selected, evidence, focalStory, result.Usage, result.Model)
 }
 
 // MatchSplit separates evidence selection and topic decision into two calls.
@@ -158,7 +160,7 @@ func (c Classifier) MatchSplit(ctx context.Context, article ArticleInput, candid
 		return out, nil
 	}
 	decisionInput := input + fmt.Sprintf("\nEvidence chosen in the first stage: %s: %s\nUse this exact excerpt as the evidence basis for your decision.", selectedExcerpt.id, selectedExcerpt.text)
-	second, err := c.Client.Decide(ctx, decisionInput, []ChoiceQuestion{matchDecisionQuestion(candidates)})
+	second, err := c.Client.Decide(ctx, decisionInput, matchDecisionQuestions(candidates))
 	if err != nil {
 		return MatchResult{}, err
 	}
@@ -171,17 +173,8 @@ func (c Classifier) MatchSplit(ctx context.Context, article ArticleInput, candid
 	if !ok {
 		return MatchResult{}, &DecisionsError{Code: "invalid_response"}
 	}
-	out.ProbabilityJudgments["decision"] = decision.Probabilities
-	decisionResult, err := finishMatch(article, candidates, excerpts, decision, evidence, second.Usage, second.Model)
-	if err != nil {
-		return MatchResult{}, err
-	}
-	decisionResult.Usage = out.Usage
-	decisionResult.Model = second.Model
-	decisionResult.EvidenceExcerptID = selectedExcerpt.id
-	decisionResult.EvidenceSpan = selectedExcerpt.text
-	decisionResult.ProbabilityJudgments = out.ProbabilityJudgments
-	return decisionResult, nil
+	focalStory, _ := answerByName(second, "focal_story")
+	return finishMatch(article, candidates, excerpts, decision, evidence, focalStory, out.Usage, second.Model)
 }
 
 func validateMatchInput(article ArticleInput, candidates []TopicCard) ([]articleExcerpt, error) {
@@ -202,7 +195,24 @@ func validateMatchInput(article ArticleInput, candidates []TopicCard) ([]article
 }
 
 func matchQuestions(excerpts []articleExcerpt, candidates []TopicCard) []ChoiceQuestion {
-	return []ChoiceQuestion{matchEvidenceQuestion(excerpts), matchDecisionQuestion(candidates)}
+	return append([]ChoiceQuestion{matchEvidenceQuestion(excerpts)}, matchDecisionQuestions(candidates)...)
+}
+
+func matchDecisionQuestions(candidates []TopicCard) []ChoiceQuestion {
+	questions := []ChoiceQuestion{matchDecisionQuestion(candidates)}
+	if len(candidates) == 0 {
+		return questions
+	}
+	choices := make([]ChoiceOption, 0, len(candidates)+1)
+	for _, card := range candidates {
+		choices = append(choices, ChoiceOption{Value: topicChoicePrefix + card.ID, Description: card.Title})
+	}
+	choices = append(choices, ChoiceOption{Value: MatchOutcomeReview, Description: "No candidate shares the concrete focal event or a direct development."})
+	return append(questions, ChoiceQuestion{
+		Name:         "focal_story",
+		Instructions: "Identify which candidate concerns the same concrete focal event or a direct development of it. A later report, video, or explanation may describe the same incident in different words. Require a specific shared fact or a clear continuation of the same event. A common city, person, organization, or passing reference is insufficient. Choose review if the relationship is unclear.",
+		Choices:      choices,
+	})
 }
 
 func matchEvidenceQuestion(excerpts []articleExcerpt) ChoiceQuestion {
@@ -226,9 +236,12 @@ func matchDecisionQuestion(candidates []TopicCard) ChoiceQuestion {
 	return ChoiceQuestion{Name: "decision", Instructions: "Choose the one existing topic only when the concrete referent is the same. Choose new_candidate only for a distinct, coherent subject that merits tracking; an ordinary event or isolated fact is not a candidate. Otherwise choose review.", Choices: choices}
 }
 
-func finishMatch(article ArticleInput, candidates []TopicCard, excerpts []articleExcerpt, selected, evidence ChoiceAnswer, usage TokenUsage, model string) (MatchResult, error) {
+func finishMatch(article ArticleInput, candidates []TopicCard, excerpts []articleExcerpt, selected, evidence, focalStory ChoiceAnswer, usage TokenUsage, model string) (MatchResult, error) {
 	confidence := answerConfidence(selected)
 	judgments := map[string][]ChoiceProbability{"decision": selected.Probabilities, "evidence": evidence.Probabilities}
+	if focalStory.Name != "" {
+		judgments[focalStory.Name] = focalStory.Probabilities
+	}
 	out := MatchResult{Outcome: MatchOutcomeReview, Confidence: confidence, Probabilities: selected.Probabilities, ProbabilityJudgments: judgments, Usage: usage, Model: model}
 	if evidence.Choice == "review" {
 		return out, nil
@@ -255,7 +268,10 @@ func finishMatch(article ArticleInput, candidates []TopicCard, excerpts []articl
 	for _, card := range candidates {
 		if card.ID == id {
 			out.Margin = choiceMargin(selected)
-			if confidence < matchConfidenceThreshold || out.Margin < 0.5 || !isAnchoredMatch(article, excerpt.text, card) {
+			confirmedStory := focalStory.Choice == selected.Choice &&
+				answerConfidence(focalStory) >= matchConfidenceThreshold && choiceMargin(focalStory) >= 0.5 &&
+				answerConfidence(evidence) >= semanticEvidenceThreshold
+			if confidence < matchConfidenceThreshold || out.Margin < 0.5 || !isAnchoredMatch(article, excerpt.text, card, confirmedStory) {
 				return out, nil
 			}
 			out.Outcome, out.TopicID = MatchOutcomeMatch, card.ID
@@ -265,14 +281,14 @@ func finishMatch(article ArticleInput, candidates []TopicCard, excerpts []articl
 	return MatchResult{}, &DecisionsError{Code: "invalid_response"}
 }
 
-func isAnchoredMatch(article ArticleInput, evidence string, card TopicCard) bool {
+func isAnchoredMatch(article ArticleInput, evidence string, card TopicCard, confirmedStory bool) bool {
 	if containsExactAlias(evidence, card) {
 		return true
 	}
 	if hasCorrection(article.Title) || hasCorrection(article.SerbianTitle) || hasCorrection(evidence) {
 		return false
 	}
-	return hasConservativePhraseOverlap(evidence, card)
+	return confirmedStory || hasConservativePhraseOverlap(evidence, card)
 }
 
 func hasCorrection(text string) bool {
@@ -370,8 +386,8 @@ func (c Classifier) Novelty(ctx context.Context, article ArticleInput, card Topi
 	}
 	input := formatNovelty(article, card, facts, excerpts)
 	updateChoices := []ChoiceOption{
-		{Value: NoveltyOutcomeMaterialUpdate, Description: "New information materially changes the topic's known state, including a concrete official status change."},
-		{Value: NoveltyOutcomeContext, Description: "Adds useful context or detail without changing the known state."},
+		{Value: NoveltyOutcomeMaterialUpdate, Description: "A new specific fact changes what is known about the topic. It can be a decision, action, result, or substantiated finding."},
+		{Value: NoveltyOutcomeContext, Description: "Adds background, footage, commentary, or detail without changing what is known about the topic."},
 		{Value: NoveltyOutcomeRepeat, Description: "Repeats information already represented in the supplied facts."},
 		{Value: NoveltyOutcomeReview, Description: "Insufficient or conflicting evidence; human review is needed."},
 	}
@@ -380,7 +396,7 @@ func (c Classifier) Novelty(ctx context.Context, article ArticleInput, card Topi
 		{Value: "no", Description: "No material disagreement with supplied facts is supported."},
 	}
 	changeChoices := []ChoiceOption{
-		{Value: "yes", Description: "The article explicitly establishes a concrete official status change, such as an adopted, approved, opened, cancelled, or completed state."},
+		{Value: "yes", Description: "A responsible body explicitly made a decision, carried out an action, announced a result, or confirmed a concrete finding."},
 		{Value: "no", Description: "No concrete official state change is explicitly established."},
 	}
 	subjectChoices := []ChoiceOption{
@@ -391,13 +407,13 @@ func (c Classifier) Novelty(ctx context.Context, article ArticleInput, card Topi
 	for _, excerpt := range excerpts {
 		evidenceChoices = append(evidenceChoices, ChoiceOption{Value: excerpt.id, Description: excerpt.text})
 	}
-	evidenceChoices = append(evidenceChoices, ChoiceOption{Value: "review", Description: "No supplied excerpt supports the judgment."})
+	evidenceChoices = append(evidenceChoices, ChoiceOption{Value: "review", Description: "No supplied excerpt states the alleged new fact."})
 	questions := []ChoiceQuestion{
-		{Name: "update", Instructions: "Classify whether this article adds a material update, useful context, repeats a known fact, or needs review. A rewording, translation, or syndicated copy of a supplied fact is a repeat. A new publication alone does not change the topic state.", Choices: updateChoices},
+		{Name: "update", Instructions: "Compare the current article with the opening article and known facts. Classify a previously proposed, scheduled, or unresolved action followed by an actual outcome as a material update, including a refusal or a decision to drop it. A substantiated new finding may also qualify. Extra footage or commentary about an already established event is context. A rewording or translation of a known fact is a repeat. Choose review when the alleged new fact itself is unclear.", Choices: updateChoices},
 		{Name: "disagreement", Instructions: "Independently judge whether the article materially disagrees with any supplied fact. With no facts, choose no.", Choices: disagreementChoices},
-		{Name: "official_change", Instructions: "Independently mark yes only when a concrete official state change is explicitly stated as having occurred, not merely proposed, expected, alleged, or planned.", Choices: changeChoices},
+		{Name: "official_change", Instructions: "Independently mark yes only when the responsible body explicitly reached a decision, took an action, or confirmed a result, not merely proposed, expected, alleged, or planned. A vote that rejects a proposal or a final decision to drop an agenda item is an official outcome. Commentary and an outside expert’s explanation are not official outcomes.", Choices: changeChoices},
 		{Name: "subject_kind", Instructions: "Classify whether the subject merits its own topic candidate or is an ordinary event/fact. A concrete event alone does not make a candidate.", Choices: subjectChoices},
-		{Name: "evidence", Instructions: "Choose the single numbered excerpt that most directly supports these judgments, or review if none does.", Choices: evidenceChoices},
+		{Name: "evidence", Instructions: "Choose the single numbered excerpt in the current article that states the concrete new fact, such as what was decided or what occurred. The excerpt does not need to support the other answers. Choose review when the article has no such excerpt.", Choices: evidenceChoices},
 	}
 	dateChoices := eventDateChoices(excerpts)
 	if len(dateChoices) > 1 {
@@ -424,32 +440,37 @@ func (c Classifier) Novelty(ctx context.Context, article ArticleInput, card Topi
 	}
 	confidence := answerConfidence(update)
 	judgments := map[string][]ChoiceProbability{"update": update.Probabilities, "disagreement": disagreement.Probabilities, "official_change": change.Probabilities, "subject_kind": subject.Probabilities, "evidence": evidence.Probabilities}
-	disagreementConfidence := answerConfidence(disagreement)
 	changeConfidence := answerConfidence(change)
 	subjectConfidence := answerConfidence(subject)
 	concreteStatusChange := change.Choice == "yes" && changeConfidence >= matchConfidenceThreshold
 	out := NoveltyResult{Outcome: NoveltyOutcomeReview, Disagreement: disagreement.Choice, ConcreteStatusChange: concreteStatusChange, SubjectCandidate: subject.Choice == NoveltySubjectCandidate && subjectConfidence >= otherConfidenceThreshold, Confidence: confidence, Margin: choiceMargin(update), Probabilities: update.Probabilities, ProbabilityJudgments: judgments, Usage: result.Usage, Model: result.Model}
-	if evidence.Choice == "review" {
-		return out, nil
+	if evidence.Choice != "review" {
+		excerpt, ok := excerptByID(excerpts, evidence.Choice)
+		if !ok {
+			return NoveltyResult{}, &DecisionsError{Code: "invalid_response"}
+		}
+		out.EvidenceExcerptID, out.EvidenceSpan = excerpt.id, excerpt.text
 	}
-	excerpt, ok := excerptByID(excerpts, evidence.Choice)
-	if !ok {
+	switch update.Choice {
+	case NoveltyOutcomeReview:
+		return out, nil
+	case NoveltyOutcomeContext, NoveltyOutcomeRepeat:
+		if confidence < otherConfidenceThreshold {
+			return out, nil
+		}
+	case NoveltyOutcomeMaterialUpdate:
+		if confidence < matchConfidenceThreshold || out.Margin < 0.5 ||
+			out.EvidenceExcerptID == "" || answerConfidence(evidence) < otherConfidenceThreshold ||
+			hasAmbiguousReferent(articleText(article)) {
+			return out, nil
+		}
+	default:
 		return NoveltyResult{}, &DecisionsError{Code: "invalid_response"}
-	}
-	out.EvidenceExcerptID, out.EvidenceSpan = excerpt.id, excerpt.text
-	if update.Choice == NoveltyOutcomeReview || confidence < otherConfidenceThreshold || disagreementConfidence < otherConfidenceThreshold || changeConfidence < otherConfidenceThreshold || subjectConfidence < otherConfidenceThreshold || change.Choice == "yes" && changeConfidence < matchConfidenceThreshold || update.Choice == NoveltyOutcomeMaterialUpdate && hasAmbiguousReferent(articleText(article)) {
-		return out, nil
-	}
-	if update.Choice != NoveltyOutcomeMaterialUpdate && update.Choice != NoveltyOutcomeContext && update.Choice != NoveltyOutcomeRepeat {
-		return NoveltyResult{}, &DecisionsError{Code: "invalid_response"}
-	}
-	if update.Choice == NoveltyOutcomeMaterialUpdate && (confidence < matchConfidenceThreshold || out.Margin < 0.5) {
-		return out, nil
 	}
 	if answer, ok := answerByName(result, "event_date"); ok {
 		out.ProbabilityJudgments["event_date"] = answer.Probabilities
 		if answerConfidence(answer) >= matchConfidenceThreshold {
-			for _, date := range isoEventDate.FindAllString(excerpt.text, -1) {
+			for _, date := range isoEventDate.FindAllString(out.EvidenceSpan, -1) {
 				if date == answer.Choice {
 					out.EventAt, _ = time.Parse(time.DateOnly, date)
 					break
@@ -585,6 +606,9 @@ func formatNovelty(article ArticleInput, card TopicCard, facts []string, excerpt
 		b.WriteString("No card exists yet; assess this as a candidate subject.\n")
 	} else {
 		fmt.Fprintf(&b, "Card %s: %s; aliases: %s\n", card.ID, card.Title, strings.Join(card.Aliases, ", "))
+		if card.Context != "" {
+			fmt.Fprintf(&b, "Opening article summary: %s\n", card.Context)
+		}
 	}
 	if len(facts) == 0 {
 		b.WriteString("No known facts supplied.\n")

@@ -18,12 +18,16 @@ import (
 )
 
 type testTopicTransport struct {
-	calls    int
-	failOnce bool
+	calls        int
+	failOnce     bool
+	seenBaseline bool
 }
 
 func (f *testTopicTransport) Decide(_ context.Context, input string, questions []ChoiceQuestion) (DecisionsResult, error) {
 	f.calls++
+	if strings.Contains(input, "Article ID: 38\n") && strings.Contains(input, "Known fact 1: Belgrade bridge project opens") {
+		f.seenBaseline = true
+	}
 	if f.failOnce {
 		f.failOnce = false
 		return DecisionsResult{}, &DecisionsError{Code: "http_error", StatusCode: 503}
@@ -36,7 +40,10 @@ func (f *testTopicTransport) Decide(_ context.Context, input string, questions [
 		choice := q.Choices[0].Value
 		switch q.Name {
 		case "decision":
-			if strings.Contains(input, "Article ID: 35\n") || strings.Contains(input, "Article ID: 36\n") {
+			switch {
+			case strings.Contains(input, "Article ID: 35\n"):
+				choice = MatchOutcomeReview
+			case strings.Contains(input, "Article ID: 36\n"):
 				choice = MatchOutcomeNewCandidate
 			}
 		case "subject_kind":
@@ -52,7 +59,10 @@ func (f *testTopicTransport) Decide(_ context.Context, input string, questions [
 		case "disagreement":
 			choice = "no"
 		case "update":
-			if strings.Contains(input, "repeat bulletin") {
+			switch {
+			case strings.Contains(input, "uncertain follow-up"):
+				choice = NoveltyOutcomeReview
+			case strings.Contains(input, "repeat bulletin"):
 				choice = NoveltyOutcomeRepeat
 			}
 		}
@@ -158,22 +168,35 @@ func TestRunnerKeepsHistoryAndDeduplicatesPasses(t *testing.T) {
 	base := time.Now().UTC().Truncate(time.Second).Add(-8 * 24 * time.Hour)
 	add(31, "20000000-0000-4000-8000-000000000031", "Belgrade bridge project opens", "The Belgrade bridge project officially opened.", base)
 	pass, err := r.RunPass(ctx, base, 50)
-	if err != nil || pass.Processed != 1 || pass.Reviewed != 0 || transport.calls != 2 {
-		t.Fatalf("opening: %+v calls=%d err=%v", pass, transport.calls, err)
+	if err != nil || pass.Processed != 1 || pass.Reviewed != 0 || transport.calls != 1 {
+		t.Fatalf("first article must only seed a candidate: %+v calls=%d err=%v", pass, transport.calls, err)
 	}
-	pass, err = r.RunPass(ctx, base.Add(DefaultQuietAfter), 50)
-	if err != nil || pass.Processed != 0 || transport.calls != 2 {
+	var seeded bool
+	err = pool.QueryRow(ctx, `SELECT t.state='candidate' AND t.opened_at IS NULL
+		AND d.decision->>'candidate_seed'='true' AND d.decision->>'fact'='Belgrade bridge project opens'
+		FROM topic_shadow_decisions d JOIN topic_shadow_topics t USING (policy_version,topic_id)
+		WHERE d.policy_version=$1 AND d.article_id=31`, r.Version).Scan(&seeded)
+	if err != nil || !seeded {
+		t.Fatalf("candidate and initial fact should be persisted: %v", err)
+	}
+	add(38, "20000000-0000-4000-8000-000000000038", "Belgrade bridge project starts trial", "The first transit trial formally began.", base.Add(time.Second))
+	pass, err = r.RunPass(ctx, base.Add(time.Second), 50)
+	if err != nil || pass.Processed != 1 || pass.Reviewed != 0 || transport.calls != 3 || !transport.seenBaseline {
+		t.Fatalf("follow-up must evaluate novelty against the initial fact: %+v calls=%d baseline=%v err=%v", pass, transport.calls, transport.seenBaseline, err)
+	}
+	pass, err = r.RunPass(ctx, base.Add(DefaultQuietAfter+time.Second), 50)
+	if err != nil || pass.Processed != 0 || transport.calls != 3 {
 		t.Fatalf("quiet: %+v calls=%d err=%v", pass, transport.calls, err)
 	}
 	add(32, "20000000-0000-4000-8000-000000000032", "Belgrade bridge project adds transit", "The Belgrade bridge project adds transit service.", base.Add(DefaultQuietAfter+time.Minute))
 	add(33, "20000000-0000-4000-8000-000000000033", "Belgrade bridge project repeat bulletin", "A repeat bulletin about the new transit service.", base.Add(DefaultQuietAfter+2*time.Minute))
 	now := base.Add(DefaultQuietAfter + 3*time.Minute)
 	pass, err = r.RunPass(ctx, now, 50)
-	if err != nil || pass.Processed != 2 || pass.Reviewed != 0 || transport.calls != 6 {
+	if err != nil || pass.Processed != 2 || pass.Reviewed != 0 || transport.calls != 7 {
 		t.Fatalf("return: %+v calls=%d err=%v", pass, transport.calls, err)
 	}
 	pass, err = r.RunPass(ctx, now, 50)
-	if err != nil || pass.Processed != 0 || transport.calls != 6 {
+	if err != nil || pass.Processed != 0 || transport.calls != 7 {
 		t.Fatalf("rerun: %+v calls=%d err=%v", pass, transport.calls, err)
 	}
 	var transitions, active int
@@ -209,9 +232,9 @@ func TestRunnerKeepsHistoryAndDeduplicatesPasses(t *testing.T) {
 
 	replayTransport := &testTopicTransport{}
 	r.Version, r.Client = "replay-fixture", replayTransport
-	cutoffs := []time.Time{base.Add(time.Second), base.Add(DefaultQuietAfter), now}
+	cutoffs := []time.Time{base.Add(time.Second), base.Add(DefaultQuietAfter + time.Second), now}
 	passes, err := r.Replay(ctx, cutoffs)
-	if err != nil || len(passes) != 3 || replayTransport.calls != 6 {
+	if err != nil || len(passes) != 3 || replayTransport.calls != 7 {
 		t.Fatalf("replay: passes=%+v calls=%d err=%v", passes, replayTransport.calls, err)
 	}
 	for index, cutoff := range cutoffs {
@@ -237,7 +260,7 @@ func TestRunnerKeepsHistoryAndDeduplicatesPasses(t *testing.T) {
 	if _, err = r.Replay(ctx, []time.Time{base.Add(24 * time.Hour)}); !errors.Is(err, errReplayBackfill) {
 		t.Fatalf("replay accepted backfill after a later edition: %v", err)
 	}
-	if _, err = r.Replay(ctx, cutoffs); err != nil || replayTransport.calls != 6 {
+	if _, err = r.Replay(ctx, cutoffs); err != nil || replayTransport.calls != 7 {
 		t.Fatalf("saved cutoffs should rerun without provider calls: %v", err)
 	}
 
@@ -261,7 +284,7 @@ func TestRunnerKeepsHistoryAndDeduplicatesPasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	retry.DailyRequestLimit = 4
-	if passes, err = retry.Replay(ctx, cutoffs); err != nil || len(passes) != len(cutoffs) || retryTransport.calls != 7 {
+	if passes, err = retry.Replay(ctx, cutoffs); err != nil || len(passes) != len(cutoffs) || retryTransport.calls != 8 {
 		t.Fatalf("replay should resume the saved retry and reset quota on the next logical day: %+v, calls=%d err=%v", passes, retryTransport.calls, err)
 	}
 
@@ -272,13 +295,13 @@ func TestRunnerKeepsHistoryAndDeduplicatesPasses(t *testing.T) {
 	add(36, "20000000-0000-4000-8000-000000000036", "Local library opens", "The district opened a public library.", now.Add(3*time.Minute))
 	r.Version, r.Client = "fixture", transport
 	pass, err = r.RunPass(ctx, now.Add(4*time.Minute), 50)
-	if err != nil || pass.Processed != 3 || pass.Reviewed != 1 || pass.Deferred {
+	if err != nil || pass.Processed != 3 || pass.Reviewed != 2 || pass.Deferred {
 		t.Fatalf("queue through invalid and one-off articles: %+v err=%v", pass, err)
 	}
 	var terminal, ordinary, attached bool
 	err = pool.QueryRow(ctx, `SELECT
 		(SELECT state = 'review' AND attempts = 1 FROM topic_shadow_decisions WHERE policy_version='fixture' AND article_id=34),
-		(SELECT state = 'accepted' AND topic_id IS NULL FROM topic_shadow_decisions WHERE policy_version='fixture' AND article_id=35),
+		(SELECT state = 'review' AND topic_id IS NULL FROM topic_shadow_decisions WHERE policy_version='fixture' AND article_id=35),
 		(SELECT topic_id IS NOT NULL FROM topic_shadow_decisions WHERE policy_version='fixture' AND article_id=36)`).
 		Scan(&terminal, &ordinary, &attached)
 	if err != nil || !terminal || !ordinary || !attached {
@@ -298,6 +321,21 @@ func TestRunnerKeepsHistoryAndDeduplicatesPasses(t *testing.T) {
 		FROM topic_shadow_decisions WHERE policy_version=$1 AND article_id=37`, r.Version).Scan(&attachedLate)
 	if err != nil || !attachedLate {
 		t.Fatalf("late receipt must attach without entering applied history: %v", err)
+	}
+
+	// A confident link survives a novelty review, without adding a fact or
+	// advancing the lifecycle.
+	add(39, "20000000-0000-4000-8000-000000000039", "Belgrade bridge project uncertain follow-up", "Details of the latest development are unclear.", now.Add(6*time.Minute))
+	pass, err = r.RunPass(ctx, now.Add(6*time.Minute), 50)
+	if err != nil || pass.Processed != 1 || pass.Reviewed != 1 {
+		t.Fatalf("linked review: %+v err=%v", pass, err)
+	}
+	var reviewLinked bool
+	err = pool.QueryRow(ctx, `SELECT topic_id='20000000-0000-4000-8000-000000000031'::uuid
+		AND state='review' AND NOT (decision ? 'material_applied')
+		FROM topic_shadow_decisions WHERE policy_version=$1 AND article_id=39`, r.Version).Scan(&reviewLinked)
+	if err != nil || !reviewLinked {
+		t.Fatalf("novelty review discarded the accepted match: %v", err)
 	}
 
 	live := r

@@ -138,8 +138,8 @@ func TestMatchSplitUsesOneOrTwoCalls(t *testing.T) {
 	if err != nil || got.Outcome != MatchOutcomeMatch || got.TopicID != card.ID || fake.calls != 2 {
 		t.Fatalf("expected grounded split match in two calls: result=%+v calls=%d err=%v", got, fake.calls, err)
 	}
-	if len(fake.allQs[0]) != 1 || fake.allQs[0][0].Name != "evidence" || len(fake.allQs[1]) != 1 || fake.allQs[1][0].Name != "decision" {
-		t.Fatalf("split stages should each ask exactly one question: %#v", fake.allQs)
+	if len(fake.allQs[0]) != 1 || fake.allQs[0][0].Name != "evidence" || len(fake.allQs[1]) != 2 || fake.allQs[1][0].Name != "decision" || fake.allQs[1][1].Name != "focal_story" {
+		t.Fatalf("split stages should select evidence before matching and confirming the focal story: %#v", fake.allQs)
 	}
 	if !strings.Contains(fake.inputs[1], "Evidence chosen in the first stage: title_01: Belgrade opens new bridge") || !strings.Contains(fake.inputs[0], card.Context) {
 		t.Fatalf("second stage did not carry selected evidence: %q", fake.inputs[1])
@@ -261,5 +261,72 @@ func TestMatchRejectsOversizedEncodedTopicIDBeforeCalling(t *testing.T) {
 	var decisionErr *DecisionsError
 	if !asDecisionsError(err, &decisionErr) || decisionErr.Code != "invalid_request" || client.calls != 0 {
 		t.Fatalf("expected invalid request before any call: calls=%d err=%v", client.calls, err)
+	}
+}
+
+func TestMatchConfirmsParaphrasesWithoutRelaxingCorrectionGuard(t *testing.T) {
+	card := TopicCard{
+		ID: "airport-outage", Title: "FAA communications failure halts US flights",
+		Context: "A nationwide ground stop followed a faulty router at an air traffic control facility.",
+	}
+	for _, tt := range []struct {
+		name, title, choice string
+		score, evidence     float64
+		want                string
+	}{
+		{"same incident", "Broken router grounds aircraft nationwide", "topic:airport-outage", .97, .90, MatchOutcomeMatch},
+		{"background mention", "Airport expansion approved after a year of debates", "review", .96, .92, MatchOutcomeReview},
+		{"weak confirmation", "Broken router grounds aircraft nationwide", "topic:airport-outage", .70, .90, MatchOutcomeReview},
+		{"weak excerpt", "Broken router grounds aircraft nationwide", "topic:airport-outage", .97, .60, MatchOutcomeReview},
+		{"unanchored correction", "The alleged outage was not confirmed", "topic:airport-outage", .99, .99, MatchOutcomeReview},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &fakeDecisions{result: DecisionsResult{Answers: []ChoiceAnswer{
+				ans("decision", "topic:airport-outage", .98), ans("evidence", "title_01", tt.evidence),
+				ans("focal_story", tt.choice, tt.score),
+			}}}
+			got, err := (Classifier{Client: client}).Match(context.Background(), ArticleInput{ArticleID: 99, Title: tt.title}, []TopicCard{card})
+			if err != nil || got.Outcome != tt.want || client.calls != 1 {
+				t.Fatalf("match=%s, calls=%d, err=%v", got.Outcome, client.calls, err)
+			}
+		})
+	}
+}
+
+func TestNoveltyRequiresEvidenceForMaterialUpdatesOnly(t *testing.T) {
+	card := TopicCard{ID: "agenda", Title: "Council plans to hear a proposal",
+		Context: "A vote has been scheduled. The outcome is still pending."}
+	for _, tt := range []struct {
+		name, title, choice, evidence string
+		evidenceScore                 float64
+		want                          string
+	}{
+		{"context without new evidence", "Footage shows the debate", NoveltyOutcomeContext, "review", .91, NoveltyOutcomeContext},
+		{"repeat without new evidence", "Council plans to hear a proposal", NoveltyOutcomeRepeat, "review", .9, NoveltyOutcomeRepeat},
+		{"decision with uncertain official label", "Council votes to drop the proposal from its agenda", NoveltyOutcomeMaterialUpdate, "title_01", .94, NoveltyOutcomeMaterialUpdate},
+		{"material claim lacks evidence", "Council votes to drop the proposal from its agenda", NoveltyOutcomeMaterialUpdate, "review", .88, NoveltyOutcomeReview},
+		{"material claim has weak evidence", "Council votes to drop the proposal from its agenda", NoveltyOutcomeMaterialUpdate, "title_01", .49, NoveltyOutcomeReview},
+		{"unclear correction", "Whose death is unconfirmed", NoveltyOutcomeMaterialUpdate, "title_01", .94, NoveltyOutcomeReview},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &fakeDecisions{result: DecisionsResult{Answers: []ChoiceAnswer{
+				ans("update", tt.choice, .96),
+				ans("disagreement", "no", .91),
+				ans("official_change", "yes", .62),
+				ans("subject_kind", NoveltySubjectOrdinary, .9),
+				ans("evidence", tt.evidence, tt.evidenceScore),
+			}}}
+			got, err := (Classifier{Client: client}).Novelty(context.Background(), ArticleInput{ArticleID: 100, Title: tt.title},
+				card, []string{"The council intends to hear a proposal."})
+			if err != nil || got.Outcome != tt.want || got.ConcreteStatusChange {
+				t.Fatalf("outcome=%s official_change=%t err=%v", got.Outcome, got.ConcreteStatusChange, err)
+			}
+			if !strings.Contains(client.input, card.Context) {
+				t.Fatal("missing opening article context")
+			}
+			if got.Outcome == NoveltyOutcomeMaterialUpdate && got.EvidenceExcerptID == "" {
+				t.Fatal("material update was accepted without its evidence")
+			}
+		})
 	}
 }
