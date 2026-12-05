@@ -49,6 +49,10 @@ GRANT SELECT ON news.articles, news.article_categories, news.categories,
 GRANT UPDATE (id, media_files, image_url) ON news.articles TO news_domain_runtime;
 GRANT UPDATE (id) ON news.background_worker_status, news.background_jobs TO news_domain_runtime;
 GRANT UPDATE (article_id) ON news.article_processing_items TO news_domain_runtime;
+-- Selector callbacks lock the ingestion run and its custom source while they
+-- record learned structure. PostgreSQL requires UPDATE on a column for
+-- SELECT ... FOR UPDATE / FOR SHARE even though no data changes.
+GRANT UPDATE (id) ON news.article_ingestion_runs, news.sources TO news_domain_runtime;
 GRANT UPDATE (job_id, legacy_alert_state) ON news.background_job_executions TO news_domain_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON news.settings TO news_domain_runtime;
 GRANT SELECT, INSERT, UPDATE ON news.extraction_patterns, news.processing_stats,
