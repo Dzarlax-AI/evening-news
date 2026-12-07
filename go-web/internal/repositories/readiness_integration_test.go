@@ -43,8 +43,8 @@ func TestCheckSchemaRequiresCompleteBootstrapWithoutDDL(t *testing.T) {
 	if err := admin.QueryRow(ctx, `SELECT current_setting('server_version_num')::integer`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version < 160000 || version >= 180000 {
-		t.Fatalf("schema readiness integration requires PostgreSQL 16 or 17, got server_version_num=%d", version)
+	if version < 160000 || version >= 190000 {
+		t.Fatalf("schema readiness integration requires PostgreSQL 16, 17 or 18, got server_version_num=%d", version)
 	}
 
 	tests := []struct {

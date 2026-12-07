@@ -92,7 +92,7 @@ impact plan and baseline match.
 
 The separate `core-integration.yml` workflow tests the exact mixed core image
 set on PostgreSQL 16 and 17, runs managed adoption on both versions, and runs
-managed recovery on both versions. It reuses extractor fixture artifacts by
+managed recovery on PostgreSQL 16, 17 and 18. It reuses extractor fixture artifacts by
 source fingerprint. A missing fixture requires the explicit bootstrap input.
 The final accepted gate artifact is emitted only after the acceptance and
 recovery jobs pass; gates are reusable for the same catalog key.

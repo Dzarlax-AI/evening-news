@@ -106,13 +106,13 @@ ENTRYPOINT ["/news-background"]
 HEALTHCHECK --interval=15s --timeout=4s --start-period=30s --retries=3 \
     CMD ["/news-background", "healthcheck"]
 
-FROM alpine:3.21 AS executor
+FROM alpine:3.23 AS executor
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Evening News private executor" \
       org.opencontainers.image.source="https://github.com/Dzarlax-AI/evening-news" \
       org.opencontainers.image.revision=$REVISION \
       org.opencontainers.image.version=$REVISION
-RUN apk add --no-cache ca-certificates tzdata postgresql16-client postgresql17-client \
+RUN apk add --no-cache ca-certificates tzdata postgresql16-client postgresql17-client postgresql18-client \
     && addgroup -S -g 10001 app \
     && adduser -S -D -u 10001 -G app -h /app app \
     && mkdir -p /app/logs /app/data /app/cache /app/backups /app/exports \
