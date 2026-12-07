@@ -353,22 +353,37 @@ function displayBackups(backups) {
         tbody.innerHTML = '<tr><td colspan="4" class="text-center" style="color:#94a3b8; padding:2rem;">Резервные копии не найдены</td></tr>';
         return;
     }
-    tbody.innerHTML = backups.map(b => `
+    // Backup names can come from uploaded files, so they are escaped and the
+    // restore action reads them from data attributes instead of inline JS.
+    tbody.innerHTML = backups.map((b, index) => `
         <tr>
             <td class="backup-file">
-                <strong>${b.filename}</strong>
-                <small>${b.filepath}</small>
+                <strong>${escapeBackupHTML(b.filename)}</strong>
+                <small>${escapeBackupHTML(b.filepath)}</small>
             </td>
-            <td>${b.size_mb} MB</td>
-            <td>${new Date(b.created_at).toLocaleString('ru-RU')}</td>
+            <td>${escapeBackupHTML(b.size_mb)} MB</td>
+            <td>${escapeBackupHTML(new Date(b.created_at).toLocaleString('ru-RU'))}</td>
             <td>
                 <div class="backup-action-cell">
-                    <a href="/api/v1/backup/download/${b.filename}" class="btn btn-sm btn--ghost" download="${b.filename}" title="Скачать">⬇️ Скачать</a>
-                    <button class="btn btn-sm btn--danger" onclick="showRestoreModal('${b.filepath}', '${b.filename}')">🔄 Восстановить</button>
+                    <a href="/api/v1/backup/download/${encodeURIComponent(b.filename || '')}" class="btn btn-sm btn--ghost" download="${escapeBackupHTML(b.filename)}" title="Скачать">⬇️ Скачать</a>
+                    <button type="button" class="btn btn-sm btn--danger" data-backup-index="${index}">🔄 Восстановить</button>
                 </div>
             </td>
         </tr>
     `).join('');
+    tbody.querySelectorAll('button[data-backup-index]').forEach(button => {
+        const backup = backups[Number(button.dataset.backupIndex)];
+        button.addEventListener('click', () => showRestoreModal(backup.filepath, backup.filename));
+    });
+}
+
+function escapeBackupHTML(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 function refreshBackups() {

@@ -3,6 +3,7 @@ package processing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -397,5 +398,29 @@ func TestExtractorClientOptionalEditorialMediaRetry(t *testing.T) {
 				t.Fatalf("attempts=%d want %d", calls, tc.calls)
 			}
 		})
+	}
+}
+
+func TestExtractorClientTreatsTruncatedBodyAsRetryable(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// Promise more bytes than are sent, then drop the connection so the
+		// client's body read fails mid-stream.
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", "4096")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"contract_version":"1",`))
+		if hijacker, ok := w.(http.Hijacker); ok {
+			if conn, _, err := hijacker.Hijack(); err == nil {
+				_ = conn.Close()
+			}
+		}
+	}))
+	defer server.Close()
+	out, err := NewExtractorClient(server.URL, "fixture-token").Extract(context.Background(), "https://fixture.invalid/story", "title", "rss", "", "", 1000)
+	if errors.Is(err, ErrResourceLimit) {
+		t.Fatal("a truncated extractor body must not be reported as a resource limit")
+	}
+	if err != nil || out.Error != "extraction_unavailable" || !out.Retryable {
+		t.Fatalf("truncated body should be a retryable extraction_unavailable outcome: out=%#v err=%v", out, err)
 	}
 }

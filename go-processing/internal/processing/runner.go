@@ -193,6 +193,11 @@ func (p *Processor) Run(ctx context.Context, f store.Fence) (map[string]any, err
 				defer func() { <-sem }()
 				preserveStages := payload.PreserveStages || kind == "article_reprocess"
 				out, _, e := p.processOne(batchCtx, f, a, force, preserveStages, operational != nil && operational.SerbianEnabled)
+				if store.IsArticleConflict(e) {
+					// Another writer changed this article; skip it without
+					// cancelling siblings that are mid-way through paid work.
+					return
+				}
 				mu.Lock()
 				if e != nil {
 					if firstErr == nil {
@@ -782,7 +787,10 @@ func (p *Processor) extract(ctx context.Context, f store.Fence, a store.Article,
 	return out, nil
 }
 func (p *Processor) finish(ctx context.Context, f store.Fence, a store.Article, attempt int, fp string, o Outcome) (Outcome, int, error) {
-	cleanupCtx, cleanupCancel := context.WithTimeout(ctx, 5*time.Second)
+	// The outcome must still be persisted when the batch was cancelled by a
+	// sibling failure; otherwise the attempt added at claim time is lost
+	// without a recorded result. The write stays bounded and fenced.
+	cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cleanupCancel()
 	persisted := o.Persist(attempt, time.Now().UTC(), Limits{MaxAttempts: p.maxAttempts(), Initial: p.RetryInitial, Later: p.RetryLater})
 	if cats, ok := persisted.Fields["categories"].([]Category); ok {

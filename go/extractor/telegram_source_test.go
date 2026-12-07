@@ -74,6 +74,9 @@ func TestParseTelegramChannelMatchesPythonBaseline(t *testing.T) {
 					}
 				}
 			}
+			if name == "channel" {
+				got = withoutIntentionalTelegramCleanupFixes(t, got.([]any))
+			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("Go Telegram output differs from Python baseline at %s", firstTelegramDifference(got, want, "$"))
 			}
@@ -238,4 +241,52 @@ func TestTelegramCleanQueryMatchesPythonMalformedSemicolonAndBlanks(t *testing.T
 	if want := "other=1&key=2"; got != want {
 		t.Fatalf("blank duplicate ordering = %q, want %q", got, want)
 	}
+}
+
+func TestCleanTelegramContentKeepsPostsStartingWithChromeMarkers(t *testing.T) {
+	cases := map[string]string{
+		"➡️ Breaking: parliament approves the budget":     "➡️ Breaking: parliament approves the budget",
+		"Forwarded from Daily News: storm hits the coast": "Forwarded from Daily News: storm hits the coast",
+		"Normal post\n→ https://example.com/more":         "Normal post",
+		"Forwarded from X\nActual story text here":        "Actual story text here",
+		"Story text\nView in Telegram":                    "Story text",
+		"Story text View in Telegram":                     "Story text",
+		"line one\n\n  line\ttwo\x00":                     "line one line two",
+		"View in Telegram":                                "View in Telegram",
+	}
+	for input, want := range cases {
+		if got := cleanTelegramContent(input); got != want {
+			t.Errorf("cleanTelegramContent(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+// The Python baseline dropped posts 117 and 118 entirely: it collapsed
+// newlines before applying line-anchored chrome regexes, so "Forwarded from …"
+// and arrow prefixes matched the whole post. Go intentionally keeps the post
+// body and removes only the chrome line.
+func withoutIntentionalTelegramCleanupFixes(t *testing.T, articles []any) []any {
+	t.Helper()
+	wantContent := map[string]string{
+		"https://t.me/testchannel/117": "Forwarded text stays subject to the Python cleanup order and this remains enough content.",
+		"https://t.me/testchannel/118": "Arrow-prefixed text follows the same Python cleanup order and retains this remaining message.",
+	}
+	kept := make([]any, 0, len(articles))
+	for _, article := range articles {
+		row := article.(map[string]any)
+		url, _ := row["url"].(string)
+		want, fixed := wantContent[url]
+		if !fixed {
+			kept = append(kept, article)
+			continue
+		}
+		if got, _ := row["content"].(string); got != want {
+			t.Errorf("%s content = %q, want %q", url, got, want)
+		}
+		delete(wantContent, url)
+	}
+	for url := range wantContent {
+		t.Errorf("%s was dropped by Telegram content cleanup", url)
+	}
+	return kept
 }

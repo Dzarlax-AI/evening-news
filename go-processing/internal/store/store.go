@@ -34,6 +34,22 @@ type ArticleOperationError struct {
 func (e *ArticleOperationError) Error() string { return e.message }
 func (e *ArticleOperationError) Unwrap() error { return e.cause }
 
+// IsArticleConflict reports a benign per-article race: the article became
+// ineligible or changed (for example, collection updated it) between
+// selection, claim and outcome. Such an article is skipped; it must not fail
+// the whole processing run. Database failures carry a cause and are excluded.
+func IsArticleConflict(err error) bool {
+	var operationErr *ArticleOperationError
+	if !errors.As(err, &operationErr) || operationErr.cause != nil {
+		return false
+	}
+	switch operationErr.Operation {
+	case "claim_check_eligibility", "claim_check_snapshot", "outcome_check_snapshot":
+		return true
+	}
+	return false
+}
+
 func articleOperation(operation, message string, cause error) error {
 	return &ArticleOperationError{Operation: operation, message: message, cause: cause}
 }

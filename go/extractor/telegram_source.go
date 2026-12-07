@@ -506,6 +506,11 @@ func telegramText(s *goquery.Selection) string {
 		if node.Type == html.ElementNode && (node.Data == "script" || node.Data == "style") {
 			return
 		}
+		// Keep <br> line structure so cleanTelegramContent can drop chrome
+		// lines such as "Forwarded from …"; whitespace is collapsed afterwards.
+		if node.Type == html.ElementNode && node.Data == "br" {
+			parts = append(parts, "\n")
+		}
 		for child := node.FirstChild; child != nil; child = child.NextSibling {
 			walk(child)
 		}
@@ -516,7 +521,27 @@ func telegramText(s *goquery.Selection) string {
 	return strings.Join(parts, " ")
 }
 
+var (
+	telegramChromeLine   = regexp.MustCompile(`(?i)^\s*(?:[↩↪➡⬅→←]|Forwarded from\b)`)
+	telegramOpenInSuffix = regexp.MustCompile(`(?i)\s*\b(?:View|Open) in Telegram\s*$`)
+)
+
+// cleanTelegramContent drops forwarding/navigation chrome lines and
+// normalizes whitespace. Line filtering runs before whitespace is collapsed,
+// and chrome lines are only removed while other text remains: a post that
+// merely starts with an arrow emoji or "Forwarded from" is author content.
 func cleanTelegramContent(content string) string {
+	lines := strings.Split(content, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" || telegramChromeLine.MatchString(line) {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if len(kept) > 0 {
+		content = strings.Join(kept, "\n")
+	}
 	content = strings.Join(strings.FieldsFunc(content, func(r rune) bool {
 		return unicode.IsSpace(r) || r >= 0x1c && r <= 0x1f
 	}), " ")
@@ -526,10 +551,9 @@ func cleanTelegramContent(content string) string {
 		}
 		return r
 	}, content)
-	content = regexp.MustCompile(`(?i)\s*\n\s*View in Telegram\s*$`).ReplaceAllString(content, "")
-	content = regexp.MustCompile(`(?i)\s*\n\s*Open in Telegram\s*$`).ReplaceAllString(content, "")
-	content = regexp.MustCompile(`(?m)^[↩↪➡⬅→←]\s*.+$\n?`).ReplaceAllString(content, "")
-	content = regexp.MustCompile(`(?im)^Forwarded from\s*.+$\n?`).ReplaceAllString(content, "")
+	if stripped := telegramOpenInSuffix.ReplaceAllString(content, ""); strings.TrimSpace(stripped) != "" {
+		content = stripped
+	}
 	return strings.TrimSpace(content)
 }
 
