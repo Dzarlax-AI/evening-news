@@ -28,7 +28,14 @@ type Pipeline struct {
 	ingestion  *serviceRunClient
 	processing *serviceRunClient
 	prepareJob func(context.Context, execution.ExecutionContext) (JobOperationalConfig, error)
+	// mediaReserve is the job time that must remain before the best-effort
+	// media copy may start, so digest stages after it keep their time.
+	mediaReserve time.Duration
 }
+
+// defaultMediaPersistReserve covers the domain copy budget (2 minutes) plus
+// summary generation and digest publication that may follow in news_digest.
+const defaultMediaPersistReserve = 15 * time.Minute
 
 type digestStageError struct {
 	stage            string
@@ -81,7 +88,7 @@ func NewPipeline(cfg Config) (*Pipeline, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Pipeline{domain: domain, ingestion: ingest, processing: processing, prepareJob: cfg.PrepareJob}, nil
+	return &Pipeline{domain: domain, ingestion: ingest, processing: processing, prepareJob: cfg.PrepareJob, mediaReserve: defaultMediaPersistReserve}, nil
 }
 
 // Ready performs the authenticated Python domain check used by the embedded
@@ -304,8 +311,11 @@ func (p *Pipeline) fullCycle(ctx context.Context, f execution.ExecutionContext, 
 	}
 	_, _ = call("stats_publish", "stats_publish", map[string]any{"stats": stats})
 	// Copy expiring Telegram CDN images into durable storage. A bounded batch
-	// runs per collection cycle; failures never fail the news run.
-	_, _ = call("media_persist", "media_persist", map[string]any{})
+	// runs per collection cycle; failures never fail the news run, and it is
+	// skipped when the remaining job time is needed by later digest stages.
+	if remainingJobTime(ctx, f) >= p.mediaReserve {
+		_, _ = call("media_persist", "media_persist", map[string]any{})
+	}
 	return result, nil
 }
 
@@ -612,4 +622,17 @@ func articleIDs(v any) ([]int, bool) {
 	}
 	sort.Ints(ids)
 	return ids, true
+}
+
+// remainingJobTime is the time until the earlier of the job deadline and the
+// context deadline; an unparseable job deadline leaves no time.
+func remainingJobTime(ctx context.Context, f execution.ExecutionContext) time.Duration {
+	deadline, err := time.Parse(time.RFC3339Nano, f.DeadlineAt)
+	if err != nil {
+		return 0
+	}
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	return time.Until(deadline)
 }

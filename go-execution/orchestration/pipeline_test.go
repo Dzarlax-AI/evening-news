@@ -13,6 +13,7 @@ import (
 	"os"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -317,6 +318,8 @@ func testPipeline(t *testing.T, f *fakeServices) *Pipeline {
 	if e != nil {
 		t.Fatal(e)
 	}
+	// Test fences expire within seconds; the reserve has its own test.
+	p.mediaReserve = 0
 	return p
 }
 
@@ -342,6 +345,24 @@ func TestPipelineReadyRecoversFromTransientDomainFailure(t *testing.T) {
 	defer f.mu.Unlock()
 	if f.statusCount != 2 || f.postCount != 0 || len(f.calls) != 0 {
 		t.Fatalf("status probes=%d leaf posts=%d job calls=%v", f.statusCount, f.postCount, f.calls)
+	}
+}
+
+func TestPipelineSkipsMediaPersistWithoutDigestReserve(t *testing.T) {
+	f := &fakeServices{}
+	p := testPipeline(t, f)
+	p.mediaReserve = time.Hour
+	if _, err := p.Execute(context.Background(), testFence(), "news_digest", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	want := []string{"ingestion", "processing", "stats_publish", "summary_status", "summaries_generate", "digest_prepare", "digest_publish"}
+	if strings.Join(f.calls, ",") != strings.Join(want, ",") {
+		t.Fatalf("calls=%v want=%v", f.calls, want)
+	}
+	if remainingJobTime(context.Background(), execution.ExecutionContext{DeadlineAt: "invalid"}) != 0 {
+		t.Fatal("unparseable deadline left time")
 	}
 }
 

@@ -674,9 +674,16 @@ func searchArticle(item map[string]any, query string, useStoredMediaOnly bool) m
 		}
 	}
 	primary := item["image_url"]
-	if primary == nil && len(images) > 0 {
-		if m, ok := images[0].(map[string]any); ok {
-			primary = m["url"]
+	if primary == nil {
+		// Fall back to the first image that is not a site logo or icon, so the
+		// search view cannot restore a cover the projection rejected.
+		for _, entry := range images {
+			if m, ok := entry.(map[string]any); ok {
+				if u, ok := m["url"].(string); ok && u != "" && !siteChromeURL(u) {
+					primary = u
+					break
+				}
+			}
 		}
 	}
 	qLower := strings.ToLower(query)

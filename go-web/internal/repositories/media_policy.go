@@ -96,7 +96,10 @@ func siteChromeImage(u *url.URL) bool {
 		}
 		for _, word := range strings.FieldsFunc(name, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9') }) {
 			switch word {
-			case "logo", "favicon", "sprite", "placeholder", "spacer", "pixel", "blank":
+			// Only unambiguous words: "pixel", "blank" or "sprite" also name
+			// real photos (e.g. google-pixel-review.jpg), so they need a
+			// directory signal such as /sprites/ instead.
+			case "logo", "favicon", "placeholder", "spacer":
 				return true
 			}
 		}

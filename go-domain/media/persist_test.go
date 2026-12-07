@@ -207,3 +207,57 @@ func TestRefreshRecoversExpiredLinkFromPostPage(t *testing.T) {
 		t.Fatal("unaddressable post reported as found")
 	}
 }
+
+func pagesReturning(status int, body string) *Service {
+	pages := New()
+	pages.HTTP = &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	return pages
+}
+
+func TestRefreshSeparatesTemporaryPageFailures(t *testing.T) {
+	c := candidate{articleURL: "https://t.me/fixture/42", sourceURL: "https://t.me/s/fixture"}
+	for status, want := range map[int]string{429: "retry", 502: "retry", 503: "retry", 404: "missing", 410: "missing", 302: "missing"} {
+		p := NewPersister("https://news.example.test", pagesReturning(status, ""))
+		_, found, err := p.refreshed(context.Background(), c)
+		got := "missing"
+		if err != nil {
+			got = "retry"
+		}
+		if found || got != want {
+			t.Errorf("status %d: found=%v outcome=%s", status, found, got)
+		}
+	}
+}
+
+func TestDownloadDropsRefreshedDuplicateOfPersistedImage(t *testing.T) {
+	same := pngFixture(t, 7)
+	p, _ := cdnPersister(map[string]func() *http.Response{"https://cdn4.telesco.pe/file/fresh-a.jpg": ok(same), "https://cdn4.telesco.pe/file/fresh-b.jpg": ok(pngFixture(t, 8))})
+	first, _, err := p.download(context.Background(), "https://news.example.test", "", []map[string]any{{"type": "image", "url": "https://cdn4.telesco.pe/file/fresh-a.jpg"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	durable := first.media[0]["url"].(string)
+	// An earlier attempt persisted A; B expired. The refreshed post lists A and B again.
+	old := []map[string]any{{"type": "image", "url": durable, "origin_url": "https://cdn4.telesco.pe/file/old-a.jpg"}, {"type": "image", "url": "https://cdn4.telesco.pe/file/old-b.jpg"}}
+	fresh := []map[string]any{{"type": "image", "url": "https://cdn4.telesco.pe/file/fresh-a.jpg"}, {"type": "image", "url": "https://cdn4.telesco.pe/file/fresh-b.jpg"}}
+	plan, gone, err := p.download(context.Background(), "https://news.example.test", durable, mergeFresh(old, fresh))
+	if err != nil || gone || plan.remaining != 0 {
+		t.Fatalf("download: %v %v %+v", err, gone, plan)
+	}
+	if len(plan.media) != 2 || plan.media[0]["url"] != durable || plan.media[1]["url"] == durable {
+		t.Fatalf("duplicate durable image kept: %#v", plan.media)
+	}
+}
+
+func TestPartialDownloadKeepsSuccessfulImages(t *testing.T) {
+	p, _ := cdnPersister(map[string]func() *http.Response{
+		"https://cdn4.telesco.pe/file/a.jpg": ok(pngFixture(t, 3)),
+		"https://cdn4.telesco.pe/file/b.jpg": status(502),
+	})
+	plan, gone, err := p.download(context.Background(), "https://news.example.test", "https://cdn4.telesco.pe/file/a.jpg", []map[string]any{{"type": "image", "url": "https://cdn4.telesco.pe/file/a.jpg"}, {"type": "image", "url": "https://cdn4.telesco.pe/file/b.jpg"}})
+	if err == nil || gone || plan == nil || !plan.changed || len(plan.assets) != 1 || plan.remaining != 1 || !strings.Contains(plan.imageURL, "/media/") {
+		t.Fatalf("partial plan lost: err=%v gone=%v plan=%+v", err, gone, plan)
+	}
+}

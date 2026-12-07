@@ -46,6 +46,23 @@ func TestMediaServesImmutableAssets(t *testing.T) {
 		t.Fatalf("conditional response %d", rec.Code)
 	}
 
+	for _, header := range []string{"*", `"other", "` + sha + `"`, `W/"` + sha + `"`} {
+		rec = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodGet, "/media/"+sha+".png", nil)
+		req.Header.Set("If-None-Match", header)
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotModified {
+			t.Errorf("If-None-Match %s = %d", header, rec.Code)
+		}
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/media/"+sha+".png", nil)
+	req.Header.Set("If-None-Match", `"other"`)
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("non-matching tag = %d", rec.Code)
+	}
+
 	for _, path := range []string{"/media/" + sha + ".jpg", "/media/" + strings.Repeat("b", 64) + ".png", "/media/" + sha + ".svg", "/media/" + strings.ToUpper(sha) + ".png", "/media/..%2Fetc.png"} {
 		rec = httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))

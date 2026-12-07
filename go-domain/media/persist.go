@@ -34,6 +34,8 @@ const (
 
 var errMediaGone = errors.New("media link expired")
 
+var errBudgetExhausted = errors.New("media persist budget exhausted")
+
 // fence is the part of authority.Fence the persister needs; tests substitute it.
 type fence interface {
 	Validate(context.Context, pgx.Tx) error
@@ -155,12 +157,19 @@ func (p *Persister) persist(ctx context.Context, pool *pgxpool.Pool, f fence, ba
 	if err != nil {
 		return nil, err
 	}
-	deadline := time.Now().Add(p.Budget)
+	// Network work (downloads and post refreshes) runs under the batch budget,
+	// so an active article cannot outlive it. Receipts use the parent context:
+	// an article interrupted by the budget is left untouched for the next run.
+	netCtx, cancel := context.WithTimeout(ctx, p.Budget)
+	defer cancel()
 	for _, c := range candidates {
-		if time.Now().After(deadline) || ctx.Err() != nil {
+		if netCtx.Err() != nil {
 			break
 		}
-		outcome, stored, err := p.persistArticle(ctx, pool, f, base, c)
+		outcome, stored, err := p.persistArticle(ctx, netCtx, pool, f, base, c)
+		if errors.Is(err, errBudgetExhausted) {
+			break
+		}
 		if err != nil {
 			if errors.Is(err, authority.ErrStale) || errors.Is(err, authority.ErrAuthorityUnavailable) || ctx.Err() != nil {
 				return nil, err
@@ -218,16 +227,22 @@ type planned struct {
 	media     []map[string]any
 	assets    map[string]asset
 	remaining int
+	// changed is set when the article's stored media must be rewritten.
+	changed bool
 }
 
-func (p *Persister) persistArticle(ctx context.Context, pool *pgxpool.Pool, f fence, base string, c candidate) (string, int, error) {
+func (p *Persister) persistArticle(ctx, netCtx context.Context, pool *pgxpool.Pool, f fence, base string, c candidate) (string, int, error) {
 	var media []map[string]any
 	if json.Unmarshal([]byte(c.mediaRaw), &media) != nil {
 		media = nil
 	}
-	plan, gone, err := p.download(ctx, base, c.imageURL, media)
+	plan, gone, err := p.download(netCtx, base, c.imageURL, media)
+	if netCtx.Err() != nil {
+		return "", 0, errBudgetExhausted
+	}
 	if err != nil {
-		return p.record(ctx, pool, f, c, nil, persistStateRetry)
+		// Keep every image that did download; the failed ones stay for later.
+		return p.record(ctx, pool, f, c, plan, persistStateRetry)
 	}
 	if !gone && len(plan.assets) == 0 && plan.remaining == 0 {
 		// The query matched links this stricter parser will not fetch: close
@@ -235,8 +250,10 @@ func (p *Persister) persistArticle(ctx context.Context, pool *pgxpool.Pool, f fe
 		return p.record(ctx, pool, f, c, nil, persistStateUnrecoverable)
 	}
 	if gone {
-		fresh, found, refreshErr := p.refreshed(ctx, c)
+		fresh, found, refreshErr := p.refreshed(netCtx, c)
 		switch {
+		case netCtx.Err() != nil:
+			return "", 0, errBudgetExhausted
 		case refreshErr != nil:
 			return p.record(ctx, pool, f, c, plan, persistStateRetry)
 		case !found:
@@ -246,12 +263,15 @@ func (p *Persister) persistArticle(ctx context.Context, pool *pgxpool.Pool, f fe
 		if TelegramCDNURL(c.imageURL) {
 			freshImage = firstImage(fresh)
 		}
-		replanned, stillGone, err := p.download(ctx, base, freshImage, mergeFresh(media, fresh))
+		replanned, stillGone, err := p.download(netCtx, base, freshImage, mergeFresh(media, fresh))
+		if netCtx.Err() != nil {
+			return "", 0, errBudgetExhausted
+		}
+		// The post was re-read, so its current media replaces the stale list
+		// even when nothing needs downloading (e.g. the post has no media now).
+		replanned.changed = true
 		if err != nil || stillGone {
-			if replanned != nil && replanned.remaining < plan.remaining {
-				plan = replanned
-			}
-			return p.record(ctx, pool, f, c, plan, persistStateRetry)
+			return p.record(ctx, pool, f, c, replanned, persistStateRetry)
 		}
 		plan = replanned
 	}
@@ -277,6 +297,7 @@ func (p *Persister) download(ctx context.Context, base, imageURL string, media [
 			if a == nil {
 				return raw, true
 			}
+			plan.changed = true
 			return base + "/media/" + a.sha + "." + a.ext(), false
 		}
 		if len(fetched) >= p.MaxPerArticle {
@@ -294,6 +315,7 @@ func (p *Persister) download(ctx context.Context, base, imageURL string, media [
 		}
 		fetched[raw] = &a
 		plan.assets[a.sha] = a
+		plan.changed = true
 		return base + "/media/" + a.sha + "." + a.ext(), false
 	}
 	var missing bool
@@ -301,6 +323,7 @@ func (p *Persister) download(ctx context.Context, base, imageURL string, media [
 		plan.remaining++
 	}
 	plan.media = make([]map[string]any, 0, len(media))
+	durableImages := map[string]bool{}
 	for _, item := range media {
 		copyItem := make(map[string]any, len(item)+1)
 		for k, v := range item {
@@ -325,6 +348,16 @@ func (p *Persister) download(ctx context.Context, base, imageURL string, media [
 		}
 		if origin != "" {
 			copyItem["origin_url"] = origin
+		}
+		// A refreshed post re-lists images that an earlier attempt already
+		// persisted; identical bytes give the identical durable URL, so keep
+		// only the first entry for it.
+		if u, _ := copyItem["url"].(string); item["type"] == "image" && strings.HasPrefix(u, base+"/media/") {
+			if durableImages[u] {
+				plan.changed = true
+				continue
+			}
+			durableImages[u] = true
 		}
 		plan.media = append(plan.media, copyItem)
 	}
@@ -384,9 +417,18 @@ func (p *Persister) refreshed(ctx context.Context, c candidate) ([]map[string]an
 	if !ok {
 		return nil, false, nil
 	}
-	page, ok, err := p.Pages.fetch(ctx, target)
-	if err != nil || !ok || page == "" {
+	page, status, err := p.Pages.fetchPage(ctx, target)
+	switch {
+	case err != nil:
 		return nil, false, err
+	case status == http.StatusNotFound || status == http.StatusGone || (status >= 300 && status < 400):
+		// The post or the public channel preview no longer exists.
+		return nil, false, nil
+	case status != http.StatusOK:
+		// Rate limits and server errors are temporary: keep the receipt retryable.
+		return nil, false, errors.New("telegram post page unavailable")
+	case page == "":
+		return nil, false, nil
 	}
 	files, found, err := extractor.ParseTelegramPostMediaBounded(page, target, id, int(p.Pages.MaxBytes*4))
 	if err != nil || !found {
@@ -452,7 +494,7 @@ func (p *Persister) record(ctx context.Context, pool *pgxpool.Pool, f fence, c c
 		return "", 0, nil
 	}
 	stored := 0
-	if plan != nil && len(plan.assets) > 0 {
+	if plan != nil && plan.changed {
 		for _, a := range plan.assets {
 			tag, err := tx.Exec(ctx, `INSERT INTO media_assets(sha256,content_type,byte_size,bytes) VALUES($1,$2,$3,$4) ON CONFLICT (sha256) DO NOTHING`, a.sha, a.contentType, len(a.data), a.data)
 			if err != nil {
