@@ -405,17 +405,17 @@ def gate(a):
     fingerprint, fresh = fixture(a, bundle, meta, out / "fixture")
     if a.key != meta["key"]:
         raise Failure("gate_key_mismatch")
-    for pg in ("16", "17"):
+    for pg in ("17", "18"):
         run(["docker", "pull", "postgres:" + pg + "-alpine"])
     run(["docker", "pull", "alpine:3.21"])
-    for pg in ("16", "17"):
+    for pg in ("17", "18"):
         env = dict(os.environ, NEWS_FIXTURE_PG_MAJOR=pg)
         args = [Path(os.environ["NEWS_CI_TOOLS"]) / "vertical-fixture-gate", "--output-dir", out / ("acceptance-" + pg)]
         if meta["mode"] == "catalog":
             args += ["--catalog", bundle / "catalog.json"]
         run(args, env=env)
         run([Path(os.environ["NEWS_CI_TOOLS"]) / "managed-adoption-gate", "--postgres-major", pg, "--output-dir", out / ("managed-adoption-" + pg)])
-    first, second = read(out / "acceptance-16/receipt.json"), read(out / "acceptance-17/receipt.json")
+    first, second = read(out / "acceptance-17/receipt.json"), read(out / "acceptance-18/receipt.json")
     if first != second:
         raise Failure("postgres_receipts_differ")
     verify_images(bundle)

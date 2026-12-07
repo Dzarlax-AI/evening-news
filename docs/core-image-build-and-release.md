@@ -11,7 +11,7 @@ The three core targets build from `docker/Dockerfile`:
 The web and background builds use Go 1.25.6. The private domain build uses Go
 1.26.10 and links the editorial and extractor libraries into the domain
 binary. The executor runs as UID/GID 10001 on Alpine 3.23 and contains
-PostgreSQL 16, 17 and 18 client tools; it selects the dump client for the database server major. The
+PostgreSQL 17 and 18 client tools; it selects the dump client for the database server major. The
 other core targets run as UID/GID 65532. The separate extractor and shared
 browser builds retain their own responsibilities and release paths.
 
@@ -44,7 +44,7 @@ Manual dispatch accepts `publish`, `full_integration` and
 extractor fixture is missing.
 
 Selected Go modules run race tests, vet and dependency verification against
-PostgreSQL 16, 17 and 18. The web module also builds TypeScript assets required by
+PostgreSQL 17 and 18. The web module also builds TypeScript assets required by
 its tests. Selected core image targets receive ARM64 cross-build checks.
 Secondary workflows retain specialized replay, browser, API, callback, native
 browser, and standalone architecture checks; they skip package-level race/vet
@@ -89,9 +89,9 @@ also records its baseline revision.
 The main full acceptance gate consumes that exact candidate catalog and key.
 For a pull request, it consumes either the verified mixed catalog or an isolated
 legacy bundle bound to the head SHA and all three built image identities. The gate runs the vertical
-image fixture on PostgreSQL 16 and 17, managed-adoption acceptance on
-PostgreSQL 16 and 17, and managed settings-recovery fixtures on
-PostgreSQL 16, 17 and 18. The vertical fixture captures every component identity
+image fixture on PostgreSQL 17 and 18, managed-adoption acceptance on
+PostgreSQL 17 and 18, and managed settings-recovery fixtures on
+PostgreSQL 17 and 18. The vertical fixture captures every component identity
 before and after the test. The final receipt is accepted only after all gate
 and recovery jobs pass and both vertical receipts agree. For main, the receipt
 key binds the catalog, which binds the complete tested image combination,

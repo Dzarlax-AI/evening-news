@@ -87,9 +87,9 @@ func managedMount(name string) map[string]any {
 }
 
 func TestFixtureComposeIsInternalAndUsesOnlySyntheticCredentials(t *testing.T) {
-	compose := composeTemplate("16", "/tmp/news-adoption-fixture")
+	compose := composeTemplate("17", "/tmp/news-adoption-fixture")
 	for _, required := range []string{
-		"image: postgres:16-alpine", "internal: true", "fixture-only-password",
+		"image: postgres:17-alpine", "internal: true", "fixture-only-password",
 		"fixture-admin-password", "  app:", "aliases: [web]", "topology-sentinel:",
 		"ADMIN_USERNAME: fixture-admin", "GEMINI_API_KEY: fixture-only-gemini-key",
 		"TRUSTED_PROXY_CIDRS: 172.29.253.0/24", "subnet: 172.29.253.0/24",
