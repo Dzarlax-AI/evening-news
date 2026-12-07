@@ -423,6 +423,10 @@ func testPublicRSSImagePolicy(t *testing.T, ctx context.Context, reader *Postgre
 			if tc.source != "rss" && !tc.filter {
 				digestCover = tc.want[0]
 			}
+			// Site logos and icons never become a cover, even in rollback mode.
+			if siteChromeURL(digestCover) {
+				digestCover = ""
+			}
 			if len(covers) != 1 || covers[0] != digestCover {
 				t.Fatalf("digest covers=%v, want=%s", covers, digestCover)
 			}

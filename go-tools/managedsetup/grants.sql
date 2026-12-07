@@ -225,3 +225,8 @@ GRANT SELECT, INSERT ON news.topic_shadow_events, news.topic_shadow_editions TO 
 
 -- Domain owns guest feedback on unrelated recommended news pairs.
 GRANT SELECT, INSERT ON news.related_news_feedback TO news_domain_runtime;
+
+-- Domain persists durable media copies; the public reader only serves them.
+GRANT SELECT, INSERT ON news.media_assets TO news_domain_runtime;
+GRANT SELECT, INSERT, UPDATE ON news.media_persist_attempts TO news_domain_runtime;
+GRANT SELECT ON news.media_assets TO news_web_runtime;

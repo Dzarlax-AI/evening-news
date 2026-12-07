@@ -508,6 +508,7 @@ func TestTelegramContextRetainsOriginalTextAndEvidence(t *testing.T) {
 		"source_text": "Synthetic Telegram caption", "has_media": true,
 		"admission_uncertain": false,
 		"external_links":      []any{"https://example.test/story"}, "original_link": "https://example.test/story",
+		"telegram_url": "https://t.me/fixture/42",
 	}}
 	raw := telegramContext(article)
 	var got map[string]any
@@ -515,6 +516,16 @@ func TestTelegramContextRetainsOriginalTextAndEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	links, _ := got["external_links"].([]any)
+	if got["telegram_url"] != "https://t.me/fixture/42" {
+		t.Fatalf("telegram permalink not retained: %#v", got)
+	}
+	for _, bad := range []string{"https://evil.test/fixture/42", "http://t.me/fixture/42", "https://t.me/fixture/42?x=1", "https://t.me/fixture"} {
+		article.RawData["telegram_url"] = bad
+		var other map[string]any
+		if err := json.Unmarshal(telegramContext(article), &other); err != nil || other["telegram_url"] != nil {
+			t.Fatalf("unsafe permalink %q retained: %#v", bad, other)
+		}
+	}
 	if got["source_text"] != "Synthetic Telegram caption" || got["metadata_known"] != true || got["has_media"] != true || got["admission_uncertain"] != false || len(links) != 1 {
 		t.Fatalf("telegram context = %#v", got)
 	}

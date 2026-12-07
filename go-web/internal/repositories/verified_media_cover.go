@@ -41,7 +41,7 @@ func projectArticleMediaWithCover(raw []any, sourceType, articleURL string, evid
 		return media, cover
 	}
 	u, err := url.Parse(item.Cover.URL)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || siteChromeImage(u) {
 		return media, cover
 	}
 	return media, &item.Cover.URL

@@ -264,6 +264,7 @@ func run() error {
 	mediaService := media.New()
 	mediaService.MaxBytes = mediaLimit
 	ops.Media = mediaService
+	ops.MediaStore = media.NewPersister(config.SiteBase, mediaService)
 	extractorURL, extractorToken := source.get("EXTRACTION_SERVICE_URL"), source.get("EXTRACTION_SERVICE_TOKEN")
 	if !tokenOK(extractorToken) {
 		return errors.New("invalid extractor token")

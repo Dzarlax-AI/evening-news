@@ -13,6 +13,7 @@ import (
 	"os"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -289,6 +290,8 @@ func domainResult(op string, input json.RawMessage) any {
 		return map[string]any{"published": true}
 	case "media_refresh":
 		return map[string]any{"refreshed": true}
+	case "media_persist":
+		return map[string]any{"articles_checked": 1, "articles_persisted": 1}
 	}
 	return map[string]any{}
 }
@@ -315,6 +318,8 @@ func testPipeline(t *testing.T, f *fakeServices) *Pipeline {
 	if e != nil {
 		t.Fatal(e)
 	}
+	// Test fences expire within seconds; the reserve has its own test.
+	p.mediaReserve = 0
 	return p
 }
 
@@ -343,14 +348,32 @@ func TestPipelineReadyRecoversFromTransientDomainFailure(t *testing.T) {
 	}
 }
 
+func TestPipelineSkipsMediaPersistWithoutDigestReserve(t *testing.T) {
+	f := &fakeServices{}
+	p := testPipeline(t, f)
+	p.mediaReserve = time.Hour
+	if _, err := p.Execute(context.Background(), testFence(), "news_digest", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	want := []string{"ingestion", "processing", "stats_publish", "summary_status", "summaries_generate", "digest_prepare", "digest_publish"}
+	if strings.Join(f.calls, ",") != strings.Join(want, ",") {
+		t.Fatalf("calls=%v want=%v", f.calls, want)
+	}
+	if remainingJobTime(context.Background(), execution.ExecutionContext{DeadlineAt: "invalid"}) != 0 {
+		t.Fatal("unparseable deadline left time")
+	}
+}
+
 func TestPipelineAllJobKindsAndOrdering(t *testing.T) {
 	cases := []struct {
 		kind, payload string
 		want          []string
 	}{
-		{"news_processing", `{}`, []string{"ingestion", "processing", "stats_publish"}},
-		{"news_digest", `{}`, []string{"ingestion", "processing", "stats_publish", "summary_status", "summaries_generate", "digest_prepare", "digest_publish"}},
-		{"news_digest", `{"send_telegram":false}`, []string{"ingestion", "processing", "stats_publish"}},
+		{"news_processing", `{}`, []string{"ingestion", "processing", "stats_publish", "media_persist"}},
+		{"news_digest", `{}`, []string{"ingestion", "processing", "stats_publish", "media_persist", "summary_status", "summaries_generate", "digest_prepare", "digest_publish"}},
+		{"news_digest", `{"send_telegram":false}`, []string{"ingestion", "processing", "stats_publish", "media_persist"}},
 		{"news_digest", `{"run_processing":false,"send_telegram":false}`, []string{}},
 		{"news_digest", `{"run_processing":false}`, []string{"summary_status", "summaries_generate", "digest_prepare", "digest_publish"}},
 		{"telegram_digest", `{}`, []string{"summary_status", "summaries_generate", "digest_prepare", "digest_publish"}},

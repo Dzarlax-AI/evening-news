@@ -346,6 +346,9 @@ func (p *Postgres) scanArticleWithSourcePolicy(row interface{ Scan(...any) error
 		if primary == nil {
 			primary = imageURL
 		}
+		files, _ := mediaValue.([]any)
+		imageURL = coverWithoutSiteChrome(imageURL, files)
+		primary = coverWithoutSiteChrome(primary, files)
 	}
 	imageV = stringOrNil(imageURL)
 	item := map[string]any{"id": id, "article_id": id, "title": titleV, "summary": summaryV, "image_url": imageV, "primary_image": stringOrNil(primary), "media_files": mediaValue, "url": urlV, "domain": domain, "category": valueOr(category, "Other"), "categories": catValue, "ai_categories": aiValue, "published_at": pAt, "fetched_at": fAt, "is_advertisement": ad, "is_advertisement_value": boolOrNil(isAd), "ad_confidence": conf, "ad_type": adTypeV, "ad_reasoning": adReasoningV, "source_id": sid, "source_name": source}
@@ -671,9 +674,16 @@ func searchArticle(item map[string]any, query string, useStoredMediaOnly bool) m
 		}
 	}
 	primary := item["image_url"]
-	if primary == nil && len(images) > 0 {
-		if m, ok := images[0].(map[string]any); ok {
-			primary = m["url"]
+	if primary == nil {
+		// Fall back to the first image that is not a site logo or icon, so the
+		// search view cannot restore a cover the projection rejected.
+		for _, entry := range images {
+			if m, ok := entry.(map[string]any); ok {
+				if u, ok := m["url"].(string); ok && u != "" && !siteChromeURL(u) {
+					primary = u
+					break
+				}
+			}
 		}
 	}
 	qLower := strings.ToLower(query)
@@ -849,6 +859,10 @@ func (p *Postgres) Digest(ctx context.Context, date time.Time) (DigestPage, erro
 			var files []any
 			_ = json.Unmarshal(rawMedia, &files)
 			_, a.ImageURL = projectArticleMediaWithCover(files, stringValue(stringOrNil(sourceType)), a.URL, evidence)
+		} else {
+			var files []any
+			_ = json.Unmarshal(rawMedia, &files)
+			a.ImageURL = coverWithoutSiteChrome(a.ImageURL, files)
 		}
 		if _, ok := byCategory[category]; !ok {
 			order = append(order, category)

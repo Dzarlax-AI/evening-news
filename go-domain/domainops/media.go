@@ -54,3 +54,15 @@ func sourceID(raw json.RawMessage, c authority.ExecutionContext) (int64, error) 
 	}
 	return id, nil
 }
+
+// mediaPersistAuthorized admits the bounded media copy only from collection runs.
+func mediaPersistAuthorized(raw json.RawMessage, c authority.ExecutionContext) error {
+	if c.Kind != "news_processing" && c.Kind != "news_digest" {
+		return errors.New("media persist not authorized")
+	}
+	var input map[string]json.RawMessage
+	if json.Unmarshal(raw, &input) != nil || len(input) != 0 {
+		return errors.New("media persist not authorized")
+	}
+	return nil
+}

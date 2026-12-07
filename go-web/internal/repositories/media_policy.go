@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"net/url"
+	"strings"
 )
 
 // projectArticleMedia returns a new view; stored media is never modified. RSS
@@ -34,7 +35,7 @@ func projectArticleMedia(raw []any, sourceType string) ([]any, *string) {
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 			continue
 		}
-		if data["decorative"] == true || (smallDimension(data["width"]) && smallDimension(data["height"])) {
+		if data["decorative"] == true || (smallDimension(data["width"]) && smallDimension(data["height"])) || siteChromeImage(parsed) {
 			continue
 		}
 		key := u
@@ -71,4 +72,60 @@ func smallDimension(value any) bool {
 		return n > 0 && n <= 64
 	}
 	return false
+}
+
+// siteChromeImage recognizes site logos, favicons and UI icons that page
+// extraction can pick up from headers (e.g. /files/img/header-logo.png). They are
+// never article media, so they are dropped from galleries and never become the
+// cover. Matching uses whole path segments or file-name words, not substrings of
+// unrelated words.
+func siteChromeImage(u *url.URL) bool {
+	path := strings.ToLower(u.EscapedPath())
+	segments := strings.Split(strings.Trim(path, "/"), "/")
+	for i, segment := range segments {
+		if i < len(segments)-1 {
+			switch segment {
+			case "icons", "icon", "logo", "logos", "favicon", "favicons", "sprites", "emoji":
+				return true
+			}
+			continue
+		}
+		name := segment
+		if dot := strings.LastIndex(name, "."); dot > 0 {
+			name = name[:dot]
+		}
+		for _, word := range strings.FieldsFunc(name, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9') }) {
+			switch word {
+			// Only unambiguous words: "pixel", "blank" or "sprite" also name
+			// real photos (e.g. google-pixel-review.jpg), so they need a
+			// directory signal such as /sprites/ instead.
+			case "logo", "favicon", "placeholder", "spacer":
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// coverWithoutSiteChrome keeps the unfiltered cover unless it is a site logo or
+// icon; then the first other image in stored media replaces it, or nothing.
+func coverWithoutSiteChrome(cover *string, media []any) *string {
+	if cover == nil || !siteChromeURL(*cover) {
+		return cover
+	}
+	for _, entry := range media {
+		m, ok := entry.(map[string]any)
+		if !ok || m["type"] != "image" {
+			continue
+		}
+		if value, ok := m["url"].(string); ok && value != "" && !siteChromeURL(value) {
+			return &value
+		}
+	}
+	return nil
+}
+
+func siteChromeURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && siteChromeImage(u)
 }

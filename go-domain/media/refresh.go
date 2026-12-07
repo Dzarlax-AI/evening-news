@@ -59,27 +59,36 @@ func PostTarget(article, source string) (string, string, bool) {
 	return "https://t.me/s/" + id, id, true
 }
 func (s *Service) fetch(ctx context.Context, target string) (string, bool, error) {
+	page, status, err := s.fetchPage(ctx, target)
+	if err != nil || status != http.StatusOK {
+		return "", false, err
+	}
+	return page, true, nil
+}
+
+// fetchPage returns the bounded page and its HTTP status; only 200 has a body.
+func (s *Service) fetchPage(ctx context.Context, target string) (string, int, error) {
 	req, e := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if e != nil {
-		return "", false, e
+		return "", 0, e
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0")
 	req.Header.Set("Accept-Encoding", "gzip, deflate, br")
 	resp, e := s.HTTP.Do(req)
 	if e != nil {
-		return "", false, e
+		return "", 0, e
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return "", false, nil
+		return "", resp.StatusCode, nil
 	}
 	limit := s.MaxBytes
 	if limit < 1 {
-		return "", false, errors.New("invalid media limit")
+		return "", 0, errors.New("invalid media limit")
 	}
 	wire, e := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if e != nil || int64(len(wire)) > limit {
-		return "", false, errors.New("media exceeds limit")
+		return "", 0, errors.New("media exceeds limit")
 	}
 	var reader io.Reader = bytes.NewReader(wire)
 	switch strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding"))) {
@@ -87,32 +96,32 @@ func (s *Service) fetch(ctx context.Context, target string) (string, bool, error
 	case "gzip":
 		g, err := gzip.NewReader(reader)
 		if err != nil {
-			return "", false, err
+			return "", 0, err
 		}
 		defer g.Close()
 		reader = g
 	case "deflate":
 		f, err := zlib.NewReader(reader)
 		if err != nil {
-			return "", false, err
+			return "", 0, err
 		}
 		defer f.Close()
 		reader = f
 	case "br":
 		reader = brotli.NewReader(reader)
 	default:
-		return "", false, errors.New("unsupported content encoding")
+		return "", 0, errors.New("unsupported content encoding")
 	}
 	data, e := io.ReadAll(io.LimitReader(reader, limit+1))
 	if e != nil || int64(len(data)) > limit {
-		return "", false, errors.New("media exceeds limit")
+		return "", 0, errors.New("media exceeds limit")
 	}
 	_, params, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if label := params["charset"]; label != "" && !strings.EqualFold(label, "utf-8") {
 		if enc, _ := charset.Lookup(label); enc != nil {
 			decoded, err := io.ReadAll(io.LimitReader(enc.NewDecoder().Reader(bytes.NewReader(data)), limit*4+1))
 			if err != nil || int64(len(decoded)) > limit*4 {
-				return "", false, errors.New("media exceeds limit")
+				return "", 0, errors.New("media exceeds limit")
 			}
 			data = decoded
 		}
@@ -120,7 +129,7 @@ func (s *Service) fetch(ctx context.Context, target string) (string, bool, error
 	if !utf8.Valid(data) {
 		data = []byte(strings.ToValidUTF8(string(data), "�"))
 	}
-	return string(data), true, nil
+	return string(data), http.StatusOK, nil
 }
 func (s *Service) Refresh(ctx context.Context, f authority.Fence, articleID int64) (bool, error) {
 	tx, e := f.Pool.Begin(ctx)

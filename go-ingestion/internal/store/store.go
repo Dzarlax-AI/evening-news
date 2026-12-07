@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -716,11 +717,28 @@ func telegramContext(a Article) json.RawMessage {
 		"has_media": hasMedia, "external_links": links,
 		"admission_uncertain": !admissionUncertainKnown || admissionUncertain,
 	}
+	// Keep the exact post permalink: the article URL may be an external link,
+	// and expiring Telegram media can only be refreshed from the post itself.
+	if permalink, ok := a.RawData["telegram_url"].(string); ok && telegramPermalink(permalink) {
+		context["telegram_url"] = permalink
+	}
 	raw, err := json.Marshal(context)
 	if err != nil {
 		return nil
 	}
 	return raw
+}
+
+func telegramPermalink(raw string) bool {
+	if len(raw) > 512 {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return (host == "t.me" || host == "telegram.me") && strings.Count(strings.Trim(u.Path, "/"), "/") == 1
 }
 
 func stringValues(value any) ([]string, bool) {
