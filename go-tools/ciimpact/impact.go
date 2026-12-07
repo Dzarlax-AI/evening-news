@@ -521,7 +521,7 @@ func planChanges(root, base, head string, recipes map[string][]string) (Plan, er
 					full("unclassified module input: " + f)
 				}
 			}
-		} else if f == "scripts/ci-core.py" || f == "scripts/test_ci_core.py" || f == "scripts/test_ci_impact.py" || f == "scripts/ci-baseline.sh" || f == ".github/workflows/docker-build-push.yml" || f == ".github/workflows/extractor-service.yml" || f == ".github/workflows/shared-browser.yml" {
+		} else if f == "scripts/ci-core.py" || f == "scripts/test_ci_core.py" || f == "scripts/test_ci_impact.py" || f == "scripts/ci-baseline.sh" || f == ".github/workflows/docker-build-push.yml" || f == ".github/workflows/core-integration.yml" || f == ".github/workflows/extractor-service.yml" || f == ".github/workflows/shared-browser.yml" {
 			add(mods, "go-tools")
 			p.IntegrationRequired = true
 			reason("module:go-tools", "CI control "+f)
@@ -534,7 +534,23 @@ func planChanges(root, base, head string, recipes map[string][]string) (Plan, er
 		} else if strings.HasPrefix(f, "web/") {
 			add(mods, "go-web")
 			p.Checks["web_api"] = true
-		} else if strings.HasPrefix(f, ".github/") || strings.HasPrefix(f, "docker/") || f == "docker-bake.hcl" {
+		} else if imageRecipe(f) {
+			// Image recipes only shape images: the selected targets are rebuilt
+			// and gated below, while module unit tests do not read them.
+			claimed := false
+			for _, t := range append(append([]string{}, Targets...), "extractor") {
+				claimed = claimed || as[t][f] || bs[t][f]
+			}
+			if claimed {
+				p.IntegrationRequired = true
+				reason("image recipe", f)
+			} else if !browserImageInput(f) {
+				full("unclaimed image recipe: " + f)
+			}
+		} else if componentWorkflow(f) {
+			// A component workflow only drives its own check, selected above.
+			reason("component workflow", f)
+		} else if strings.HasPrefix(f, ".github/") || strings.HasPrefix(f, "docker/") {
 			full("CI/build configuration: " + f)
 		} else {
 			full("unknown path: " + f)
@@ -582,4 +598,25 @@ func planChanges(root, base, head string, recipes map[string][]string) (Plan, er
 		p.Reasons[k] = values
 	}
 	return p, nil
+}
+
+// imageRecipe reports files that only define how images are built.
+func imageRecipe(f string) bool {
+	return f == "docker/Dockerfile" || f == "docker/Dockerfile.extractor" || f == "docker/Dockerfile.browser" || f == "docker-bake.hcl" || f == ".dockerignore"
+}
+
+// componentWorkflow reports a workflow file that is an input of exactly the
+// component check it drives (see workflowInputs).
+func componentWorkflow(f string) bool {
+	if !strings.HasPrefix(f, ".github/workflows/") {
+		return false
+	}
+	for _, patterns := range workflowInputs {
+		for _, pattern := range patterns {
+			if pattern == f {
+				return true
+			}
+		}
+	}
+	return false
 }

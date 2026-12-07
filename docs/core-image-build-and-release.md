@@ -44,8 +44,20 @@ Manual dispatch accepts `publish`, `full_integration` and
 extractor fixture is missing.
 
 Selected Go modules run race tests, vet and dependency verification against
-PostgreSQL 17 and 18. The web module also builds TypeScript assets required by
-its tests. Selected core image targets receive ARM64 cross-build checks.
+PostgreSQL 17 and 18. `go-domain`, `go` and `go-web` each get their own job;
+the remaining selected modules share one job per Go version and PostgreSQL
+major (`test_groups` in `scripts/ci-core.py`), so every module still runs with
+its own declared Go version. `go` has no database-backed tests and runs
+against PostgreSQL 18 only. The web module also builds TypeScript assets
+required by its tests. Selected core image targets receive ARM64 cross-build
+checks. The candidate image build starts in parallel with module tests;
+publication still requires the core checks, and a run whose tests fail never
+yields a reusable candidate or gate.
+
+The impact planner selects only images and the integration gate when an image
+recipe (`docker/Dockerfile*`, `docker-bake.hcl`, `.dockerignore`) changes, and
+only the matching component check when a component workflow changes. Other
+CI configuration still falls back to the full selection.
 Secondary workflows retain specialized replay, browser, API, callback, native
 browser, and standalone architecture checks; they skip package-level race/vet
 work when the root matrix already covers that module.
