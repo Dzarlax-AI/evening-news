@@ -3,10 +3,13 @@ package ciimpact
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -476,4 +479,148 @@ func TestUnsupportedGitObjectsFailClosed(t *testing.T) {
 	if _, e := PlanChanges(dir, clean, gitlink); e == nil || !strings.Contains(e.Error(), "symlinks and submodules") {
 		t.Errorf("gitlink unexpectedly accepted: %v", e)
 	}
+}
+
+// TestSourceReadersCatalogComplete fails when a test reads another package's Go
+// source by path without a sourceReaders entry; package-level selection would
+// otherwise skip that test when the source changes.
+func TestSourceReadersCatalogComplete(t *testing.T) {
+	root, e := filepath.Abs(filepath.Join("..", ".."))
+	if e != nil {
+		t.Fatal(e)
+	}
+	literal := regexp.MustCompile(`"([A-Za-z0-9_./-]+/[A-Za-z0-9_.-]+\.go)"`)
+	for _, m := range Modules {
+		e := filepath.WalkDir(filepath.Join(root, m), func(p string, d fs.DirEntry, e error) error {
+			if e != nil {
+				return e
+			}
+			if d.IsDir() && (d.Name() == "testdata" || d.Name() == "node_modules") {
+				return filepath.SkipDir
+			}
+			if d.IsDir() || !strings.HasSuffix(p, "_test.go") {
+				return nil
+			}
+			rel, _ := filepath.Rel(root, p)
+			dir := filepath.ToSlash(filepath.Dir(rel))
+			if dir == "go-tools/ciimpact" {
+				return nil // synthetic repositories, not reads of this checkout
+			}
+			b, e := os.ReadFile(p)
+			if e != nil {
+				return e
+			}
+			for _, match := range literal.FindAllStringSubmatch(string(b), -1) {
+				for _, candidate := range []string{filepath.Join(filepath.Dir(p), match[1]), filepath.Join(root, match[1])} {
+					target, e := filepath.Rel(root, filepath.Clean(candidate))
+					if e != nil || strings.HasPrefix(target, "..") {
+						continue
+					}
+					target = filepath.ToSlash(target)
+					if _, e := os.Stat(filepath.Join(root, target)); e != nil || path.Dir(target) == dir {
+						continue
+					}
+					listed := false
+					for _, reader := range sourceReaders[target] {
+						listed = listed || reader == dir
+					}
+					if !listed {
+						t.Errorf("%s reads %s; add it to sourceReaders", rel, target)
+					}
+				}
+			}
+			return nil
+		})
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+}
+
+func TestPackageSelection(t *testing.T) {
+	dir := t.TempDir()
+	gitRun := func(args ...string) string {
+		t.Helper()
+		c := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		b, e := c.CombinedOutput()
+		if e != nil {
+			t.Fatalf("git %v: %v %s", args, e, b)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	gitRun("init", "-q")
+	gitRun("config", "user.email", "test@example.invalid")
+	gitRun("config", "user.name", "CI test")
+	put := func(name, content string) {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if e := os.MkdirAll(filepath.Dir(p), 0755); e != nil {
+			t.Fatal(e)
+		}
+		if e := os.WriteFile(p, []byte(content), 0644); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for _, f := range []string{"docker/Dockerfile", "docker/Dockerfile.extractor", "docker/Dockerfile.browser"} {
+		b, e := os.ReadFile(filepath.Join("../..", f))
+		if e != nil {
+			t.Fatal(e)
+		}
+		put(f, string(b))
+	}
+	const p = "github.com/Dzarlax-AI/evening-news/"
+	put("go-domain/a/a.go", "package a\n")
+	put("go-domain/b/b.go", "package b\nimport _ \""+p+"go-domain/a\"\n")
+	put("go-domain/c/c.go", "package c\n")
+	put("go-domain/c/c_test.go", "package c\n")
+	put("go-domain/d/d_test.go", "package d\nimport _ \""+p+"go-domain/c\"\n")
+	put("go-domain/a/testdata/x.json", "{}")
+	put("go-domain/cmd/newsctl/main.go", "package main\n")
+	put("go-web/internal/config/config.go", "package config\n")
+	put("go-web/w.go", "package web\nimport _ \""+p+"go-domain/b\"\n")
+	gitRun("add", ".")
+	gitRun("commit", "-qm", "base")
+	base := gitRun("rev-parse", "HEAD")
+	step := func(name string, change func(), want map[string][]string) {
+		t.Helper()
+		change()
+		gitRun("add", "-A")
+		gitRun("commit", "-qm", name)
+		head := gitRun("rev-parse", "HEAD")
+		plan, e := PlanChanges(dir, base, head)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if plan.FallbackFull || !reflect.DeepEqual(plan.Packages, want) {
+			t.Fatalf("%s: packages=%v modules=%v fallback=%v", name, plan.Packages, plan.Modules, plan.FallbackFull)
+		}
+		for m := range want {
+			found := false
+			for _, selected := range plan.Modules {
+				found = found || selected == m
+			}
+			if !found {
+				t.Fatalf("%s: package-scoped module %s not selected: %v", name, m, plan.Modules)
+			}
+		}
+		base = head
+	}
+	// A library change selects the package and its importers across modules.
+	step("library", func() { put("go-domain/a/a.go", "package a\n// changed\n") },
+		map[string][]string{"go-domain": {"./a", "./b"}, "go-web": {"."}})
+	// A test-only change selects just its package.
+	step("test only", func() { put("go-domain/c/c_test.go", "package c\n// changed\n") },
+		map[string][]string{"go-domain": {"./c"}})
+	// Packages whose tests import a changed package are selected too.
+	step("test importer", func() { put("go-domain/c/c.go", "package c\n// changed\n") },
+		map[string][]string{"go-domain": {"./c", "./d"}})
+	// Non-Go module inputs run the whole module.
+	step("testdata", func() { put("go-domain/a/testdata/x.json", "{\"changed\":true}") },
+		map[string][]string{})
+	// Sources parsed by tests select the reading package as well.
+	step("parsed source", func() { put("go-web/internal/config/config.go", "package config\n// changed\n") },
+		map[string][]string{"go-domain": {"./cmd/newsctl"}, "go-web": {"./internal/config"}})
+	// go.mod changes run every consumer whole.
+	step("go.mod", func() { put("go-domain/go.mod", "module "+p+"go-domain\n\ngo 1.26\n") },
+		map[string][]string{})
 }

@@ -53,6 +53,13 @@ class CoreTests(unittest.TestCase):
             self.assertIn({"go-domain"}, [set(e["modules"].split()) for e in include])
             self.assertIn({"go-editorial", "go-tools", "go-worker"}, [set(e["modules"].split()) for e in include])
             self.assertEqual(ci.test_groups(root, []), [])
+            scoped = ci.test_groups(root, ["go-domain", "go-tools", "go-worker"], {"go-domain": ["./a", "./b/c"], "go-tools": ["."]})
+            self.assertEqual({e["group"]: e["packages"] for e in scoped},
+                             {"go-domain": "go-domain=./a,./b/c", "go-tools+go-worker": "go-tools=. go-worker=./..."})
+            self.assertTrue(all(e["packages"].split() == [m + "=./..." for m in e["modules"].split()] for e in include))
+            for bad in ({"go-domain": ["../x"]}, {"go-domain": ["./a b"]}, {"go-domain": []}, {"go-web": ["./a"]}, {"go-domain": ["./.."]}):
+                with self.assertRaisesRegex(ci.Failure, "test_packages_invalid"):
+                    ci.test_groups(root, ["go-domain"], bad)
             (root / "go-bad").mkdir()
             (root / "go-bad" / "go.mod").write_text("module example/go-bad\n")
             with self.assertRaisesRegex(ci.Failure, "go_directive_missing"):

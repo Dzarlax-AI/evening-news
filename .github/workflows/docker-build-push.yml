@@ -132,21 +132,26 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://fixture_admin:fixture-only@127.0.0.1:5432/go_core_tests
           SCHEDULER_TEST_DATABASE_URL: postgres://fixture_admin:fixture-only@127.0.0.1:5432/go_core_tests
-          SELECTED_MODULES: ${{ matrix.modules }}
+          SELECTED_PACKAGES: ${{ matrix.packages }}
         run: |
           # Modules run one after another against the same database, exactly as
           # separate jobs did; each module's tests clean up their own schemas.
-          for module in $SELECTED_MODULES; do
-            echo "::group::$module"
+          # Each entry is module=pattern[,pattern]; pull requests may narrow a
+          # module to affected packages, main always uses ./...
+          for entry in $SELECTED_PACKAGES; do
+            module=${entry%%=*}
+            patterns=${entry#*=}
+            patterns=${patterns//,/ }
+            echo "::group::$module: $patterns"
             (
               cd "$module"
               go mod verify
               if [ "$module" = go-domain ]; then
-                go test -race -count=1 -p=1 ./...
+                go test -race -count=1 -p=1 $patterns
               else
-                go test -race -count=1 ./...
+                go test -race -count=1 $patterns
               fi
-              go vet ./...
+              go vet $patterns
             )
             echo "::endgroup::"
           done
