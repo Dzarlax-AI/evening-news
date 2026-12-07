@@ -348,8 +348,13 @@ func (c *ExtractorClient) extractOnce(ctx context.Context, rawURL, title, source
 		responseLimit = maxStudyWireBytes
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(responseLimit)+1))
-	if err != nil || len(data) > responseLimit {
+	if len(data) > responseLimit {
 		return Extracted{}, ErrResourceLimit
+	}
+	if err != nil {
+		// A body read interrupted by a timeout or connection reset is
+		// transient; it must not permanently reject the article.
+		return Extracted{Error: "extraction_unavailable", Retryable: true}, nil
 	}
 	var envelope struct {
 		ContractVersion  string `json:"contract_version"`

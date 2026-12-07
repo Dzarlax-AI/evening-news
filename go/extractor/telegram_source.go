@@ -506,6 +506,11 @@ func telegramText(s *goquery.Selection) string {
 		if node.Type == html.ElementNode && (node.Data == "script" || node.Data == "style") {
 			return
 		}
+		// Keep <br> line structure so cleanTelegramContent can drop chrome
+		// lines such as "Forwarded from …"; whitespace is collapsed afterwards.
+		if node.Type == html.ElementNode && node.Data == "br" {
+			parts = append(parts, "\n")
+		}
 		for child := node.FirstChild; child != nil; child = child.NextSibling {
 			walk(child)
 		}
@@ -516,7 +521,31 @@ func telegramText(s *goquery.Selection) string {
 	return strings.Join(parts, " ")
 }
 
+var (
+	telegramForwardedHeaderLine = regexp.MustCompile(`(?i)^\s*Forwarded from\b`)
+	telegramOpenInLine          = regexp.MustCompile(`(?i)^\s*(?:View|Open) in Telegram\s*$`)
+)
+
+// cleanTelegramContent drops identifiable chrome lines and normalizes
+// whitespace. Only a leading "Forwarded from …" line and a trailing line that
+// is exactly "View/Open in Telegram" are removed, and only when other text
+// remains. Arrow-prefixed lines are kept: they are usually author bullets, and
+// Telegram renders reply/forward chrome in separate elements outside the text.
+// Line filtering runs before whitespace is collapsed.
 func cleanTelegramContent(content string) string {
+	lines := make([]string, 0, 4)
+	for _, line := range strings.Split(content, "\n") {
+		if strings.TrimSpace(line) != "" {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) > 1 && telegramForwardedHeaderLine.MatchString(lines[0]) {
+		lines = lines[1:]
+	}
+	if len(lines) > 1 && telegramOpenInLine.MatchString(lines[len(lines)-1]) {
+		lines = lines[:len(lines)-1]
+	}
+	content = strings.Join(lines, "\n")
 	content = strings.Join(strings.FieldsFunc(content, func(r rune) bool {
 		return unicode.IsSpace(r) || r >= 0x1c && r <= 0x1f
 	}), " ")
@@ -526,10 +555,6 @@ func cleanTelegramContent(content string) string {
 		}
 		return r
 	}, content)
-	content = regexp.MustCompile(`(?i)\s*\n\s*View in Telegram\s*$`).ReplaceAllString(content, "")
-	content = regexp.MustCompile(`(?i)\s*\n\s*Open in Telegram\s*$`).ReplaceAllString(content, "")
-	content = regexp.MustCompile(`(?m)^[↩↪➡⬅→←]\s*.+$\n?`).ReplaceAllString(content, "")
-	content = regexp.MustCompile(`(?im)^Forwarded from\s*.+$\n?`).ReplaceAllString(content, "")
 	return strings.TrimSpace(content)
 }
 

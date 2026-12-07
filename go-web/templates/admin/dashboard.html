@@ -903,6 +903,24 @@ async function loadDashboardData() {
     }
 }
 
+function escapeDashboardHTML(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function dashboardSafeURL(value) {
+    try {
+        const parsed = new URL(String(value || ''), window.location.origin);
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : '';
+    } catch (error) {
+        return '';
+    }
+}
+
 async function loadRecentNews() {
     const newsContainer = document.getElementById('recent-news');
 
@@ -917,15 +935,26 @@ async function loadRecentNews() {
         const response = await apiRequest('/api/v1/feed?limit=6');
 
         if (response.items && response.items.length > 0) {
-            const newsHtml = response.items.map(item => `
+            // Feed fields come from third-party sources (e.g. a Telegram post's
+            // first line becomes the title), so every value is escaped and only
+            // http(s) links are rendered.
+            const newsHtml = response.items.map(item => {
+                const href = dashboardSafeURL(item.url);
+                const title = escapeDashboardHTML(item.title);
+                const heading = href
+                    ? `<a href="${escapeDashboardHTML(href)}" target="_blank" rel="noopener noreferrer">${title}</a>`
+                    : title;
+                const published = item.published_at ? new Date(item.published_at).toLocaleString('ru-RU') : '';
+                return `
                 <div class="news-item">
-                    <h4><a href="${item.url}" target="_blank" rel="noopener noreferrer">${item.title}</a></h4>
+                    <h4>${heading}</h4>
                     <div class="news-meta">
-                        <span>${item.domain} • ${new Date(item.published_at).toLocaleString('ru-RU')}</span>
-                        ${item.category ? `<span class="news-category">${item.category}</span>` : ''}
+                        <span>${escapeDashboardHTML(item.domain)} • ${escapeDashboardHTML(published)}</span>
+                        ${item.category ? `<span class="news-category">${escapeDashboardHTML(item.category)}</span>` : ''}
                     </div>
                 </div>
-            `).join('');
+            `;
+            }).join('');
 
             newsContainer.innerHTML = newsHtml;
         } else {
