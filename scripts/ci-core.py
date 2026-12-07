@@ -429,7 +429,10 @@ def lookup_gate(a):
         result = {"found": False}
     else:
         result = find(a, "gate", a.key)
-    outputs(found=result["found"], gate_run_id=str(result.get("run_id", "")), gate_artifact=result.get("name", ""))
+    # A missing gate must leave gate_run_id empty: GitHub expressions treat the
+    # string "0" as truthy, which would hide the same-run full-integration gate.
+    found = result["found"] is True
+    outputs(found=found, gate_run_id=str(result["run_id"]) if found else "", gate_artifact=result.get("name", "") if found else "")
 
 
 def publish(a):
