@@ -346,6 +346,9 @@ func (p *Postgres) scanArticleWithSourcePolicy(row interface{ Scan(...any) error
 		if primary == nil {
 			primary = imageURL
 		}
+		files, _ := mediaValue.([]any)
+		imageURL = coverWithoutSiteChrome(imageURL, files)
+		primary = coverWithoutSiteChrome(primary, files)
 	}
 	imageV = stringOrNil(imageURL)
 	item := map[string]any{"id": id, "article_id": id, "title": titleV, "summary": summaryV, "image_url": imageV, "primary_image": stringOrNil(primary), "media_files": mediaValue, "url": urlV, "domain": domain, "category": valueOr(category, "Other"), "categories": catValue, "ai_categories": aiValue, "published_at": pAt, "fetched_at": fAt, "is_advertisement": ad, "is_advertisement_value": boolOrNil(isAd), "ad_confidence": conf, "ad_type": adTypeV, "ad_reasoning": adReasoningV, "source_id": sid, "source_name": source}
@@ -849,6 +852,10 @@ func (p *Postgres) Digest(ctx context.Context, date time.Time) (DigestPage, erro
 			var files []any
 			_ = json.Unmarshal(rawMedia, &files)
 			_, a.ImageURL = projectArticleMediaWithCover(files, stringValue(stringOrNil(sourceType)), a.URL, evidence)
+		} else {
+			var files []any
+			_ = json.Unmarshal(rawMedia, &files)
+			a.ImageURL = coverWithoutSiteChrome(a.ImageURL, files)
 		}
 		if _, ok := byCategory[category]; !ok {
 			order = append(order, category)

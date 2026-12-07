@@ -303,6 +303,9 @@ func (p *Pipeline) fullCycle(ctx context.Context, f execution.ExecutionContext, 
 		"duration_seconds":   metric(result["duration_seconds"]),
 	}
 	_, _ = call("stats_publish", "stats_publish", map[string]any{"stats": stats})
+	// Copy expiring Telegram CDN images into durable storage. A bounded batch
+	// runs per collection cycle; failures never fail the news run.
+	_, _ = call("media_persist", "media_persist", map[string]any{})
 	return result, nil
 }
 

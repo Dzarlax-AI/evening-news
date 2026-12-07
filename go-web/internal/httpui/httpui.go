@@ -86,6 +86,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/feed", h.localizedPublicAPI(h.apiFeed))
 	mux.HandleFunc("GET /api/v1/feed.rss", h.localizedPublicAPI(h.rss))
 	mux.Handle("GET /static/", h.static())
+	mux.HandleFunc("GET /media/{name}", h.media)
 }
 
 // requestLocale gives an explicit query precedence over a saved preference.

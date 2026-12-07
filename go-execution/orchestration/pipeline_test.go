@@ -289,6 +289,8 @@ func domainResult(op string, input json.RawMessage) any {
 		return map[string]any{"published": true}
 	case "media_refresh":
 		return map[string]any{"refreshed": true}
+	case "media_persist":
+		return map[string]any{"articles_checked": 1, "articles_persisted": 1}
 	}
 	return map[string]any{}
 }
@@ -348,9 +350,9 @@ func TestPipelineAllJobKindsAndOrdering(t *testing.T) {
 		kind, payload string
 		want          []string
 	}{
-		{"news_processing", `{}`, []string{"ingestion", "processing", "stats_publish"}},
-		{"news_digest", `{}`, []string{"ingestion", "processing", "stats_publish", "summary_status", "summaries_generate", "digest_prepare", "digest_publish"}},
-		{"news_digest", `{"send_telegram":false}`, []string{"ingestion", "processing", "stats_publish"}},
+		{"news_processing", `{}`, []string{"ingestion", "processing", "stats_publish", "media_persist"}},
+		{"news_digest", `{}`, []string{"ingestion", "processing", "stats_publish", "media_persist", "summary_status", "summaries_generate", "digest_prepare", "digest_publish"}},
+		{"news_digest", `{"send_telegram":false}`, []string{"ingestion", "processing", "stats_publish", "media_persist"}},
 		{"news_digest", `{"run_processing":false,"send_telegram":false}`, []string{}},
 		{"news_digest", `{"run_processing":false}`, []string{"summary_status", "summaries_generate", "digest_prepare", "digest_publish"}},
 		{"telegram_digest", `{}`, []string{"summary_status", "summaries_generate", "digest_prepare", "digest_publish"}},

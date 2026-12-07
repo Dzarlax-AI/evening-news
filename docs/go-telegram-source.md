@@ -25,6 +25,20 @@ and `EXTRACTION_SERVICE_TOKEN`; missing service settings fail startup validation
 AI, summaries, quality checks and delivery remain in Python; scheduling is owned
 by the Go scheduler service.
 
+## Durable media copies
+
+Telegram CDN links (`cdnN.telesco.pe/file/...`) expire within days. After each
+collection cycle the domain `media_persist` operation copies a bounded batch of
+CDN images (images and thumbnails only, at most 5 MiB each, JPEG/PNG/WebP/GIF
+by content sniffing) into the content-addressed `media_assets` table and
+rewrites `image_url`/`media_files` to `SITE_BASE_URL/media/<sha256>.<ext>`;
+news-web serves those with immutable cache headers. An expired link is
+refreshed from the exact post page (`t.me/s/<channel>/<id>`), addressed by the
+article URL or by `telegram_context.telegram_url`, which ingestion now keeps
+because the article URL may be an external link. `media_persist_attempts`
+bounds retries; posts that cannot be addressed or refreshed become
+`unrecoverable`. Videos still use expiring links.
+
 ## Private wire contract
 
 Use the existing service Bearer token. A request contains only:

@@ -33,6 +33,9 @@ type ContextReader interface {
 type MediaRefresher interface {
 	Refresh(context.Context, authority.Fence, int64) (bool, error)
 }
+type MediaPersister interface {
+	Persist(context.Context, authority.Fence) (map[string]any, error)
+}
 type SourceProber interface {
 	Test(context.Context, authority.Fence, int64) (bool, error)
 }
@@ -64,6 +67,7 @@ type Service struct {
 	Pool              *pgxpool.Pool
 	Runtime           *airuntime.Server
 	Media             MediaRefresher
+	MediaStore        MediaPersister
 	Source            SourceProber
 	Backup            BackupCreator
 	mu                sync.Mutex
@@ -125,7 +129,7 @@ func (s *Service) prune(now time.Time) {
 	}
 }
 func supported(op string) bool {
-	return op == "summary_status" || op == "summaries_generate" || op == "digest_prepare" || op == "digest_publish" || op == "serbian_digest_retry" || op == "viber_digest_delivery" || op == "stats_publish" || op == "media_refresh" || op == "source_test" || op == "backup"
+	return op == "summary_status" || op == "summaries_generate" || op == "digest_prepare" || op == "digest_publish" || op == "serbian_digest_retry" || op == "viber_digest_delivery" || op == "stats_publish" || op == "media_refresh" || op == "media_persist" || op == "source_test" || op == "backup"
 }
 func (s *Service) Post(w http.ResponseWriter, r *http.Request) {
 	if !s.auth(w, r) {
@@ -283,6 +287,12 @@ func (s *Service) run(ctx context.Context, k string, rec *record) {
 					var refreshed bool
 					refreshed, err = s.Media.Refresh(ctx, f, id)
 					result = map[string]any{"refreshed": refreshed}
+				}
+			} else if req.Operation == "media_persist" {
+				if e := mediaPersistAuthorized(req.Input, current); e != nil || s.MediaStore == nil {
+					err = errors.New("invalid media persist")
+				} else {
+					result, err = s.MediaStore.Persist(ctx, f)
 				}
 			} else if req.Operation == "stats_publish" {
 				result, err = publishStats(ctx, f, req.Input)
