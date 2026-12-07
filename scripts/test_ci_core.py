@@ -22,6 +22,16 @@ class CoreTests(unittest.TestCase):
             with self.assertRaisesRegex(ci.Failure, r"^command_failed:vertical-fixture-gate:reason=default_digest_job_failed:after=idle_and_active_shutdown$"):
                 ci.run(["/fixture/vertical-fixture-gate"])
 
+    def test_missing_gate_leaves_run_id_empty(self):
+        for found, expected in (({"found": False, "run_id": 0, "name": ""}, ("false", "", "")),
+                                ({"found": True, "run_id": 42, "name": "core-acceptance-x"}, ("true", "42", "core-acceptance-x"))):
+            with tempfile.TemporaryDirectory() as directory:
+                out = Path(directory) / "github-output"
+                with patch.dict(ci.os.environ, {"GITHUB_OUTPUT": str(out)}), patch.object(ci, "find", return_value=found):
+                    ci.lookup_gate(SimpleNamespace(pr=False, key="k"))
+                values = dict(line.split("=", 1) for line in out.read_text().splitlines())
+                self.assertEqual((values["found"], values["gate_run_id"], values["gate_artifact"]), expected)
+
     def test_unknown_tool_diagnostics_remain_private(self):
         result = SimpleNamespace(returncode=1, stdout=b"private output", stderr=b"vertical fixture gate failed: private_token")
         with patch.object(ci.subprocess, "run", return_value=result):
