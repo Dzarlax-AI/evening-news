@@ -48,6 +48,19 @@ var sharedInputs = map[string][]string{
 	"docs/managed-settings-recovery.md":                   {"go-domain"},
 	"docs/extraction-golden-cases.json":                   {"go-tools"},
 }
+
+// Go sources that tests parse as data rather than import: file -> test
+// packages that read it. TestSourceReadersCatalogComplete keeps this exhaustive.
+var sourceReaders = map[string][]string{
+	"go-web/internal/config/config.go":                    {"go-tools/configcatalog", "go-domain/cmd/newsctl"},
+	"go-domain/cmd/news-domain/runtime_config.go":         {"go-tools/configcatalog", "go-domain/cmd/newsctl"},
+	"go-background/cmd/news-background/runtime_config.go": {"go-tools/configcatalog", "go-domain/cmd/newsctl"},
+	"go/runtimefile/lookup.go":                            {"go-tools/configcatalog", "go-domain/cmd/newsctl"},
+	"go-background/internal/config/config.go":             {"go-tools/configcatalog"},
+	"go-processing/runner/runner.go":                      {"go-tools/configcatalog"},
+	"go-tools/cmd/compare-extractor-service/main.go":      {"go-tools/configcatalog"},
+	"go-tools/cmd/prepare-runtime-env/main.go":            {"go-tools/configcatalog"},
+}
 var reviewedRecipes = map[string][]string{
 	"docker/Dockerfile":           {"d24c0c0ff5fbb335944742b2f4e855f7bd5185b6957cc3d19831f1f2bffb9d3e", "9ac3e9e40785d9f6e9d39340a228c071962f084a0275bfdfa9c2669208d94ddf", "fe3d2479aa1ecb3f0ae75144b6882eade51525ec24dcd69178ab5105864555a0", "23aea6a0e98e41ce8d2621894a603e31bd8d02498ec88f599a33f235f6071b0b", "3c5096cb7a5b5bc198962c0af01212daa408b955dc02ab455c5f6983e8139092", "7bb21c410c67a5ca9185a2a386f1142c0b764c03b0441e1cdb77966e82349c13", "d96e96b0f2b0e0e1b7f1514b7e79f33b03dc18e69e179a1cb3b2249f0c94a7b5"},
 	"docker/Dockerfile.extractor": {"04f832b3cde6aefef5f7179330498dcb49975fd6520f74523ff60573efe4b09f"},
@@ -89,6 +102,10 @@ type Plan struct {
 	Reasons             map[string][]string `json:"reasons"`
 	ImageChangedBrowser bool                `json:"image_changed_browser"`
 	FallbackFull        bool                `json:"fallback_full"`
+	// Packages narrows a selected module to the packages a change can affect,
+	// as "./pkg" patterns relative to the module. A selected module that is
+	// absent here must run in full. Callers may use it only for pull requests.
+	Packages map[string][]string `json:"packages,omitempty"`
 }
 type snapshot struct {
 	files                map[string][]byte
@@ -437,6 +454,19 @@ func planChanges(root, base, head string, recipes map[string][]string) (Plan, er
 	}
 	mods, targets, fixtures := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	reason := func(k, v string) { p.Reasons[k] = append(p.Reasons[k], v) }
+	// Every module selection is either package-scoped (a Go package changed,
+	// imports a changed package, or parses a changed source) or whole-module.
+	// Anything not provably package-scoped marks the module whole.
+	whole, pkgDirs := map[string]bool{}, map[string]map[string]bool{}
+	addWhole := func(m string) { add(mods, m); whole[m] = true }
+	addPkg := func(dir string) {
+		m := module(dir)
+		add(mods, m)
+		if pkgDirs[m] == nil {
+			pkgDirs[m] = map[string]bool{}
+		}
+		pkgDirs[m][dir] = true
+	}
 	full := func(f string) {
 		p.FallbackFull = true
 		p.IntegrationRequired = true
@@ -469,7 +499,7 @@ func planChanges(root, base, head string, recipes map[string][]string) (Plan, er
 		for pattern, owners := range sharedInputs {
 			if matchesAny(f, []string{pattern}) {
 				for _, owner := range owners {
-					add(mods, owner)
+					addWhole(owner)
 					reason("module:"+owner, "shared input "+f)
 				}
 			}
@@ -480,17 +510,25 @@ func planChanges(root, base, head string, recipes map[string][]string) (Plan, er
 		}
 		m := module(f)
 		if m != "" && strings.HasSuffix(f, ".go") && !strings.HasSuffix(f, "_test.go") && !strings.HasPrefix(f, "go-tools/configcatalog/") && (hasEnvironmentCandidate(a.files[f]) || hasEnvironmentCandidate(b.files[f])) {
-			add(mods, "go-tools")
+			addWhole("go-tools")
 			reason("module:go-tools", "environment catalog scans "+f)
 		}
+		for _, reader := range sourceReaders[f] {
+			addPkg(reader)
+			reason("module:"+module(reader), reader+" parses "+f)
+		}
 		if m != "" {
-			add(mods, m)
+			if strings.HasSuffix(f, ".go") && !strings.Contains(f, "/testdata/") {
+				addPkg(path.Dir(f))
+			} else {
+				addWhole(m)
+			}
 			reason("module:"+m, f)
 			if !strings.HasSuffix(f, "_test.go") && strings.HasSuffix(f, ".go") {
 				for _, s := range []*snapshot{a, b} {
 					for pkg := range reverse(s, path.Dir(f)) {
 						if x := module(pkg); x != "" {
-							add(mods, x)
+							addPkg(pkg)
 							reason("module:"+x, "imports "+path.Dir(f))
 						}
 					}
@@ -501,7 +539,7 @@ func planChanges(root, base, head string, recipes map[string][]string) (Plan, er
 					for pkg := range s.packages {
 						if module(pkg) == m {
 							for consumer := range reverse(s, pkg) {
-								add(mods, module(consumer))
+								addWhole(module(consumer))
 							}
 						}
 					}
@@ -522,17 +560,17 @@ func planChanges(root, base, head string, recipes map[string][]string) (Plan, er
 				}
 			}
 		} else if f == "scripts/ci-core.py" || f == "scripts/test_ci_core.py" || f == "scripts/test_ci_impact.py" || f == "scripts/ci-baseline.sh" || f == ".github/workflows/docker-build-push.yml" || f == ".github/workflows/core-integration.yml" || f == ".github/workflows/extractor-service.yml" || f == ".github/workflows/shared-browser.yml" {
-			add(mods, "go-tools")
+			addWhole("go-tools")
 			p.IntegrationRequired = true
 			reason("module:go-tools", "CI control "+f)
 		} else if strings.HasPrefix(f, "tests/fixtures/operational-snapshot-v1/") {
-			add(mods, "go-background")
-			add(mods, "go-domain")
+			addWhole("go-background")
+			addWhole("go-domain")
 			reason("fixture", f)
 		} else if strings.HasPrefix(f, "docs/") || f == "README.md" || f == "AGENTS.md" || f == "LICENSE" {
 			reason("docs", f)
 		} else if strings.HasPrefix(f, "web/") {
-			add(mods, "go-web")
+			addWhole("go-web")
 			p.Checks["web_api"] = true
 		} else if imageRecipe(f) {
 			// Image recipes only shape images: the selected targets are rebuilt
@@ -567,6 +605,33 @@ func planChanges(root, base, head string, recipes map[string][]string) (Plan, er
 		}
 	}
 	p.Modules = sorted(mods)
+	if !p.FallbackFull {
+		p.Packages = map[string][]string{}
+		for _, m := range p.Modules {
+			if whole[m] || len(pkgDirs[m]) == 0 {
+				continue
+			}
+			var patterns []string
+			for dir := range pkgDirs[m] {
+				// Deleted packages have nothing left to test; their importers
+				// changed too and are selected on their own.
+				if !b.packages[dir] {
+					continue
+				}
+				rel := strings.TrimPrefix(strings.TrimPrefix(dir, m), "/")
+				if rel == "" {
+					patterns = append(patterns, ".")
+				} else {
+					patterns = append(patterns, "./"+rel)
+				}
+			}
+			if len(patterns) == 0 {
+				continue
+			}
+			sort.Strings(patterns)
+			p.Packages[m] = patterns
+		}
+	}
 	p.Targets = sorted(targets)
 	p.FixtureTargets = sorted(fixtures)
 	for _, m := range p.Modules {

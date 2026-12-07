@@ -57,7 +57,11 @@ yields a reusable candidate or gate.
 The impact planner selects only images and the integration gate when an image
 recipe (`docker/Dockerfile*`, `docker-bake.hcl`, `.dockerignore`) changes, and
 only the matching component check when a component workflow changes. Other
-CI configuration still falls back to the full selection.
+CI configuration still falls back to the full selection. For pull requests only,
+a module whose selection comes purely from Go package changes runs just the
+affected packages and their importers (see `packages` in
+[go-tools/ciimpact/README.md](../go-tools/ciimpact/README.md)); main and the
+pre-publication run always test whole modules.
 Secondary workflows retain specialized replay, browser, API, callback, native
 browser, and standalone architecture checks; they skip package-level race/vet
 work when the root matrix already covers that module.

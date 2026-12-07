@@ -220,12 +220,18 @@ def go_version(root, module):
     return match.group(1)
 
 
-def test_groups(root, modules):
+def test_groups(root, modules, packages=None):
     """Group selected modules into test jobs without changing what runs.
 
     Every selected module is tested exactly once per PostgreSQL major it needs,
-    with the Go version its own go.mod declares.
+    with the Go version its own go.mod declares. ``packages`` optionally narrows
+    a module to package patterns (pull requests only); other modules run ./...
     """
+    packages = packages or {}
+    pattern = re.compile(r"\.(?:/[A-Za-z0-9_.-]+)*")
+    for module, patterns in packages.items():
+        if module not in modules or not patterns or any(not pattern.fullmatch(p) or ".." in p.split("/") for p in patterns):
+            raise Failure("test_packages_invalid")
     groups = []
     shared = {}
     for module in sorted(set(modules)):
@@ -241,7 +247,8 @@ def test_groups(root, modules):
             raise Failure("test_group_go_version_mismatch")
         majors = POSTGRES_MAJORS[-1:] if all(m in DATABASE_FREE_MODULES for m in members) else POSTGRES_MAJORS
         for major in majors:
-            include.append({"postgres": major, "group": name, "modules": " ".join(members),
+            scope = " ".join(m + "=" + ",".join(packages.get(m, ["./..."])) for m in members)
+            include.append({"postgres": major, "group": name, "modules": " ".join(members), "packages": scope,
                             "go_mod": members[0] + "/go.mod",
                             "go_sum": "\n".join(m + "/go.sum" for m in members)})
     return include
@@ -282,7 +289,9 @@ def plan(a):
     outputs(head_sha=a.head, base_sha=base, modules=impact["modules"], targets=impact["targets"],
             fixture_targets=impact["fixture_targets"], integration_required=impact["integration_required"],
             candidate_required=required, reuse_candidate=bool(reuse),
-            test_matrix={"include": test_groups(a.root, impact["modules"])})
+            # Package-level selection narrows pull requests only; main and the
+            # pre-publication run always test whole modules.
+            test_matrix={"include": test_groups(a.root, impact["modules"], impact.get("packages") if a.pr else None)})
 
 
 def build_core(targets, head):
