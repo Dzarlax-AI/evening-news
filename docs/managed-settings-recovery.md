@@ -21,7 +21,7 @@ Articles, editions, prior Telegram or Viber delivery receipts, Viber webhook ack
 
 Use the exact reviewed application revision that produced the copy. The recipe exports settings schema revision 020 and accepts settings exports from revisions 016, 018 and 020 with schema `news`; the scheduler uses `scheduler_service`. Migration 020 adds Viber delivery state, which is deliberately excluded from this settings-only archive. Older exports without Viber settings remain supported. An upgrade is a separate step after recovery acceptance.
 
-Tools: Bash, Docker Compose v2 or newer, `psql` matching the server major (16 or 17), `jq`, SHA-256 tooling, tar and [age](https://github.com/FiloSottile/age). Verify tool versions and available space before maintenance. Do not install tools or restart infrastructure as an implicit part of backup. The recipe has no dependency on a new always-running service.
+Tools: Bash, Docker Compose v2 or newer, `psql` matching the server major (16, 17 or 18), `jq`, SHA-256 tooling, tar and [age](https://github.com/FiloSottile/age). Verify tool versions and available space before maintenance. Do not install tools or restart infrastructure as an implicit part of backup. The recipe has no dependency on a new always-running service.
 
 Keep the age private recovery identity **off the VPS**, separately from the archive. The backup host needs only the public recipient. Protected PostgreSQL service/pass files supply database credentials; never put passwords/DSNs in command arguments, documentation, terminal output or Git.
 

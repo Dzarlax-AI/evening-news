@@ -291,7 +291,7 @@ func TestServerVersionNumberPostgres(t *testing.T) {
 	}
 	defer pool.Close()
 	version, err := serverVersionNumber(context.Background(), pool)
-	if err != nil || version/10000 < 16 || version/10000 > 17 {
+	if err != nil || version/10000 < 16 || version/10000 > 18 {
 		t.Fatalf("server version probe failed: version=%d error=%v", version, err)
 	}
 }

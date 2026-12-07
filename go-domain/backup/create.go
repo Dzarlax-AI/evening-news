@@ -54,7 +54,7 @@ func (s *Service) Create(ctx context.Context, f authority.Fence) (size int64, re
 			return 0, errors.New("database backup version unavailable")
 		}
 		switch serverVersion / 10000 {
-		case 16, 17:
+		case 16, 17, 18:
 			dumpBinary = filepath.Join("/usr/libexec", "postgresql"+strconv.Itoa(serverVersion/10000), "pg_dump")
 		default:
 			return 0, errors.New("unsupported backup database version")
