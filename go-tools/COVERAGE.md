@@ -71,8 +71,8 @@ unavailable/untrusted baselines fail closed. An empty selection is explicit,
 and the stable `Core checks` job validates that no selected job was
 unexpectedly skipped.
 
-Selected Go modules run race tests, vet and `go mod verify` on PostgreSQL 16
-and 17; selected image targets are cross-built for ARM64. The web module also
+Selected Go modules run race tests, vet and `go mod verify` on PostgreSQL 17
+and 18; selected image targets are cross-built for ARM64. The web module also
 builds its TypeScript assets. The CI tooling tests run when `go-tools` is
 selected. Secondary workflows retain offline extraction replay, browser
 contracts, API/frontend behavior, callback and migration checks, scheduler
@@ -91,8 +91,8 @@ for publication. `ci-core.py` coordinates candidate reuse only when both the
 impact plan and baseline match.
 
 The separate `core-integration.yml` workflow tests the exact mixed core image
-set on PostgreSQL 16 and 17, runs managed adoption on both versions, and runs
-managed recovery on PostgreSQL 16, 17 and 18. It reuses extractor fixture artifacts by
+set on PostgreSQL 17 and 18, runs managed adoption on both versions, and runs
+managed recovery on PostgreSQL 17 and 18. It reuses extractor fixture artifacts by
 source fingerprint. A missing fixture requires the explicit bootstrap input.
 The final accepted gate artifact is emitted only after the acceptance and
 recovery jobs pass; gates are reusable for the same catalog key.
@@ -112,7 +112,7 @@ live CI run or image publication is claimed here.
 
 ## Explicit limits
 
-- Native-browser, adopted and external-database installations still do not use the generic `newsctl` local backup/restore path. The separate [operator settings recovery](../docs/managed-settings-recovery.md) recipe restores configuration and matching keys into clean targets; it intentionally excludes article/delivery history. Its PostgreSQL 16/17 fixtures are wired into core CI.
+- Native-browser, adopted and external-database installations still do not use the generic `newsctl` local backup/restore path. The separate [operator settings recovery](../docs/managed-settings-recovery.md) recipe restores configuration and matching keys into clean targets; it intentionally excludes article/delivery history. Its PostgreSQL 17/18 fixtures are wired into core CI.
 - Real-provider editorial quality requires source review; synthetic provider tests do not establish factual quality or authorize paid calls.
 - The production Cloudflare Access admin/API chain needs its own automated regression coverage. A passing native auth endpoint does not exercise that chain.
 - Historical PostgreSQL COMMIT delays remain an unresolved diagnostic question; passing heartbeat tests or one scheduled run does not establish their cause.

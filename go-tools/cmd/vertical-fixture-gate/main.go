@@ -1400,7 +1400,7 @@ func prepare(g *gate) error {
 	if major == "" {
 		major = "17"
 	}
-	if major != "16" && major != "17" {
+	if major != "17" && major != "18" {
 		return errors.New("fixture postgres version invalid")
 	}
 	config := strings.ReplaceAll(composeTemplate, "FIXTURE_DIR", g.dir)

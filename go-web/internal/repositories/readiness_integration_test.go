@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// This test uses an isolated schema on a loopback PostgreSQL 16/17 instance.
+// This test uses an isolated schema on a loopback PostgreSQL 17/18 instance.
 // Its fixture contains the exact readiness contract but no application data;
 // CheckSchema must only inspect it and must never repair it with DDL.
 func TestCheckSchemaRequiresCompleteBootstrapWithoutDDL(t *testing.T) {
@@ -43,8 +43,8 @@ func TestCheckSchemaRequiresCompleteBootstrapWithoutDDL(t *testing.T) {
 	if err := admin.QueryRow(ctx, `SELECT current_setting('server_version_num')::integer`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version < 160000 || version >= 190000 {
-		t.Fatalf("schema readiness integration requires PostgreSQL 16, 17 or 18, got server_version_num=%d", version)
+	if version < 170000 || version >= 190000 {
+		t.Fatalf("schema readiness integration requires PostgreSQL 17 or 18, got server_version_num=%d", version)
 	}
 
 	tests := []struct {
