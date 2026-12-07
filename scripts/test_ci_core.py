@@ -31,6 +31,32 @@ class CoreTests(unittest.TestCase):
                     ci.lookup_gate(SimpleNamespace(pr=False, key="k"))
                 values = dict(line.split("=", 1) for line in out.read_text().splitlines())
                 self.assertEqual((values["found"], values["gate_run_id"], values["gate_artifact"]), expected)
+    def test_test_groups_cover_every_module_once_per_needed_major(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            versions = {"go": "1.26.10", "go-domain": "1.26.10", "go-web": "1.26.10",
+                        "go-worker": "1.25.6", "go-tools": "1.25.6", "go-editorial": "1.25.6", "go-new": "1.26.10"}
+            for module, version in versions.items():
+                (root / module).mkdir()
+                (root / module / "go.mod").write_text("module example/" + module + "\n\ngo " + version + "\n")
+            include = ci.test_groups(root, list(versions))
+            runs = {}
+            for entry in include:
+                members = entry["modules"].split()
+                self.assertEqual(entry["go_mod"], members[0] + "/go.mod")
+                self.assertEqual(len({versions[m] for m in members}), 1)
+                for module in members:
+                    runs.setdefault(module, []).append(entry["postgres"])
+            self.assertEqual(set(runs), set(versions))
+            for module, majors in runs.items():
+                self.assertEqual(sorted(majors), ["18"] if module == "go" else ["17", "18"], module)
+            self.assertIn({"go-domain"}, [set(e["modules"].split()) for e in include])
+            self.assertIn({"go-editorial", "go-tools", "go-worker"}, [set(e["modules"].split()) for e in include])
+            self.assertEqual(ci.test_groups(root, []), [])
+            (root / "go-bad").mkdir()
+            (root / "go-bad" / "go.mod").write_text("module example/go-bad\n")
+            with self.assertRaisesRegex(ci.Failure, "go_directive_missing"):
+                ci.test_groups(root, ["go-bad"])
 
     def test_unknown_tool_diagnostics_remain_private(self):
         result = SimpleNamespace(returncode=1, stdout=b"private output", stderr=b"vertical fixture gate failed: private_token")

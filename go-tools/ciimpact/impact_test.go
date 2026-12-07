@@ -170,6 +170,10 @@ func TestFixtureRepository(t *testing.T) {
 	if e != nil || !reflect.DeepEqual(recipePlan.Targets, Targets) {
 		t.Fatalf("reviewed recipe upgrade: targets=%v error=%v", recipePlan.Targets, e)
 	}
+	// A recipe change rebuilds and gates images without rerunning module tests.
+	if recipePlan.FallbackFull || !recipePlan.IntegrationRequired || len(recipePlan.Modules) != 0 {
+		t.Fatalf("reviewed recipe upgrade selected more than images: %+v", recipePlan)
+	}
 	base = recipeHead
 	put("docker/Dockerfile", string(oldDocker))
 	gitRun("add", "-A")
@@ -252,6 +256,42 @@ func TestFixtureRepository(t *testing.T) {
 		t.Fatalf("config catalog plan: %+v", catalogPlan)
 	}
 	base = catalogHead
+	put(".github/workflows/web-api.yml", "# web API checks")
+	gitRun("add", "-A")
+	gitRun("commit", "-qm", "component workflow")
+	workflowHead := gitRun("rev-parse", "HEAD")
+	workflowPlan, e := PlanChanges(dir, base, workflowHead)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if workflowPlan.FallbackFull || workflowPlan.IntegrationRequired || !workflowPlan.Checks["web_api"] || len(workflowPlan.Modules) != 0 || len(workflowPlan.Targets) != 0 {
+		t.Fatalf("component workflow plan: %+v", workflowPlan)
+	}
+	base = workflowHead
+	put(".github/workflows/core-integration.yml", "# core gate")
+	gitRun("add", "-A")
+	gitRun("commit", "-qm", "core gate workflow")
+	gateHead := gitRun("rev-parse", "HEAD")
+	gatePlan, e := PlanChanges(dir, base, gateHead)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if gatePlan.FallbackFull || !gatePlan.IntegrationRequired || !reflect.DeepEqual(gatePlan.Modules, []string{"go-tools"}) {
+		t.Fatalf("core gate workflow plan: %+v", gatePlan)
+	}
+	base = gateHead
+	put(".github/dependabot.yml", "version: 2")
+	gitRun("add", "-A")
+	gitRun("commit", "-qm", "other CI configuration")
+	otherHead := gitRun("rev-parse", "HEAD")
+	otherPlan, e := PlanChanges(dir, base, otherHead)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !otherPlan.FallbackFull {
+		t.Fatalf("unknown CI configuration must fall back to full: %+v", otherPlan)
+	}
+	base = otherHead
 	put("tests/fixtures/example/go.mod", "module example.test/fixture")
 	gitRun("add", "-A")
 	gitRun("commit", "-qm", "fixture module")

@@ -44,6 +44,7 @@ jobs:
       candidate_required: ${{ steps.select.outputs.candidate_required }}
       reuse_candidate: ${{ steps.select.outputs.reuse_candidate }}
       integration_required: ${{ steps.select.outputs.integration_required }}
+      test_matrix: ${{ steps.select.outputs.test_matrix }}
     env:
       NEWS_CI_TOOLS: /tmp/news-ci-tools
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -86,15 +87,16 @@ jobs:
           retention-days: 30
 
   go-core-tests:
+    name: go-core-tests (${{ matrix.postgres }}, ${{ matrix.group }})
     needs: impact
     if: ${{ needs.impact.outputs.modules != '[]' && needs.impact.outputs.reuse_candidate != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix:
-        postgres: ['17', '18']
-        module: ${{ fromJSON(needs.impact.outputs.modules) }}
+      # Small modules sharing a Go version run in one job per PostgreSQL major;
+      # see test_groups in scripts/ci-core.py.
+      matrix: ${{ fromJSON(needs.impact.outputs.test_matrix) }}
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}-alpine
@@ -110,38 +112,46 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.impact.outputs.head_sha }}
-          fetch-depth: ${{ matrix.module == 'go-tools' && '0' || '1' }}
+          fetch-depth: ${{ contains(format(' {0} ', matrix.modules), ' go-tools ') && '0' || '1' }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version-file: ${{ matrix.module }}/go.mod
-          cache-dependency-path: ${{ matrix.module }}/go.*
+          go-version-file: ${{ matrix.go_mod }}
+          cache-dependency-path: ${{ matrix.go_sum }}
       - uses: actions/setup-node@v4
-        if: matrix.module == 'go-web'
+        if: contains(format(' {0} ', matrix.modules), ' go-web ')
         with:
           node-version: '22'
       - name: Build TypeScript assets required by web tests
-        if: matrix.module == 'go-web'
+        if: contains(format(' {0} ', matrix.modules), ' go-web ')
         run: |
           npm --prefix web ci --ignore-scripts --no-audit --no-fund
           npm --prefix web run typecheck
           npm --prefix web run build
-      - name: Race tests, vet and dependency verification for selected module
-        working-directory: ${{ matrix.module }}
+      - name: Race tests, vet and dependency verification for selected modules
         env:
           TEST_DATABASE_URL: postgres://fixture_admin:fixture-only@127.0.0.1:5432/go_core_tests
           SCHEDULER_TEST_DATABASE_URL: postgres://fixture_admin:fixture-only@127.0.0.1:5432/go_core_tests
-          SELECTED_MODULE: ${{ matrix.module }}
+          SELECTED_MODULES: ${{ matrix.modules }}
         run: |
-          go mod verify
-          if [ "$SELECTED_MODULE" = go-domain ]; then
-            go test -race -count=1 -p=1 ./...
-          else
-            go test -race -count=1 ./...
-          fi
-          go vet ./...
+          # Modules run one after another against the same database, exactly as
+          # separate jobs did; each module's tests clean up their own schemas.
+          for module in $SELECTED_MODULES; do
+            echo "::group::$module"
+            (
+              cd "$module"
+              go mod verify
+              if [ "$module" = go-domain ]; then
+                go test -race -count=1 -p=1 ./...
+              else
+                go test -race -count=1 ./...
+              fi
+              go vet ./...
+            )
+            echo "::endgroup::"
+          done
       - name: Check CI orchestration without external effects
-        if: matrix.module == 'go-tools'
+        if: contains(format(' {0} ', matrix.modules), ' go-tools ')
         working-directory: .
         run: python3 -m unittest discover -s scripts -p 'test_ci_*.py'
 
@@ -194,9 +204,12 @@ jobs:
           print('Selected checks completed; empty selections and verified reuse are explicit.')
           PYTHON
 
+  # The candidate only builds images; it runs in parallel with module tests.
+  # Publication still requires core-checks, and a run whose tests fail does not
+  # conclude successfully, so its candidate and gate are never reused.
   candidate:
-    needs: [impact, core-checks]
-    if: ${{ !cancelled() && needs.impact.result == 'success' && needs.core-checks.result == 'success' && needs.impact.outputs.candidate_required == 'true' }}
+    needs: [impact]
+    if: ${{ !cancelled() && needs.impact.result == 'success' && needs.impact.outputs.candidate_required == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:

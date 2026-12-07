@@ -202,6 +202,51 @@ def pr_full_fallback(out, source):
     return read(out / "impact.json")
 
 
+# Modules whose test jobs stay separate because they dominate the critical path
+# or need extra tooling. The rest share one job per Go version and PostgreSQL
+# major, which avoids repeating checkout, Go setup and database startup for
+# modules whose tests take seconds.
+SOLO_MODULES = ("go-domain", "go", "go-web")
+# Modules with no database-backed tests run against a single PostgreSQL major.
+DATABASE_FREE_MODULES = ("go",)
+POSTGRES_MAJORS = ("17", "18")
+GO_DIRECTIVE = re.compile(r"(?m)^go (\d+\.\d+(?:\.\d+)?)\s*$")
+
+
+def go_version(root, module):
+    match = GO_DIRECTIVE.search((Path(root) / module / "go.mod").read_text())
+    if not match:
+        raise Failure("go_directive_missing")
+    return match.group(1)
+
+
+def test_groups(root, modules):
+    """Group selected modules into test jobs without changing what runs.
+
+    Every selected module is tested exactly once per PostgreSQL major it needs,
+    with the Go version its own go.mod declares.
+    """
+    groups = []
+    shared = {}
+    for module in sorted(set(modules)):
+        if module in SOLO_MODULES:
+            groups.append([module])
+        else:
+            shared.setdefault(go_version(root, module), []).append(module)
+    groups.extend(shared[version] for version in sorted(shared))
+    include = []
+    for members in groups:
+        name = members[0] if len(members) == 1 else "+".join(members)
+        if len({go_version(root, m) for m in members}) != 1:
+            raise Failure("test_group_go_version_mismatch")
+        majors = POSTGRES_MAJORS[-1:] if all(m in DATABASE_FREE_MODULES for m in members) else POSTGRES_MAJORS
+        for major in majors:
+            include.append({"postgres": major, "group": name, "modules": " ".join(members),
+                            "go_mod": members[0] + "/go.mod",
+                            "go_sum": "\n".join(m + "/go.sum" for m in members)})
+    return include
+
+
 def plan(a):
     out = Path(a.output)
     out.mkdir(parents=True, exist_ok=True)
@@ -236,7 +281,8 @@ def plan(a):
                                     "reuse": reuse, "full": a.full})
     outputs(head_sha=a.head, base_sha=base, modules=impact["modules"], targets=impact["targets"],
             fixture_targets=impact["fixture_targets"], integration_required=impact["integration_required"],
-            candidate_required=required, reuse_candidate=bool(reuse))
+            candidate_required=required, reuse_candidate=bool(reuse),
+            test_matrix={"include": test_groups(a.root, impact["modules"])})
 
 
 def build_core(targets, head):
