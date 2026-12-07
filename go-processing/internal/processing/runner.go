@@ -193,9 +193,10 @@ func (p *Processor) Run(ctx context.Context, f store.Fence) (map[string]any, err
 				defer func() { <-sem }()
 				preserveStages := payload.PreserveStages || kind == "article_reprocess"
 				out, _, e := p.processOne(batchCtx, f, a, force, preserveStages, operational != nil && operational.SerbianEnabled)
-				if store.IsArticleConflict(e) {
-					// Another writer changed this article; skip it without
-					// cancelling siblings that are mid-way through paid work.
+				if store.IsClaimConflict(e) {
+					// Another writer changed or took this article before our
+					// claim; skip it without cancelling siblings that are
+					// mid-way through paid work.
 					return
 				}
 				mu.Lock()

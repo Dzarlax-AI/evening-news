@@ -34,17 +34,20 @@ type ArticleOperationError struct {
 func (e *ArticleOperationError) Error() string { return e.message }
 func (e *ArticleOperationError) Unwrap() error { return e.cause }
 
-// IsArticleConflict reports a benign per-article race: the article became
-// ineligible or changed (for example, collection updated it) between
-// selection, claim and outcome. Such an article is skipped; it must not fail
-// the whole processing run. Database failures carry a cause and are excluded.
-func IsArticleConflict(err error) bool {
+// IsClaimConflict reports a benign race at claim time: the article became
+// ineligible or changed between selection and claim (for example, another
+// run or collection touched it). No attempt was recorded and no paid work
+// started, so the article is skipped without failing the run. Outcome-time
+// snapshot conflicts are deliberately excluded: a stale result after paid work
+// must surface as a run failure. Database failures carry a cause and are
+// excluded too.
+func IsClaimConflict(err error) bool {
 	var operationErr *ArticleOperationError
 	if !errors.As(err, &operationErr) || operationErr.cause != nil {
 		return false
 	}
 	switch operationErr.Operation {
-	case "claim_check_eligibility", "claim_check_snapshot", "outcome_check_snapshot":
+	case "claim_check_eligibility", "claim_check_snapshot":
 		return true
 	}
 	return false

@@ -243,16 +243,21 @@ func TestTelegramCleanQueryMatchesPythonMalformedSemicolonAndBlanks(t *testing.T
 	}
 }
 
-func TestCleanTelegramContentKeepsPostsStartingWithChromeMarkers(t *testing.T) {
+func TestCleanTelegramContentRemovesOnlyIdentifiableChrome(t *testing.T) {
 	cases := map[string]string{
-		"➡️ Breaking: parliament approves the budget":     "➡️ Breaking: parliament approves the budget",
-		"Forwarded from Daily News: storm hits the coast": "Forwarded from Daily News: storm hits the coast",
-		"Normal post\n→ https://example.com/more":         "Normal post",
-		"Forwarded from X\nActual story text here":        "Actual story text here",
-		"Story text\nView in Telegram":                    "Story text",
-		"Story text View in Telegram":                     "Story text",
-		"line one\n\n  line\ttwo\x00":                     "line one line two",
-		"View in Telegram":                                "View in Telegram",
+		"➡️ Breaking: parliament approves the budget":              "➡️ Breaking: parliament approves the budget",
+		"Forwarded from Daily News: storm hits the coast":          "Forwarded from Daily News: storm hits the coast",
+		"Forwarded from X\nActual story text here":                 "Actual story text here",
+		"Update\n➡️ Parliament approved the budget today":          "Update ➡️ Parliament approved the budget today",
+		"Today's update:\n➡️ The evacuation order has been lifted": "Today's update: ➡️ The evacuation order has been lifted",
+		"Normal post\n→ https://example.com/more":                  "Normal post → https://example.com/more",
+		"Story text\nForwarded from a reader's note":               "Story text Forwarded from a reader's note",
+		"Story text\nView in Telegram":                             "Story text",
+		"Story text\n  Open in Telegram  ":                         "Story text",
+		"This guide explains how to open in Telegram":              "This guide explains how to open in Telegram",
+		"Story text View in Telegram":                              "Story text View in Telegram",
+		"line one\n\n  line\ttwo\x00":                              "line one line two",
+		"View in Telegram":                                         "View in Telegram",
 	}
 	for input, want := range cases {
 		if got := cleanTelegramContent(input); got != want {
@@ -263,13 +268,14 @@ func TestCleanTelegramContentKeepsPostsStartingWithChromeMarkers(t *testing.T) {
 
 // The Python baseline dropped posts 117 and 118 entirely: it collapsed
 // newlines before applying line-anchored chrome regexes, so "Forwarded from …"
-// and arrow prefixes matched the whole post. Go intentionally keeps the post
-// body and removes only the chrome line.
+// and arrow prefixes matched the whole post. Go intentionally keeps both posts:
+// the leading "Forwarded from" header line is removed, while arrow-prefixed
+// text is kept as author content.
 func withoutIntentionalTelegramCleanupFixes(t *testing.T, articles []any) []any {
 	t.Helper()
 	wantContent := map[string]string{
 		"https://t.me/testchannel/117": "Forwarded text stays subject to the Python cleanup order and this remains enough content.",
-		"https://t.me/testchannel/118": "Arrow-prefixed text follows the same Python cleanup order and retains this remaining message.",
+		"https://t.me/testchannel/118": "↩ Reply Channel Arrow-prefixed text follows the same Python cleanup order and retains this remaining message.",
 	}
 	kept := make([]any, 0, len(articles))
 	for _, article := range articles {
