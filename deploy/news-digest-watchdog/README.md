@@ -18,3 +18,14 @@ The state directory is private to the service account. A file lock prevents over
 The command caches expected dates while the scheduler is reachable, checks current paused/enabled schedules, waits on an eligible retry, reports confirmed unknown delivery immediately, and reports missing/unconfirmed outcomes after 30 minutes. Delivery evidence uses job settings snapshots and per-destination receipts. On database failure it reports that verification is unavailable using the last cached expected occurrence. A host outage cannot be detected until the host returns. Changes to pause or delivery settings cannot be observed during a database outage. First startup during an outage cannot infer a schedule it never observed.
 
 Before activation, validate the SQL and grants against isolated copies of the scheduler and News schemas. Test with fake notifications and paused, disabled, partial, unknown and retry cases. After separately authorized activation, verify timer health and a real scheduled user path. Set `DIGEST_WATCHDOG_OWNS_ALERTS=true` in the domain runtime only after verifying the independent sender. To return ownership to the domain, restore that setting to `false`, stop and disable the timer, and preserve the state directory and delivery receipts. Keep ambiguous deliveries in their existing state.
+
+## Moving to another host
+
+Copying the binary and the unit files is not enough. The service fails with `Failed to load environment files` on every timer tick if any of these are missing, and that host then sends no digest alerts, because the domain already sets `DIGEST_WATCHDOG_OWNS_ALERTS=true`. Carry all of these across:
+
+- `/etc/news-digest-watchdog/watchdog.env` (directory `root:root 0700`, file `root:root 0600`). The original install generated the two database passwords at random and wrote them only to this file, so it is the only copy. If it is lost, set new passwords on the existing `news_watchdog_reader` and `news_watchdog_scheduler` roles with `ALTER ROLE ... PASSWORD` and write a new file. Check the host part of both database URLs, since the PostgreSQL bind address changes with the host.
+- The `news-watchdog` system user and group (`useradd --system --user-group --no-create-home --home /nonexistent --shell /usr/sbin/nologin news-watchdog`).
+- `/var/lib/news-digest-watchdog/` (the state file). Without it the first run starts with an empty cache. Set `WATCHDOG_MONITOR_FROM` to the cutover time so the gap does not produce backlog alerts.
+- The database roles and grants. They move with a full-cluster copy of PostgreSQL. A per-database dump does not include them.
+
+After moving, run `systemctl start news-digest-watchdog.service` and check `systemctl --failed`.
