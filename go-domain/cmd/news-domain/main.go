@@ -318,7 +318,7 @@ func run() error {
 		pilotDone := make(chan struct{})
 		go func() {
 			defer close(pilotDone)
-			runStoryPilot(appCtx, pool, credentials, guard)
+			runStoryPilot(appCtx, pool, credentials, guard, runtime)
 		}()
 		standaloneKey := ""
 		if !source.managed {

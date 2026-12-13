@@ -49,14 +49,19 @@ type providerUsage struct {
 }
 
 type providerResult struct {
-	Model  string          `json:"model"`
-	Status string          `json:"status"`
-	Usage  providerUsage   `json:"usage"`
-	Data   json.RawMessage `json:"data"`
-	Output json.RawMessage `json:"output"`
+	rejected bool
+	Tier     string          `json:"service_tier"`
+	Model    string          `json:"model"`
+	Status   string          `json:"status"`
+	Usage    providerUsage   `json:"usage"`
+	Data     json.RawMessage `json:"data"`
+	Output   json.RawMessage `json:"output"`
 }
 
 func (r providerResult) cost(model string, maxInput, maxOutput int64) (nano, input, output int64, ok bool) {
+	if model == textModel && r.Tier != "default" {
+		return
+	}
 	if r.Model != model {
 		version, matches := strings.CutPrefix(r.Model, model+"-")
 		if _, err := time.Parse("2006-01-02", version); !matches || err != nil {
@@ -122,6 +127,12 @@ func (p *Provider) send(ctx context.Context, model string, payload any, maxToken
 	// Persist uncertainty even if the HTTP request reached its deadline.
 	settle, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
+	if result.rejected {
+		if err = p.Finish(settle, id, 0, 0, 0, false); err != nil {
+			return empty, err
+		}
+		return empty, errConfig
+	}
 	if err = p.Finish(settle, id, nano, in, out, !known); err != nil {
 		return empty, err
 	}
@@ -137,6 +148,9 @@ func callOnce(client *http.Client, req *http.Request) providerResult {
 		return providerResult{}
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return providerResult{rejected: true}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return providerResult{}
 	}
@@ -155,7 +169,7 @@ func (p *Provider) Ask(ctx context.Context, instruction string, input any, schem
 	}
 	format := map[string]any{"type": "json_schema", "name": "story", "strict": true, "schema": schema}
 	result, err := p.send(ctx, textModel, map[string]any{
-		"model": textModel, "store": false, "instructions": instruction, "input": string(data),
+		"model": textModel, "service_tier": "default", "store": false, "instructions": instruction, "input": string(data),
 		"max_output_tokens": maxTokens, "text": map[string]any{"format": format},
 	}, maxTokens)
 	if err != nil {

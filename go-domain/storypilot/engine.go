@@ -2,6 +2,8 @@ package storypilot
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -26,7 +28,7 @@ func (p *pass) nearest(a input) ([]Article, []Topic) {
 	}
 	var hits []hit
 	for j, t := range p.state.Topics {
-		if t.MergedInto != 0 || t.State == "review" && len(t.Events) == 1 && t.Events[0].Fact == "" {
+		if t.ReceiptChanged || t.MergedInto != 0 || t.State == "review" && len(t.Events) == 1 && t.Events[0].Fact == "" {
 			continue
 		}
 		for _, e := range t.Events {
@@ -130,7 +132,7 @@ func (s *snapshot) apply(a input) {
 
 func (s *snapshot) due(t Topic, now time.Time) bool {
 	v := s.Pending[t.ID]
-	if t.MergedInto != 0 || v.Count == 0 || developments(t) < 3 {
+	if t.ReceiptChanged || t.MergedInto != 0 || v.Count == 0 || developments(t) < 3 {
 		return false
 	}
 	return (len(t.Versions) == 0 && t.State == "candidate") || v.Urgent || v.Count >= 6 || !now.Before(v.Since.Add(24*time.Hour))
@@ -141,7 +143,11 @@ func (p *pass) publish(ctx context.Context, ask Ask, now time.Time) error {
 		if !p.state.due(*t, now) {
 			continue
 		}
-		p.operation = fmt.Sprintf("edit:%d:%d", t.ID, len(t.Events))
+		raw, err := json.Marshal(t.Events)
+		if err != nil {
+			return err
+		}
+		p.operation = fmt.Sprintf("edit:%d:%x", t.ID, sha256.Sum256(raw))
 		v, err := edit(ctx, ask, *t, now)
 		switch {
 		case err == nil:
@@ -156,7 +162,10 @@ func (p *pass) publish(ctx context.Context, ask Ask, now time.Time) error {
 		case errors.Is(err, ErrHold):
 			t.State = "review"
 			t.Reason = "Недостаточно согласованных данных. Предыдущая версия сохранена."
-		case errors.Is(err, errPrior), errors.Is(err, errWire), errors.Is(err, errInput):
+		case errors.Is(err, errInput):
+			t.State = "review"
+			t.Reason = "Материалы не прошли проверку объёма или формата. Важные факты оставлены в полной истории."
+		case errors.Is(err, errPrior), errors.Is(err, errWire):
 			t.State = "review"
 			t.Reason = "Нет проверенного ответа редактора. Автоповтор исключён."
 		default:
@@ -182,6 +191,7 @@ func (p *pass) ingest(ctx context.Context, api *Provider, a input) error {
 			}
 			for _, e := range t.Events {
 				if e.ID == a.ID {
+					p.state.Topics[j].ReceiptChanged = true
 					p.state.Topics[j].State = "review"
 					p.state.Topics[j].Reason = a.Decision.Reason
 				}

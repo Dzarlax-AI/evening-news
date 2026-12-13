@@ -34,7 +34,7 @@ func mockProvider(t *testing.T, handler http.HandlerFunc) (*Provider, *pilotBill
 			return 71, nil
 		},
 		Finish: func(ctx context.Context, id, usedNano, in, out int64, unknown bool) error {
-			if ctx.Err() != nil || id != 71 || usedNano <= 0 || usedNano > b.hold {
+			if ctx.Err() != nil || id != 71 || usedNano < 0 || usedNano > b.hold {
 				t.Fatal("invalid settlement")
 			}
 			b.settlements++
@@ -58,17 +58,24 @@ func mockProvider(t *testing.T, handler http.HandlerFunc) (*Provider, *pilotBill
 	return p, b
 }
 
-const pilotResponse = `{"model":"gpt-6-luna-2026-12-01","status":"completed","usage":{"input_tokens":120,"output_tokens":12,"total_tokens":132,"input_tokens_details":{"cached_tokens":10,"cache_write_tokens":15}},"output":[{"type":"reasoning"},{"type":"message","content":[{"type":"output_text","text":"{\"id\":7}"}]}]}`
+const pilotResponse = `{"service_tier":"default","model":"gpt-6-luna-2026-12-01","status":"completed","usage":{"input_tokens":120,"output_tokens":12,"total_tokens":132,"input_tokens_details":{"cached_tokens":10,"cache_write_tokens":15}},"output":[{"type":"reasoning"},{"type":"message","content":[{"type":"output_text","text":"{\"id\":7}"}]}]}`
 
 func mockAsk(p *Provider, out any) error {
 	schema := map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "integer"}}, "additionalProperties": false, "required": []string{"id"}}
 	return p.Ask(context.Background(), "edit", []int{7}, schema, out, 100)
 }
 
+func TestUnauthorized(t *testing.T) {
+	p, b := mockProvider(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(401) })
+	if mockAsk(p, new(map[string]int)) != errConfig || b.settlements != 1 || b.unknown || b.cost != 0 {
+		t.Fatal("misclassified authentication rejection")
+	}
+}
 func TestPilotProviderUsage(t *testing.T) {
 	p, b := mockProvider(t, func(w http.ResponseWriter, r *http.Request) {
 		var v struct {
 			Model, Input string
+			Tier         string `json:"service_tier"`
 			Store        *bool
 			Text         struct {
 				Format struct {
@@ -77,7 +84,7 @@ func TestPilotProviderUsage(t *testing.T) {
 				}
 			}
 		}
-		if json.NewDecoder(r.Body).Decode(&v) != nil || v.Model != textModel || v.Store == nil || *v.Store || v.Input != "[7]" || v.Text.Format.Type != "json_schema" || !v.Text.Format.Strict {
+		if json.NewDecoder(r.Body).Decode(&v) != nil || v.Tier != "default" || v.Model != textModel || v.Store == nil || *v.Store || v.Input != "[7]" || v.Text.Format.Type != "json_schema" || !v.Text.Format.Strict {
 			t.Fatal("invalid response request")
 		}
 		io.WriteString(w, pilotResponse)
@@ -98,6 +105,7 @@ func TestPilotProviderFailClosed(t *testing.T) {
 		{"rate limited", "not-public", 429, true},
 		{"malformed", "{", 200, true},
 		{"overlong", pilotResponse + strings.Repeat(" ", maxWireBytes), 200, true},
+		{"unexpected tier", strings.ReplaceAll(pilotResponse, "default", "priority"), 200, true},
 		{"unpriced model", strings.ReplaceAll(pilotResponse, "gpt-6-luna", "other"), 200, true},
 		{"inconsistent usage", strings.ReplaceAll(pilotResponse, "132", "1000"), 200, true},
 		{"cache count", strings.ReplaceAll(pilotResponse, "15", "118"), 200, true},

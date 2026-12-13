@@ -81,6 +81,7 @@ func TestStoryPilotCorrectionRequiresExplicitSameMetric(t *testing.T) {
 		accept        bool
 	}{
 		{"МВД исправило ошибку в числе спасённых", "rescued", true},
+		{"МВД опровергло слух о закрытии дороги. Спасены 52 человека.", "rescued", false},
 		{"Новые данные о числе спасённых", "rescued", false},
 		{"Исправлена сводка об обращениях", "medical_visits", false},
 	} {
@@ -125,8 +126,18 @@ func TestStoryPilotEditorialGuard(t *testing.T) {
 		t.Fatal("merged questions displaced", err)
 	}
 	merged.Inherited[0].Name = old.Issues[0].Name
-	if _, err := edit(t.Context(), nil, merged, now); !errors.Is(err, ErrHold) {
-		t.Fatal("conflicting status silently overwritten")
+	combined, err = edit(t.Context(), editorMock(t, draft), merged, now)
+	if err != nil || len(combined.Issues) != 4 || combined.Issues[2].Name == old.Issues[0].Name {
+		t.Fatal("ambiguous issue lost")
+	}
+	detached := topic
+	history := old
+	history.Members = []int64{1, 2, 3, 99}
+	history.Issues = append(append([]Issue(nil), old.Issues...), Issue{Name: "Detached", Source: 99})
+	detached.Versions = []Version{history}
+	clean, err := edit(t.Context(), editorMock(t, draft), detached, now)
+	if err != nil || len(clean.Issues) != 3 || len(detached.Versions[0].Issues) != 3 {
+		t.Fatal("detached evidence leaked")
 	}
 	for name, change := range map[string]func(*editionDraft){
 		"stronger claim":   func(d *editionDraft) { d.Title = "Жителям нельзя возвращаться" },

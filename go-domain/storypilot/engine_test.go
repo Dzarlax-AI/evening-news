@@ -39,6 +39,11 @@ func TestBranchPreservesHistory(t *testing.T) {
 	if len(s.Topics) != 2 || s.Topics[1].MergedInto != 1 || len(s.Topics[1].Events) != 2 || len(s.Topics[0].Events) != 6 || len(s.Topics[0].Versions[0].Members) != 3 || !s.due(s.Topics[0], now.Add(time.Hour)) {
 		t.Fatal("merge lost history")
 	}
+	changed := s.Topics[0]
+	changed.ReceiptChanged = true
+	if s.due(changed, now.Add(48*time.Hour)) {
+		t.Fatal("replacement review cleared")
+	}
 	delete(s.Pending, 1)
 	add(7, 2, 0)
 	if len(s.Topics[0].Events) != 7 || s.due(s.Topics[0], now.Add(time.Hour)) || !s.due(s.Topics[0], now.Add(25*time.Hour)) {

@@ -36,14 +36,15 @@ type Decision struct {
 	Review     bool    `json:"review"`
 }
 type Topic struct {
-	ID         int64     `json:"id"`
-	Title      string    `json:"title"`
-	State      string    `json:"state"`
-	Reason     string    `json:"reason"`
-	Inherited  []Issue   `json:"inherited,omitempty"`
-	MergedInto int64     `json:"merged_into,omitempty"`
-	Events     []Article `json:"events"`
-	Versions   []Version `json:"versions"`
+	ID             int64     `json:"id"`
+	Title          string    `json:"title"`
+	State          string    `json:"state"`
+	Reason         string    `json:"reason"`
+	ReceiptChanged bool      `json:"receipt_changed,omitempty"`
+	Inherited      []Issue   `json:"inherited,omitempty"`
+	MergedInto     int64     `json:"merged_into,omitempty"`
+	Events         []Article `json:"events"`
+	Versions       []Version `json:"versions"`
 }
 type Version struct {
 	Members []int64   `json:"members,omitempty"`

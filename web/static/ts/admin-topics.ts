@@ -293,8 +293,8 @@
     const indicators = [
       [tr('Начало · Белград', 'Početak · Beograd'), moment(data.started_at)],
       [tr('Окончание · Белград', 'Kraj · Beograd'), moment(data.ends_at)],
-      [tr('Обработано до', 'Obrađeno do'), moment(data.through)],
-      [tr('Отставание', 'Kašnjenje'), Number.isFinite(lag) ? lag + tr(' мин', ' min') : '—'],
+      [tr('Граница последней выборки', 'Granica poslednjeg upita'), moment(data.through)],
+      [tr('Возраст выборки', 'Starost upita'), Number.isFinite(lag) ? lag + tr(' мин', ' min') : '—'],
       [tr('Статьи / вызовы AI', 'Članci / AI pozivi'), (data.processed || 0) + ' / ' + (data.calls || 0)],
       [tr('Расходы / лимит', 'Trošak / limit'), money(data.cost_usd) + ' / ' + money(data.limit_usd)],
     ];

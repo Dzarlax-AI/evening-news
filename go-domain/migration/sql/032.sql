@@ -37,6 +37,7 @@ BEGIN
  IF EXISTS (SELECT FROM pg_roles WHERE rolname='news_domain_runtime') THEN
  GRANT SELECT, UPDATE(epoch,lease_until,through_at,reason,snapshot) ON __SCHEMA_Q__.story_pilot TO news_domain_runtime;
  GRANT SELECT, INSERT ON __SCHEMA_Q__.story_pilot_inputs TO news_domain_runtime;
+ GRANT SELECT ON SEQUENCE __SCHEMA_Q__.story_pilot_calls_id_seq TO news_domain_runtime;
  GRANT SELECT, INSERT, UPDATE(nano,unknown,input_tokens,output_tokens,vector) ON __SCHEMA_Q__.story_pilot_calls TO news_domain_runtime;
  END IF;
 END

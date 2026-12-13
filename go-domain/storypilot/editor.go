@@ -104,7 +104,7 @@ func classify(ctx context.Context, ask Ask, current Article, earlier []Article, 
 		parents[a.ID] = true
 	}
 	for _, t := range topics {
-		if t.MergedInto != 0 || len(branches) >= 9 {
+		if t.ReceiptChanged || t.MergedInto != 0 || len(branches) >= 9 {
 			continue
 		}
 		for n := len(t.Events) - 1; n >= 0; n-- {
@@ -143,7 +143,7 @@ func classify(ctx context.Context, ask Ask, current Article, earlier []Article, 
 	}
 	if d.Corrects != 0 {
 		prior := sources[d.Corrects]
-		if group == 0 || owner[d.Corrects] != group || prior.ID == 0 || prior.Kind != "development" || d.Kind != "development" || d.Confidence != "confirmed" || d.Metric == "" || d.Metric == "other" || d.Metric != prior.Metric || !explicitCorrection.MatchString(current.Title+" "+current.Summary) {
+		if group == 0 || owner[d.Corrects] != group || prior.ID == 0 || prior.Kind != "development" || d.Kind != "development" || d.Confidence != "confirmed" || d.Metric == "" || d.Metric == "other" || d.Metric != prior.Metric || !correctionEvidence(current, prior) {
 			return deferDecision(d, "Неподтверждённое исправление"), nil
 		}
 		d.Protected = d.Protected || prior.Protected
@@ -156,7 +156,22 @@ var advice = regexp.MustCompile(`(?i)не рекоменд|не совет|ре�
 var prohibition = regexp.MustCompile(`(?i)запре(щ|т)|нельзя`)
 
 func escalatesAdvice(source, result string) bool {
-	return prohibition.MatchString(result) && advice.MatchString(source) && !prohibition.MatchString(source)
+	return prohibition.MatchString(result) && advice.MatchString(source)
+}
+
+func correctionEvidence(current, prior Article) bool {
+	for _, sentence := range strings.FieldsFunc(current.Title+". "+current.Summary, func(r rune) bool { return strings.ContainsRune(".!?;\n", r) }) {
+		if !explicitCorrection.MatchString(sentence) {
+			continue
+		}
+		for _, word := range strings.Fields(strings.ToLower(prior.Fact)) {
+			stem := []rune(strings.Trim(word, ",.:!?"))
+			if len(stem) >= 4 && strings.Contains(strings.ToLower(sentence), string(stem[:4])) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 var explicitCorrection = regexp.MustCompile(`(?i)(исправл|ошибоч|опроверг|опроверж|неверн|ошибк|недостоверн|correction|retract|ispravk|demant)`)
@@ -201,6 +216,25 @@ func edit(ctx context.Context, ask Ask, topic Topic, now time.Time) (Version, er
 			return Version{}, ErrHold
 		}
 	}
+	// Historical editions retain detached sources. Never reuse their prose.
+	members := map[int64]bool{}
+	for _, a := range topic.Events {
+		members[a.ID] = true
+	}
+	if n := len(topic.Versions); n > 0 {
+		for _, id := range topic.Versions[n-1].Members {
+			if !members[id] {
+				clean := Version{At: previous.At}
+				for _, x := range previous.Issues {
+					if members[x.Source] {
+						clean.Issues = append(clean.Issues, x)
+					}
+				}
+				previous = clean
+				break
+			}
+		}
+	}
 	// Preserve both branches until a validated edition replaces them.
 	if len(topic.Inherited) > 0 {
 		previous.Issues = append(append([]Issue(nil), previous.Issues...), topic.Inherited...)
@@ -209,10 +243,14 @@ func edit(ctx context.Context, ask Ask, topic Topic, now time.Time) (Version, er
 		for _, issue := range previous.Issues {
 			key := issueKey(issue.Name)
 			if prior, ok := seen[key]; ok {
-				if prior != issue {
+				if prior == issue {
+					continue
+				}
+				issue.Name = fmt.Sprintf("%s (источник %d)", issue.Name, issue.Source)
+				key = issueKey(issue.Name)
+				if _, exists := seen[key]; exists {
 					return Version{}, ErrHold
 				}
-				continue
 			}
 			seen[key] = issue
 			distinct = append(distinct, issue)
