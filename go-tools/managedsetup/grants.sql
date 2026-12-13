@@ -230,3 +230,8 @@ GRANT SELECT, INSERT ON news.related_news_feedback TO news_domain_runtime;
 GRANT SELECT, INSERT ON news.media_assets TO news_domain_runtime;
 GRANT SELECT, INSERT, UPDATE ON news.media_persist_attempts TO news_domain_runtime;
 GRANT SELECT ON news.media_assets TO news_web_runtime;
+
+GRANT SELECT, UPDATE(epoch,lease_until,through_at,reason,snapshot) ON news.story_pilot TO news_domain_runtime;
+GRANT SELECT, INSERT ON news.story_pilot_inputs TO news_domain_runtime;
+GRANT SELECT ON SEQUENCE news.story_pilot_calls_id_seq TO news_domain_runtime;
+GRANT SELECT, INSERT, UPDATE(nano,unknown,input_tokens,output_tokens,vector) ON news.story_pilot_calls TO news_domain_runtime;

@@ -450,3 +450,37 @@ func TestBackupUploadUsesDiskBackedMultipartSpool(t *testing.T) {
 		t.Fatalf("upload reader type = %q, want *os.File", ops.uploadReaderType)
 	}
 }
+
+type pilotOps struct{ *fakeBackendOps }
+
+func (f *pilotOps) StoryPilot(context.Context) (json.RawMessage, error) { return f.result() }
+
+func TestStoryPilotAdminReadOnly(t *testing.T) {
+	mux := http.NewServeMux()
+	ops := &pilotOps{&fakeBackendOps{raw: json.RawMessage(`{"state":"running","topics":[]}`)}}
+	RegisterBackend(mux, adminTestService(), ops)
+	for _, tc := range []struct {
+		method, query, auth string
+		want                int
+	}{
+		{"GET", "", "", 401},
+		{"GET", "", "Basic dXNlcjpwYXNz", 401},
+		{"GET", "?override=1", adminBasicHeader(), 422},
+		{"POST", "", adminBasicHeader(), 405},
+		{"GET", "", adminBasicHeader(), 200},
+	} {
+		r := httptest.NewRequest(tc.method, "/api/v1/topics/pilot"+tc.query, nil)
+		r.Header.Set("Authorization", tc.auth)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Errorf("%s %s got %d, want %d", tc.method, tc.query, w.Code, tc.want)
+		}
+		if tc.want == 200 && (w.Body.String() != string(ops.raw) || !strings.Contains(w.Header().Get("Cache-Control"), "no-store")) {
+			t.Error("unexpected pilot response or cache policy")
+		}
+	}
+	if ops.calls != 1 {
+		t.Fatalf("pilot reads %d", ops.calls)
+	}
+}

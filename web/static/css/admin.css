@@ -303,6 +303,64 @@ body.admin-body {
 .topics-pagination { display: flex; gap: .5rem; margin: .9rem 0; }
 .topics-pagination .btn { min-height: 2.5rem; }
 
+/* Read-only story pilot */
+#topics-status { margin-bottom: 1rem; }
+.topic-modes,
+.pilot-views,
+.pilot-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+}
+.topic-modes,
+.pilot-views { border-bottom: 1px solid var(--border); }
+.topic-modes a,
+.pilot-views button {
+    padding: .65rem .8rem;
+    background: none;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--text-secondary);
+    text-decoration: none;
+    font: inherit;
+    cursor: pointer;
+}
+.topic-modes a[aria-current="location"],
+.pilot-views button[aria-pressed="true"] {
+    border-color: var(--accent);
+    color: var(--text);
+    font-weight: 600;
+}
+.pilot-views button:disabled { opacity: .6; cursor: default; }
+.pilot-summary { justify-content: space-between; }
+.pilot-summary .topics-status { overflow-wrap: anywhere; }
+.pilot-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: 1px;
+    margin: .75rem 0 1.25rem;
+    background: var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+.pilot-stats > div { background: var(--surface); padding: .65rem 1rem; }
+.pilot-stats dt { color: var(--text-secondary); font-size: var(--text-sm); }
+.pilot-stats dd { margin: .25rem 0 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pilot-edition { display: block; margin: .9rem 0; font-size: var(--text-sm); }
+.pilot-edition select { margin-top: .35rem; }
+.pilot-latest {
+    margin: 1rem 0;
+    border-inline-start: 3px solid var(--accent);
+    padding: .85rem 1rem;
+    background: var(--surface-2);
+}
+.pilot-latest p { margin: .25rem 0; }
+.pilot-latest .topics-entry { margin-bottom: 0; }
+#pilot-count { margin: 0 0 .6rem; }
+#pilot-list { display: grid; gap: .6rem; }
+#pilot-detail a { text-decoration: underline; text-underline-offset: .15em; }
+
 .related-feedback-wrap { overflow-x: auto; }
 .related-feedback-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .related-feedback-table th,
