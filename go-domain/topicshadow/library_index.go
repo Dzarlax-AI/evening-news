@@ -17,18 +17,23 @@ func NewLibraryIndex(raw, key string, run int64) (*LibraryIndex, error) {
 	if err != nil || run < 1 {
 		return nil, errors.New("invalid library endpoint")
 	}
+	// AI work between query and upsert can outlast Qdrant's idle window.
+	transport := &http.Transport{IdleConnTimeout: 2 * time.Second, TLSHandshakeTimeout: 10 * time.Second}
 	return &LibraryIndex{&SemanticIndex{cfg: SemanticIndexConfig{
 		QdrantURL: url, QdrantKey: key, Collection: fmt.Sprintf("news_story_library_v1_%d", run),
-		HTTPClient: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		HTTPClient: &http.Client{Transport: transport, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}}}, nil
 }
 func (l *LibraryIndex) Ready(ctx context.Context) (int, error) {
 	s := l.s
-	var exists struct{ Result struct{ Exists bool } }
+	var exists struct{ Result struct{ Exists *bool } }
 	if err := s.call(ctx, http.MethodGet, s.collection()+"/exists", s.cfg.QdrantKey, nil, &exists); err != nil {
 		return 0, err
 	}
-	if !exists.Result.Exists {
+	if exists.Result.Exists == nil {
+		return 0, errors.New("missing collection status")
+	}
+	if !*exists.Result.Exists {
 		if err := s.CreateCollection(ctx); err != nil {
 			return 0, err
 		}
@@ -36,9 +41,15 @@ func (l *LibraryIndex) Ready(ctx context.Context) (int, error) {
 	if err := s.CheckCollection(ctx); err != nil {
 		return 0, err
 	}
-	var count struct{ Result struct{ Count int } }
+	var count struct{ Result struct{ Count *int } }
 	err := s.call(ctx, http.MethodPost, s.collection()+"/points/count", s.cfg.QdrantKey, map[string]bool{"exact": true}, &count)
-	return count.Result.Count, err
+	if err != nil {
+		return 0, err
+	}
+	if count.Result.Count == nil || *count.Result.Count < 0 {
+		return 0, errors.New("invalid point count")
+	}
+	return *count.Result.Count, nil
 }
 
 type LibraryPoint struct {

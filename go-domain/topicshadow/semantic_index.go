@@ -86,15 +86,15 @@ func (s *SemanticIndex) call(ctx context.Context, method, endpoint, key string, 
 	}
 	resp, e := s.cfg.HTTPClient.Do(req)
 	if e != nil {
-		return errors.New("provider request failed")
+		return transportFailure(e, "provider request failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("provider returned HTTP %d", resp.StatusCode)
+		return statusFailure(resp.StatusCode, resp.Header.Get("Retry-After"))
 	}
 	if out != nil {
-		if json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out) != nil {
-			return errors.New("invalid provider response")
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out); err != nil {
+			return transportFailure(err, "invalid provider response")
 		}
 	}
 	return nil
