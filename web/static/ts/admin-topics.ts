@@ -653,7 +653,7 @@
     };
     select.addEventListener('change', () => { renderEdition(); select.focus({ preventScroll: true }); });
     renderEdition();
-    if (focus && matchMedia('(max-width: 800px)').matches) {
+    if (focus && (libraryID || matchMedia('(max-width: 800px)').matches)) {
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
       pilotDetail.scrollIntoView({ block: 'start' });
@@ -795,7 +795,7 @@
     return '#library' + (id ? '/' + id : '') + (day ? '?as_of=' + day : '');
   }
 
-  function applyLibraryFilters() {
+  function applyLibraryFilters(focusStory = false) {
     if ((activityTo.value && activityFrom.value > activityTo.value) || (asOf.value && activityFrom.value > asOf.value)) {
       pilotStatus.textContent = tr('Проверьте начало периода и дату среза.', 'Proverite početak perioda i datum preseka.');
       activityFrom.focus();
@@ -808,7 +808,7 @@
     const q = pilotQuery.value.trim();
     if (q || activityFrom.value || activityTo.value) libraryID = undefined;
     history.replaceState(history.state, '', libraryHref(libraryID));
-    void loadLibrary({ q });
+    void loadLibrary({ q }, false, focusStory);
   }
 
   byId('library-clear').addEventListener('click', () => {
@@ -816,7 +816,7 @@
     applyLibraryFilters();
   });
 
-  function loadLibrary(query: ArchiveRequest, focusGroup = false) {
+  function loadLibrary(query: ArchiveRequest, focusGroup = false, focusStory = false) {
     const params = new URLSearchParams(libraryFilters);
     const id = libraryID;
     if (!id) {
@@ -858,7 +858,7 @@
       if (id) {
         const story = page.find(t => t.id === id);
         if (!story) throw new Error('Missing story');
-        renderStory(story, false);
+        renderStory(story, focusStory);
       } else {
         renderGroup(data.group, g => data.counts[g] || 0, page, false);
         if (focusGroup) groups.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus();
@@ -921,9 +921,9 @@
   pilotNext.addEventListener('click', () => gotoPage(pilotOffset + pageSize));
   pilotRefresh.addEventListener('click', () => archiveMode ? gotoPage(pilotOffset) : void loadPilot());
 
-  function openMode() {
+  function openMode(event?: HashChangeEvent) {
     const current = location.hash === '#current';
-    const route = /^#library(?:\/(\d+))?(?:\?(.*))?$/.exec(location.hash);
+    const route = /^#library(?:\/([^?]*))?(?:\?(.*))?$/.exec(location.hash);
     const archive = location.hash === '#archive' || Boolean(route);
     byId('topics-current').hidden = !current;
     byId('topics-pilot').hidden = current;
@@ -963,14 +963,19 @@
       const params = new URLSearchParams(route[2]);
       asOf.value = params.get('as_of') || '';
       activityFrom.value = activityTo.value = '';
-      if ((route[1] && (!libraryID || !Number.isSafeInteger(libraryID))) || asOf.value !== (params.get('as_of') || '')) {
+      const invalidID = route[1] !== undefined && (!/^\d+$/.test(route[1]) || !libraryID || !Number.isSafeInteger(libraryID));
+      const invalidDate = params.has('as_of') && (!asOf.value || asOf.value !== params.get('as_of') || params.getAll('as_of').length !== 1);
+      if (invalidID || invalidDate) {
         pilotRequest?.abort();
+        libraryID = undefined;
+        libraryFilters = new URLSearchParams();
+        pilotList.removeAttribute('aria-busy');
         pilotStatus.textContent = tr('Проверьте номер сюжета и дату.', 'Proverite broj teme i datum.');
-        pilotRefresh.disabled = false;
+        pilotRefresh.disabled = true;
         libraryNote.replaceChildren();
         return;
       }
-      applyLibraryFilters();
+      applyLibraryFilters(Boolean(event && libraryID));
     } else if (archive) void loadArchive({ q: searchText, group: chosenGroup, offset: pilotOffset });
     else void loadPilot();
   }

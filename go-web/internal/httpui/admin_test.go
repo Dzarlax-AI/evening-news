@@ -319,7 +319,7 @@ func TestStoryPilotIsSeparateLocalizedPanel(t *testing.T) {
 		}
 		archive := map[string]string{"ru": "Архив · 3 месяца", "sr-Latn": "Arhiva · 3 meseca"}[locale]
 		library := map[string]string{"ru": "Библиотека", "sr-Latn": "Biblioteka"}[locale]
-		for _, marker := range []string{label, library, `href="#library"`, `id="library-date"`, archive, `href="#archive"`, `id="archive-progress" hidden`, `href="#pilot"`, `href="#current"`, `id="topics-current" hidden`, `id="topics-pilot">`, `id="pilot-groups"`, `<details class="pilot-operations">`, `id="pilot-query"`, `id="pilot-detail"`, `id="topics-detail"`} {
+		for _, marker := range []string{label, `src="/static/js/main.js?locale=` + locale + `"`, library, `href="#library"`, `id="library-date"`, archive, `href="#archive"`, `id="archive-progress" hidden`, `href="#pilot"`, `href="#current"`, `id="topics-current" hidden`, `id="topics-pilot">`, `id="pilot-groups"`, `<details class="pilot-operations">`, `id="pilot-query"`, `id="pilot-detail"`, `id="topics-detail"`} {
 			if strings.Count(w.Body.String(), marker) != 1 {
 				t.Errorf("missing or duplicated %s for %s", marker, locale)
 			}
@@ -336,7 +336,7 @@ func TestTopicsAssetURLsFollowBundleChanges(t *testing.T) {
 	}
 	render := func(version string) []string {
 		t.Helper()
-		for _, asset := range []string{"js/admin-topics.js", "css/admin.css"} {
+		for _, asset := range []string{"js/main.js", "js/admin-topics.js", "css/admin.css"} {
 			if err := os.WriteFile(filepath.Join(root, asset), []byte(version+asset), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -347,7 +347,11 @@ func TestTopicsAssetURLsFollowBundleChanges(t *testing.T) {
 		r.Header.Set("Authorization", adminBasicHeader())
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, r)
-		var urls []string
+		main := regexp.MustCompile(`src="/static/js/main.js\?v=[a-f0-9]{16}&amp;locale=ru"`).FindString(w.Body.String())
+		if main == "" {
+			t.Fatal("missing version or locale for global script")
+		}
+		urls := []string{main}
 		for _, prefix := range []string{`src="/static/js/admin-topics.js?v=`, `href="/static/css/admin.css?v=`} {
 			url := regexp.MustCompile(regexp.QuoteMeta(prefix) + `[a-f0-9]{16}"`).FindString(w.Body.String())
 			if url == "" {
@@ -362,5 +366,39 @@ func TestTopicsAssetURLsFollowBundleChanges(t *testing.T) {
 		if a[i] != b[i] || a[i] == c[i] {
 			t.Fatal("asset URL must follow its contents")
 		}
+	}
+}
+
+func TestAdminSmoothScrollLeavesStoryRoutesToBrowser(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is unavailable")
+	}
+	cmd := exec.Command(node, "-")
+	cmd.Stdin = strings.NewReader(`
+const ready = [];
+let scrolled = 0;
+const links = ['#library', '#library/25?as_of=2026-01-31', '#archive', '#current', '#section'].map(hash => ({
+  hash, getAttribute() { return hash }, addEventListener(_, fn) { this.click = fn }
+}));
+global.window = { addEventListener() {} };
+global.document = {
+  addEventListener(type, fn) { if (type === 'DOMContentLoaded') ready.push(fn) },
+  querySelectorAll(query) { return query === 'a[href^="#"]' ? links : [] },
+  querySelector() { return null },
+  getElementById(id) { return id === 'section' ? { scrollIntoView() { scrolled++ } } : null },
+  createElement() { return {} }, body: { appendChild() {} }, head: { appendChild() {} }
+};
+require('../../../web/static/js/main.js');
+ready.forEach(fn => fn());
+for (const link of links) {
+  let prevented = false;
+  link.click({ preventDefault() { prevented = true } });
+  if (prevented !== (link.hash === '#section')) throw Error(link.hash);
+}
+if (scrolled !== 1) throw Error('scroll target');
+`)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("global script hash navigation: %v: %s", err, out)
 	}
 }

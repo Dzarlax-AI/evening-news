@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS __SCHEMA_Q__.story_library_runs (
  ends_at timestamptz NOT NULL CHECK (started_at < ends_at),
  through_at timestamptz,
  stopped boolean NOT NULL DEFAULT false,
+ abandoned boolean NOT NULL DEFAULT false,
  finished boolean NOT NULL DEFAULT false,
  reason text NOT NULL DEFAULT '',
  epoch bigint NOT NULL DEFAULT 0,
@@ -20,6 +21,7 @@ CREATE TABLE IF NOT EXISTS __SCHEMA_Q__.story_library_runs (
  created_at timestamptz NOT NULL DEFAULT now(),
  model text NOT NULL DEFAULT 'gpt-6-luna',
  policy text NOT NULL DEFAULT 'library-v1',
+ CHECK (NOT abandoned OR (stopped AND NOT current_run AND NOT live)),
  CHECK (processed BETWEEN 0 AND total),
  CHECK (approximate BETWEEN 0 AND total)
 );
@@ -48,8 +50,12 @@ CREATE TABLE IF NOT EXISTS __SCHEMA_Q__.story_library_calls (
  unknown boolean NOT NULL DEFAULT true,
  input_tokens bigint NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
  output_tokens bigint NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
- UNIQUE (run_id,operation)
+ result jsonb,
+ rejected boolean NOT NULL DEFAULT false,
+ CHECK (NOT rejected OR (NOT unknown AND nano=0 AND result IS NULL))
 );
+CREATE UNIQUE INDEX IF NOT EXISTS story_library_active_operation
+ ON __SCHEMA_Q__.story_library_calls(run_id,operation) WHERE NOT rejected;
 CREATE TABLE IF NOT EXISTS __SCHEMA_Q__.story_library_versions (
  run_id bigint NOT NULL REFERENCES __SCHEMA_Q__.story_library_runs,
  story_id bigint NOT NULL,
@@ -77,7 +83,7 @@ BEGIN
  GRANT SELECT, UPDATE(epoch,lease_until,processed,reason,through_at,finished) ON __SCHEMA_Q__.story_library_runs TO news_domain_runtime;
  GRANT SELECT, UPDATE(embedding,decision,indexed) ON __SCHEMA_Q__.story_library_items TO news_domain_runtime;
  GRANT SELECT ON SEQUENCE __SCHEMA_Q__.story_library_calls_id_seq, __SCHEMA_Q__.story_library_runs_id_seq TO news_domain_runtime;
- GRANT SELECT, INSERT, UPDATE(nano,unknown,input_tokens,output_tokens) ON __SCHEMA_Q__.story_library_calls TO news_domain_runtime;
+ GRANT SELECT, INSERT, UPDATE(nano,unknown,input_tokens,output_tokens,result,rejected) ON __SCHEMA_Q__.story_library_calls TO news_domain_runtime;
  GRANT SELECT, INSERT ON __SCHEMA_Q__.story_library_versions, __SCHEMA_Q__.story_library_reviews TO news_domain_runtime;
  END IF;
 END

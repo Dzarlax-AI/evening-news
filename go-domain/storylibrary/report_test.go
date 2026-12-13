@@ -192,3 +192,33 @@ func TestLibraryReportAndReviewPostgres(t *testing.T) {
 		t.Fatal("audit count")
 	}
 }
+
+func TestLibraryReportEqualEditionTimes(t *testing.T) {
+	pool := reportDB(t)
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, `INSERT INTO story_library_runs(started_at,ends_at,total,approximate) VALUES ('2025-01-01','2025-02-01',2,0)`); err != nil {
+		t.Fatalf("run fixture failed %T", err)
+	}
+	at := time.Date(2025, 1, 5, 0, 0, 0, 0, time.UTC)
+	c := Card{Topic: storypilot.Topic{ID: 1}}
+	for i := 1; i <= 3; i++ {
+		if i <= 2 {
+			c.Versions = append(c.Versions, storypilot.Version{At: at, Title: fmt.Sprint(i)})
+		}
+		c.Revision = int64(i)
+		if _, err := pool.Exec(ctx, `INSERT INTO story_library_versions(run_id,story_id,revision,available_at,recorded_at,data)
+			VALUES(1,1,$1,$2,$3,$4)`, i, at, at.Add(time.Duration(i)*time.Hour), c); err != nil {
+			t.Fatalf("edition fixture failed %T", err)
+		}
+	}
+	raw, err := Report(ctx, pool, Query{ID: 1})
+	var p reportPage
+	if err != nil || json.Unmarshal(raw, &p) != nil || len(p.Topics) != 1 || len(p.Topics[0].Versions) != 2 {
+		t.Fatalf("edition report failed %T", err)
+	}
+	for i, v := range p.Topics[0].Versions {
+		if !v.RecordedAt.Equal(at.Add(time.Duration(i+1) * time.Hour)) {
+			t.Errorf("incorrect creation time for edition %d", i+1)
+		}
+	}
+}

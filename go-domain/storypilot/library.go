@@ -40,3 +40,6 @@ func LibraryPublish(ctx context.Context, ask Ask, t Topic, v LibraryPending, at 
 	err := p.publishWith(ctx, ask, at, func(context.Context) error { return nil })
 	return p.state.Topics[0], err
 }
+
+func LibraryConfigError(err error) bool { return errors.Is(err, errConfig) }
+func LibraryFormatError() error         { return errWire }

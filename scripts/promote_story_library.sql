@@ -3,9 +3,12 @@ BEGIN;
 SET LOCAL search_path=news,pg_catalog;
 SET LOCAL statement_timeout='30s';
 LOCK TABLE story_library_runs IN SHARE ROW EXCLUSIVE MODE;
+-- Wait for any review of the outgoing run before taking the next
+-- statement's snapshot of its review history.
+SELECT id FROM story_library_runs WHERE current_run FOR UPDATE;
 CREATE TEMP TABLE library_candidate ON COMMIT DROP AS
 SELECT id FROM story_library_runs r WHERE id=:'run_id'::bigint AND finished AND through_at=ends_at AND processed=total AND total>0
- AND NOT stopped AND NOT current_run AND NOT live AND catchup_done AND (checkpoint_ok OR total<=100)
+ AND NOT stopped AND NOT abandoned AND NOT current_run AND NOT live AND catchup_done AND (checkpoint_ok OR total<100)
  AND coalesce(lease_until<=clock_timestamp(),true)
  AND NOT EXISTS (SELECT FROM story_library_calls WHERE run_id=r.id AND unknown)
  AND (SELECT count(*) FROM story_library_items WHERE run_id=r.id AND indexed AND embedding IS NOT NULL AND decision IS NOT NULL)=r.total

@@ -37,13 +37,14 @@ func TestStoryLibraryOperator(t *testing.T) {
 	exec("SET search_path=" + schema + ",pg_catalog")
 	exec(strings.ReplaceAll(storyArchiveSQL+storyLibrarySQL, "__SCHEMA_Q__", schema))
 	runID := "1"
+	resumeAction := "checkpoint"
 	script := func(action, cutoff string, allow bool) {
 		t.Helper()
 		b, e := os.ReadFile("../../scripts/" + action + "_story_library.sql")
 		if e != nil {
 			t.Fatal(e)
 		}
-		sql := strings.NewReplacer("search_path=news", "search_path="+schema, ":'cutoff'", "'"+cutoff+" UTC'", ":'run_id'", runID).Replace(string(b))
+		sql := strings.NewReplacer("search_path=news", "search_path="+schema, ":'cutoff'", "'"+cutoff+" UTC'", ":'run_id'", runID, ":'action'", "'"+resumeAction+"'").Replace(string(b))
 		_, e = db.Exec(ctx, sql)
 		if !allow && libraryErrorCode(e) == "P0001" {
 			exec("ROLLBACK")
@@ -98,7 +99,47 @@ func TestStoryLibraryOperator(t *testing.T) {
 	exec("UPDATE story_library_runs SET finished=true, processed=total, through_at=ends_at WHERE id=2")
 	script("catchup", "2020-04-03", true)
 	check("SELECT processed=total AND NOT finished AND catchup_done AND through_at<ends_at FROM story_library_runs WHERE id=2")
+	script("abandon", "", false)
+	exec("UPDATE story_library_runs SET stopped=true WHERE id=2")
+	script("start", "2020-04-04", false)
+	script("abandon", "", true)
+	if _, e := db.Exec(ctx, "UPDATE story_library_runs SET stopped=false WHERE id=2"); libraryErrorCode(e) != "23514" {
+		t.Fatal("abandoned run could be rearmed")
+	}
+	exec("INSERT INTO articles(id,fetched_at) SELECT generate_series(9,102),'2020-01-05'")
+	script("start", "2020-04-04", true)
+	runID = "3"
+	exec(`UPDATE story_library_runs SET processed=total,finished=true,through_at=ends_at WHERE id=3;
+ UPDATE story_library_items SET indexed=true,decision='{}',embedding=array_fill(1::real,ARRAY[1536]) WHERE run_id=3;
+ INSERT INTO story_library_versions(run_id,story_id,revision,available_at,data) VALUES(3,1,1,now(),'{}')`)
+	script("catchup", "2020-04-05", false)
+	exec("UPDATE story_library_runs SET catchup_done=true WHERE id=3")
+	script("promote", "", false)
+	exec(`UPDATE story_library_runs SET finished=false,reason='Первые 100 материалов обработаны. Ожидается проверка.' WHERE id=3;
+ INSERT INTO story_library_calls(run_id,operation,kind,nano) VALUES(3,'test','responses',42)`)
+	script("resume", "", false)
+	exec(`UPDATE story_library_calls SET nano=0,unknown=false,rejected=true WHERE run_id=3;
+ INSERT INTO story_library_calls(run_id,operation,kind,nano) VALUES(3,'test','responses',42);
+ UPDATE story_library_calls SET unknown=false,result='{}' WHERE run_id=3 AND unknown`)
+	if _, e := db.Exec(ctx, "INSERT INTO story_library_calls(run_id,operation,kind,nano) VALUES(3,'test','responses',42)"); libraryErrorCode(e) != "23505" {
+		t.Fatal("settled operation accepted twice")
+	}
+	script("resume", "", true)
+	script("resume", "", false)
+	check("SELECT checkpoint_ok AND reason='' AND total=100 FROM story_library_runs WHERE id=3")
+	exec("UPDATE story_library_runs SET reason='Проверьте индекс библиотеки.' WHERE id=3")
+	resumeAction = "config"
+	script("resume", "", false)
+	resumeAction = "index"
+	script("resume", "", true)
+	exec("UPDATE story_library_runs SET reason='Проверьте профиль AI библиотеки.' WHERE id=3")
+	resumeAction = "config"
+	script("resume", "", true)
+	exec("UPDATE story_library_runs SET finished=true WHERE id=3")
+	script("promote", "", true)
+	check("SELECT current_run AND NOT live FROM story_library_runs WHERE id=3")
 }
+
 func libraryErrorCode(err error) string {
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) {

@@ -6,8 +6,8 @@ LOCK TABLE story_library_runs IN SHARE ROW EXCLUSIVE MODE;
 CREATE TEMP TABLE library_bounds ON COMMIT DROP AS SELECT :'cutoff'::timestamptz AS stop;
 DO $verify$
 BEGIN
- IF EXISTS (SELECT FROM story_library_runs WHERE NOT finished OR live)
- OR EXISTS (SELECT FROM story_library_runs WHERE id>coalesce((SELECT id FROM story_library_runs WHERE current_run),0))
+ IF EXISTS (SELECT FROM story_library_runs WHERE NOT abandoned AND (NOT finished OR live))
+ OR EXISTS (SELECT FROM story_library_runs WHERE NOT abandoned AND id>coalesce((SELECT id FROM story_library_runs WHERE current_run),0))
  OR NOT EXISTS (SELECT FROM library_bounds WHERE stop <= now()) THEN
   RAISE EXCEPTION 'Library already initialized or invalid cutoff';
  END IF;

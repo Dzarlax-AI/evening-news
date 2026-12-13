@@ -5,6 +5,7 @@ SET LOCAL statement_timeout='60s';
 CREATE TEMP TABLE library_bounds ON COMMIT DROP AS
 SELECT id AS run_id,ends_at AS previous_stop, :'cutoff'::timestamptz AS stop,total
 FROM story_library_runs WHERE id=:'run_id'::bigint AND finished AND processed=total AND NOT stopped
+ AND NOT abandoned AND (checkpoint_ok OR total<100)
  AND NOT current_run AND NOT live AND NOT catchup_done AND coalesce(lease_until<=clock_timestamp(),true)
 FOR UPDATE;
 DO $verify$

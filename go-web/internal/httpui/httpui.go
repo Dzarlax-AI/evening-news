@@ -795,6 +795,13 @@ func (h *Handler) loadTemplate(name string, adminPage bool, locale string) (*tem
 	}}
 	// Resolve the asset URLs once per cached template, not on each request.
 	if adminPage {
+		mainJS := h.assetURL("js/main.js")
+		separator := "?"
+		if strings.Contains(mainJS, "?") {
+			separator = "&"
+		}
+		mainJS += separator + "locale=" + url.QueryEscape(locale)
+		funcs["adminMainJS"] = func() string { return mainJS }
 		css := h.assetURL("css/admin.css")
 		funcs["adminCSS"] = func() string { return css }
 		if name == "admin/topics.html" {

@@ -28,8 +28,14 @@ func Run(ctx context.Context, pool *pgxpool.Pool, guard func(context.Context) er
 			if err != nil {
 				err = errIndex
 			} else {
-				p := &storypilot.Provider{Key: key, Reserve: r.reserve, Finish: r.finish}
-				err = r.replay(ctx, idx, p.Embed, p.Ask)
+				p := &journal{run: r, key: key}
+				err = r.replay(ctx, idx, p.embed, p.ask)
+				if err == nil && r.processed == r.total {
+					var done bool
+					if err = pool.QueryRow(ctx, "SELECT catchup_done AND finished FROM story_library_runs WHERE id=$1", r.id).Scan(&done); err == nil && done {
+						err = Reconcile(ctx, pool, r.id)
+					}
+				}
 			}
 			r.release(err)
 			if err != nil && ctx.Err() == nil {
@@ -191,6 +197,9 @@ func (r *run) replay(ctx context.Context, idx index, embed embedFunc, ask storyp
 		if err := r.step(ctx, idx, embed, ask); err != nil {
 			return err
 		}
+	}
+	if r.processed >= checkpoint && !r.approved {
+		return nil
 	}
 	if err := r.advance(ctx, r.end, ask); err != nil {
 		return err

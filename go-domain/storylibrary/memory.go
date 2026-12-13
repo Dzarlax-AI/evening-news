@@ -225,7 +225,7 @@ func (m *memory) classify(ctx context.Context, ask storypilot.Ask, a storypilot.
 
 func supported(a storypilot.Article, quote string) bool {
 	quote = strings.TrimSpace(strings.ToLower(quote))
-	return len(strings.Fields(quote)) >= 3 && utf8.RuneCountInString(quote) <= 280 && strings.Contains(strings.ToLower(a.Title+" "+a.Summary), quote)
+	return len(strings.Fields(quote)) >= 3 && utf8.RuneCountInString(quote) <= 280 && (strings.Contains(strings.ToLower(a.Title), quote) || strings.Contains(strings.ToLower(a.Summary), quote))
 }
 
 func (m *memory) apply(a storypilot.Article, v verdict) Card {

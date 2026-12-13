@@ -93,7 +93,7 @@ func Report(ctx context.Context, pool *pgxpool.Pool, q Query) (json.RawMessage, 
 	var nano int64
 	err = tx.QueryRow(ctx, `SELECT r.id,current_run,live,started_at,ends_at,through_at,stopped,finished,reason,
 	processed,total,approximate,counted.calls,counted.nano
-	FROM (SELECT * FROM story_library_runs ORDER BY current_run DESC,id DESC LIMIT 1) r
+	FROM (SELECT * FROM story_library_runs WHERE NOT abandoned ORDER BY current_run DESC,id DESC LIMIT 1) r
 	CROSS JOIN LATERAL (SELECT count(*) calls,coalesce(sum(nano),0)::bigint nano FROM story_library_calls WHERE run_id=r.id) counted`).
 		Scan(&p.RunID, &p.Current, &live, &p.StartedAt, &p.EndsAt, &p.Through, &stopped, &finished, &p.Reason, &p.Processed, &p.Total, &p.Approximate, &p.Calls, &nano)
 	switch {
@@ -366,38 +366,34 @@ func (p *reportPage) metadata(ctx context.Context, tx pgx.Tx, cutoff *time.Time)
 	if len(stories) == 0 {
 		return nil
 	}
-	rows, err = tx.Query(ctx, `SELECT story_id,data->'versions'->-1->>'at',min(recorded_at)
-	FROM story_library_versions WHERE run_id=$1 AND story_id=ANY($2) AND ($3::timestamptz IS NULL OR available_at<$3)
-	AND data->'versions'->-1->>'at' IS NOT NULL GROUP BY 1,2`, p.RunID, stories, cutoff)
+	// Editions append in order and detaching a source only truncates a suffix.
+	// Distinct editions can have identical availability timestamps.
+	rows, err = tx.Query(ctx, `SELECT story_id, ordinal, min(recorded_at)
+	FROM story_library_versions
+	CROSS JOIN LATERAL generate_series(1,jsonb_array_length(nullif(data->'versions','null'::jsonb))) AS ordinal
+	WHERE run_id=$1 AND story_id=ANY($2) AND ($3::timestamptz IS NULL OR available_at<$3)
+	GROUP BY story_id,ordinal`, p.RunID, stories, cutoff)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	type key struct {
-		id int64
-		at time.Time
+	editions := map[int64][]editionView{}
+	for _, t := range p.Topics {
+		editions[t.ID] = t.Versions
 	}
-	created := map[key]time.Time{}
 	for rows.Next() {
 		var id int64
-		var at string
+		var ordinal int
 		var recorded time.Time
-		if err := rows.Scan(&id, &at, &recorded); err != nil {
+		if err := rows.Scan(&id, &ordinal, &recorded); err != nil {
 			return err
 		}
-		t, err := time.Parse(time.RFC3339Nano, at)
-		if err != nil {
-			return err
+		if ordinal <= len(editions[id]) {
+			editions[id][ordinal-1].RecordedAt = recorded
 		}
-		created[key{id, t.UTC()}] = recorded
 	}
 	if err := rows.Err(); err != nil {
 		return err
-	}
-	for _, t := range p.Topics {
-		for i, v := range t.Versions {
-			t.Versions[i].RecordedAt = created[key{t.ID, v.At.UTC()}]
-		}
 	}
 	return nil
 }

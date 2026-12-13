@@ -17,6 +17,9 @@ import (
 
 func TestLibraryContinuity(t *testing.T) {
 	at := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	if supported(storypilot.Article{Title: "One two", Summary: "three four"}, "two three four") {
+		t.Fatal("invented quote")
+	}
 	m := newMemory()
 	add := func(id int64, when time.Time, parent int64, kind string) Card {
 		v := verdict{Decision: storypilot.Decision{Parent: parent, Kind: kind, Fact: "Событие", Confidence: "reported"}, Anchors: []string{"Барич", "Barič"}}
@@ -161,6 +164,35 @@ func TestLibraryCheckpoint(t *testing.T) {
 	exec("UPDATE story_library_runs SET finished=false")
 	if err = r.claim(ctx); err != nil {
 		t.Fatal(err)
+	}
+	r.op = "charged"
+	j := &journal{run: r}
+	if id, e := r.reserve(ctx, "responses", 30); e != nil || r.finish(ctx, id, 0, 0, 0, false) != nil {
+		t.Fatal("rejection not recorded")
+	}
+	child, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var value []int
+	if e := j.record(child, "fixture", &value, func(p *storypilot.Provider) error {
+		id, e := p.Reserve(child, "responses", 30)
+		if e != nil {
+			return e
+		}
+		if e = p.Finish(child, id, 7, 1, 1, false); e != nil {
+			return e
+		}
+		cancel()
+		value = []int{7}
+		return nil
+	}); e != nil {
+		t.Fatal(e)
+	}
+	value = nil
+	if e := j.record(ctx, "fixture", &value, func(*storypilot.Provider) error { t.Fatal("charged twice"); return nil }); e != nil || len(value) != 1 || value[0] != 7 {
+		t.Fatal("settled result lost", e)
+	}
+	if !errors.Is(j.record(ctx, "different", &value, nil), errPrior) {
+		t.Fatal("wrong input reused")
 	}
 	r.op = "cap"
 	if _, err = r.reserve(ctx, "responses", BudgetNano); !errors.Is(err, errBudget) {
