@@ -118,6 +118,16 @@ func TestStoryPilotEditorialGuard(t *testing.T) {
 	if len(got.Issues) != 3 || !slices.Equal(got.Issues[:2], old.Issues) {
 		t.Fatal("prior issues displaced")
 	}
+	merged := topic
+	merged.Inherited = []Issue{{Name: "Проверка", Text: events[0].Fact, Source: 1}}
+	combined, err := edit(t.Context(), editorMock(t, draft), merged, now)
+	if err != nil || !slices.Contains(combined.Issues, merged.Inherited[0]) || !slices.Equal(combined.Issues[:2], old.Issues) {
+		t.Fatal("merged questions displaced", err)
+	}
+	merged.Inherited[0].Name = old.Issues[0].Name
+	if _, err := edit(t.Context(), nil, merged, now); !errors.Is(err, ErrHold) {
+		t.Fatal("conflicting status silently overwritten")
+	}
 	for name, change := range map[string]func(*editionDraft){
 		"stronger claim":   func(d *editionDraft) { d.Title = "Жителям нельзя возвращаться" },
 		"future key":       func(d *editionDraft) { d.Keys = []int64{7, 6, 4} },

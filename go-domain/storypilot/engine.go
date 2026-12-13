@@ -103,6 +103,10 @@ func (s *snapshot) apply(a input) {
 			branch.State = "merged"
 			branch.Reason = fmt.Sprintf("%s · %v", d.Reason, d.Evidence)
 			parent.Events = append(parent.Events, branch.Events...)
+			parent.Inherited = append(parent.Inherited, branch.Inherited...)
+			if n := len(branch.Versions); n > 0 {
+				parent.Inherited = append(parent.Inherited, branch.Versions[n-1].Issues...)
+			}
 			delete(s.Pending, branch.ID)
 		}
 		for i := range parent.Events {
@@ -146,6 +150,7 @@ func (p *pass) publish(ctx context.Context, ask Ask, now time.Time) error {
 			}
 			t.State = "active"
 			t.Versions = append(t.Versions, v)
+			t.Inherited = nil
 			t.Title = v.Title
 			t.Reason = v.Reason
 		case errors.Is(err, ErrHold):
@@ -243,6 +248,13 @@ func (s *snapshot) detach(id int64) {
 				}
 			}
 			s.Topics[j].Events = kept
+			var retained []Issue
+			for _, issue := range target.Inherited {
+				if !members[issue.Source] {
+					retained = append(retained, issue)
+				}
+			}
+			s.Topics[j].Inherited = retained
 			s.Topics[i].MergedInto = 0
 			for _, index := range []int{i, j} {
 				t := &s.Topics[index]

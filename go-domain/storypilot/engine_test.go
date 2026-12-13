@@ -30,7 +30,12 @@ func TestBranchPreservesHistory(t *testing.T) {
 	}
 	s.Topics[0].Versions = []Version{{Members: []int64{1, 4, 5}}}
 	delete(s.Pending, 1)
+	issue := Issue{Name: "Investigation", Text: "Pending", Source: 3}
+	s.Topics[1].Versions = []Version{{Issues: []Issue{issue}}}
 	add(6, 1, 2)
+	if len(s.Topics[0].Inherited) != 1 || s.Topics[0].Inherited[0] != issue || len(s.Topics[0].Versions[0].Issues) != 0 || s.Topics[1].Versions[0].Issues[0] != issue {
+		t.Fatal("lost branch issue or rewrote history")
+	}
 	if len(s.Topics) != 2 || s.Topics[1].MergedInto != 1 || len(s.Topics[1].Events) != 2 || len(s.Topics[0].Events) != 6 || len(s.Topics[0].Versions[0].Members) != 3 || !s.due(s.Topics[0], now.Add(time.Hour)) {
 		t.Fatal("merge lost history")
 	}
@@ -41,7 +46,7 @@ func TestBranchPreservesHistory(t *testing.T) {
 	}
 	s.detach(2)
 	s.detach(2)
-	if len(s.Topics[0].Events) != 5 || s.Topics[1].MergedInto != 0 || s.Topics[0].State != "review" {
+	if len(s.Topics[0].Inherited) != 0 || len(s.Topics[0].Events) != 5 || s.Topics[1].MergedInto != 0 || s.Topics[0].State != "review" {
 		t.Fatal("undo did not recover branch")
 	}
 }

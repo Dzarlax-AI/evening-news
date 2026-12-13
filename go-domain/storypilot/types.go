@@ -40,6 +40,7 @@ type Topic struct {
 	Title      string    `json:"title"`
 	State      string    `json:"state"`
 	Reason     string    `json:"reason"`
+	Inherited  []Issue   `json:"inherited,omitempty"`
 	MergedInto int64     `json:"merged_into,omitempty"`
 	Events     []Article `json:"events"`
 	Versions   []Version `json:"versions"`

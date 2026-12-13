@@ -201,6 +201,24 @@ func edit(ctx context.Context, ask Ask, topic Topic, now time.Time) (Version, er
 			return Version{}, ErrHold
 		}
 	}
+	// Preserve both branches until a validated edition replaces them.
+	if len(topic.Inherited) > 0 {
+		previous.Issues = append(append([]Issue(nil), previous.Issues...), topic.Inherited...)
+		seen := map[string]Issue{}
+		distinct := previous.Issues[:0]
+		for _, issue := range previous.Issues {
+			key := issueKey(issue.Name)
+			if prior, ok := seen[key]; ok {
+				if prior != issue {
+					return Version{}, ErrHold
+				}
+				continue
+			}
+			seen[key] = issue
+			distinct = append(distinct, issue)
+		}
+		previous.Issues = distinct
+	}
 	// Keep the previous edition, active protected evidence and the latest events in scope.
 	required := map[int64]bool{}
 	for _, id := range previous.Keys {
@@ -302,8 +320,9 @@ func before(a, b Article) bool {
 
 // Keep the old source and date for an untouched issue. An explicit correction
 // must replace the stale answer, never silently reintroduce it.
+func issueKey(n string) string { return strings.ToLower(strings.Join(strings.Fields(n), " ")) }
 func mergeIssues(old, updates []Issue, all map[int64]Article, visible map[int64]bool) ([]Issue, bool) {
-	key := func(n string) string { return strings.ToLower(strings.Join(strings.Fields(n), " ")) }
+	key := issueKey
 	out := append([]Issue(nil), old...)
 	position := map[string]int{}
 	for i, x := range out {
