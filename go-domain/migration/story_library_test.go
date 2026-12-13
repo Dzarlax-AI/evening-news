@@ -36,13 +36,14 @@ func TestStoryLibraryOperator(t *testing.T) {
 	defer func() { exec("ROLLBACK; DROP SCHEMA " + schema + " CASCADE") }()
 	exec("SET search_path=" + schema + ",pg_catalog")
 	exec(strings.ReplaceAll(storyArchiveSQL+storyLibrarySQL, "__SCHEMA_Q__", schema))
+	runID := "1"
 	script := func(action, cutoff string, allow bool) {
 		t.Helper()
 		b, e := os.ReadFile("../../scripts/" + action + "_story_library.sql")
 		if e != nil {
 			t.Fatal(e)
 		}
-		sql := strings.NewReplacer("search_path=news", "search_path="+schema, ":'cutoff'", "'"+cutoff+" UTC'", ":'run_id'", "'1'").Replace(string(b))
+		sql := strings.NewReplacer("search_path=news", "search_path="+schema, ":'cutoff'", "'"+cutoff+" UTC'", ":'run_id'", runID).Replace(string(b))
 		_, e = db.Exec(ctx, sql)
 		if !allow && libraryErrorCode(e) == "P0001" {
 			exec("ROLLBACK")
@@ -88,9 +89,15 @@ func TestStoryLibraryOperator(t *testing.T) {
  UPDATE story_library_items SET indexed=true,decision='{}',embedding=array_fill(1::real,ARRAY[1536]);
  INSERT INTO story_library_versions(run_id,story_id,revision,available_at,data) VALUES(1,1,1,now(),'{}')`)
 	script("catchup", "2020-04-01", false)
+	script("promote", "", false)
+	exec("UPDATE story_library_runs SET through_at=ends_at")
 	script("promote", "", true)
 	script("start", "2020-04-01", true)
 	check("SELECT count(*)=2 AND count(*) FILTER(WHERE current_run AND id=1)=1 AND NOT bool_or(live) FROM story_library_runs")
+	runID = "2"
+	exec("UPDATE story_library_runs SET finished=true, processed=total, through_at=ends_at WHERE id=2")
+	script("catchup", "2020-04-03", true)
+	check("SELECT processed=total AND NOT finished AND catchup_done AND through_at<ends_at FROM story_library_runs WHERE id=2")
 }
 func libraryErrorCode(err error) string {
 	var pg *pgconn.PgError

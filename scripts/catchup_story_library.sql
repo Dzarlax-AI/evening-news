@@ -38,6 +38,6 @@ WITH picked AS (
 )
 UPDATE story_library_runs r SET ends_at=b.stop,total=r.total+(SELECT count(*) FROM added),
  approximate=r.approximate+(SELECT count(*) FROM added WHERE approximate),catchup_done=true,
- finished=NOT EXISTS (SELECT FROM added),reason='',lease_until=NULL
+ finished=false,reason='',lease_until=NULL
 FROM library_bounds b WHERE r.id=b.run_id RETURNING r.id,r.ends_at,r.total,r.approximate,r.finished;
 COMMIT;
