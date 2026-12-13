@@ -8,9 +8,11 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Dzarlax-AI/evening-news/go-web/internal/auth"
 	"github.com/Dzarlax-AI/evening-news/go-web/internal/backend"
@@ -34,6 +36,7 @@ func RegisterBackend(mux *http.ServeMux, service *auth.Service, ops backend.Oper
 	h := &backendHandler{ops: ops, trustedProxies: proxies}
 	admin := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, RequireAPIAdmin(service, fn)) }
 	admin("GET /api/v1/topics/pilot", h.storyPilotRead)
+	admin("GET /api/v1/topics/archive", h.storyArchiveRead)
 	admin("GET /api/v1/topics", h.topicsRead)
 	admin("GET /api/v1/related-feedback", h.relatedFeedbackList)
 	admin("GET /api/v1/ai/settings", h.aiSettingsGet)
@@ -364,6 +367,62 @@ func (h *backendHandler) storyPilotRead(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	h.call(w, r, ops.StoryPilot)
+}
+
+func storyArchiveQuery(raw string) (string, bool) {
+	if len(raw) > 4096 {
+		return "", false
+	}
+	q, err := url.ParseQuery(raw)
+	if err != nil {
+		return "", false
+	}
+	for k, values := range q {
+		if len(values) != 1 {
+			return "", false
+		}
+		v := values[0]
+		switch k {
+		case "group":
+			switch v {
+			case "ready", "forming", "review", "single", "merged":
+			default:
+				return "", false
+			}
+		case "q":
+			if !utf8.ValidString(v) || utf8.RuneCountInString(v) > 200 || strings.ContainsRune(v, 0) {
+				return "", false
+			}
+		case "offset", "id":
+			n, err := strconv.ParseUint(v, 10, 63)
+			if err != nil || (k == "id" && n == 0) {
+				return "", false
+			}
+		default:
+			return "", false
+		}
+	}
+	if q.Has("id") {
+		q = url.Values{"id": q["id"]}
+	}
+	return q.Encode(), true
+}
+
+func (h *backendHandler) storyArchiveRead(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	q, valid := storyArchiveQuery(r.URL.RawQuery)
+	if !valid {
+		writeProblem(w, 422, "Invalid query")
+		return
+	}
+	ops, ok := h.ops.(interface {
+		StoryArchive(context.Context, string) (json.RawMessage, error)
+	})
+	if !ok {
+		writeProblem(w, 503, "Private operation unavailable")
+		return
+	}
+	h.call(w, r, func(ctx context.Context) (json.RawMessage, error) { return ops.StoryArchive(ctx, q) })
 }
 
 func (h *backendHandler) topicsRead(w http.ResponseWriter, r *http.Request) {

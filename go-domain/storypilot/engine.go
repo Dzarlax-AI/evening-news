@@ -138,6 +138,10 @@ func (s *snapshot) due(t Topic, now time.Time) bool {
 	return (len(t.Versions) == 0 && t.State == "candidate") || v.Urgent || v.Count >= 6 || !now.Before(v.Since.Add(24*time.Hour))
 }
 func (p *pass) publish(ctx context.Context, ask Ask, now time.Time) error {
+	return p.publishWith(ctx, ask, now, func(ctx context.Context) error { return p.save(ctx, nil) })
+}
+
+func (p *pass) publishWith(ctx context.Context, ask Ask, now time.Time, save func(context.Context) error) error {
 	for i := range p.state.Topics {
 		t := &p.state.Topics[i]
 		if !p.state.due(*t, now) {
@@ -172,7 +176,7 @@ func (p *pass) publish(ctx context.Context, ask Ask, now time.Time) error {
 			return err
 		}
 		delete(p.state.Pending, t.ID)
-		if err = p.save(ctx, nil); err != nil {
+		if err = save(ctx); err != nil {
 			return err
 		}
 	}

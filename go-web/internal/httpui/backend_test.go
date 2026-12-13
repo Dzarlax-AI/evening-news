@@ -484,3 +484,59 @@ func TestStoryPilotAdminReadOnly(t *testing.T) {
 		t.Fatalf("pilot reads %d", ops.calls)
 	}
 }
+
+type archiveOps struct {
+	*fakeBackendOps
+	query string
+}
+
+func (f *archiveOps) StoryArchive(_ context.Context, q string) (json.RawMessage, error) {
+	f.query = q
+	return f.result()
+}
+
+func TestStoryArchiveAdminReadOnly(t *testing.T) {
+	mux := http.NewServeMux()
+	ops := &archiveOps{fakeBackendOps: &fakeBackendOps{raw: json.RawMessage(`{"state":"running","topics":[]}`)}}
+	RegisterBackend(mux, adminTestService(), ops)
+	for _, tc := range []struct {
+		method, query, auth string
+		want                int
+		forward             string
+	}{
+		{"GET", "", "", 401, ""},
+		{"GET", "", "Basic dXNlcjpwYXNz", 401, ""},
+		{"POST", "", adminBasicHeader(), 405, ""},
+		{"GET", "?state=ready", adminBasicHeader(), 422, ""},
+		{"GET", "?q=a%26b&offset=25&group=forming", adminBasicHeader(), 200, "group=forming&offset=25&q=a%26b"},
+		{"GET", "?id=94&offset=400&group=ready&q=x", adminBasicHeader(), 200, "id=94"},
+		{"GET", "", adminBasicHeader(), 200, ""},
+	} {
+		r := httptest.NewRequest(tc.method, "/api/v1/topics/archive"+tc.query, nil)
+		r.Header.Set("Authorization", tc.auth)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Errorf("%s %s got %d, want %d", tc.method, tc.query, w.Code, tc.want)
+		}
+		if tc.want == 200 && (ops.query != tc.forward || w.Body.String() != string(ops.raw) || !strings.Contains(w.Header().Get("Cache-Control"), "no-store")) {
+			t.Error("unexpected archive request, response or cache policy")
+		}
+	}
+	if ops.calls != 3 {
+		t.Fatalf("archive reads %d", ops.calls)
+	}
+}
+
+func TestStoryArchiveQuery(t *testing.T) {
+	for _, q := range []string{"q=one&q=two", "q=%FF", "q=bad%", "q=a%00b", "q=" + strings.Repeat("я", 201), "group=", "group=all", "group=ready&group=review", "offset=-1", "offset=NaN", "id=0", "id=-12", "id=409&limit=50", "id=9223372036854775808"} {
+		if _, ok := storyArchiveQuery(q); ok {
+			t.Errorf("accepted malformed query %q", q)
+		}
+	}
+	for _, q := range []string{"q=" + strings.Repeat("%D1%8F", 200), "id=1", "offset=0", "group=single", "group=ready", "group=merged", "group=review", "group=forming"} {
+		if _, ok := storyArchiveQuery(q); !ok {
+			t.Errorf("rejected valid query %q", q)
+		}
+	}
+}

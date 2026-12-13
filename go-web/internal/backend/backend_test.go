@@ -501,3 +501,21 @@ func TestStoryPilotReadsPrivatePath(t *testing.T) {
 		t.Errorf("report error %v", err)
 	}
 }
+
+func TestStoryArchiveReadsPrivatePath(t *testing.T) {
+	client, err := NewClient(Config{BaseURL: "http://backend.internal", Token: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const query = "group=ready&offset=25&q=a%26b"
+	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != "GET" || r.URL.RequestURI() != "/internal/web/v1/topics/archive?"+query || r.Header.Get("Authorization") != "Bearer test" {
+			t.Error("wrong archive operation or authorization")
+		}
+		return response(200, `{"group":"ready","offset":25}`), nil
+	})
+	data, err := client.StoryArchive(context.Background(), query)
+	if err != nil || string(data) != `{"group":"ready","offset":25}` {
+		t.Errorf("archive report error %v", err)
+	}
+}

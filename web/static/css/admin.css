@@ -335,6 +335,8 @@ body.admin-body {
 .pilot-views button:disabled { opacity: .6; cursor: default; }
 .pilot-summary { justify-content: space-between; }
 .pilot-summary .topics-status { overflow-wrap: anywhere; }
+#archive-bar { width: 100%; height: .65rem; accent-color: var(--accent); }
+#archive-timing { margin: .15rem 0 .75rem; }
 .pilot-stats {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));

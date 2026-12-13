@@ -4,6 +4,7 @@
     <h1>Сюжеты</h1>
     <nav class="topic-modes" aria-label="Режим просмотра">
         <a id="topic-mode-pilot" href="#pilot" aria-controls="topics-pilot">Пилот · 7 дней</a>
+        <a id="topic-mode-archive" href="#archive" aria-controls="topics-pilot">Архив · 3 месяца</a>
         <a id="topic-mode-current" href="#current" aria-controls="topics-current">Обзор</a>
     </nav>
 </header>
@@ -44,8 +45,12 @@
         <div id="pilot-status" role="status" class="topics-status"></div>
         <button id="pilot-refresh" type="button" class="btn btn--secondary">Обновить</button>
     </div>
+    <div id="archive-progress" hidden>
+        <progress id="archive-bar" aria-label="Обработка архива"></progress>
+        <p class="topics-meta" id="archive-timing"></p>
+    </div>
     <details class="pilot-operations">
-        <summary>Работа пилота</summary>
+        <summary id="pilot-operations-label">Работа пилота</summary>
         <dl id="pilot-stats" class="pilot-stats"></dl>
     </details>
     <form id="pilot-filter" class="topics-filter">

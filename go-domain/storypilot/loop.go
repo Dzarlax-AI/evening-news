@@ -13,6 +13,12 @@ import (
 // Run polls only the operator-owned switch while disabled. Each generation
 // must pass both the process guard and the DB fence before incurring cost.
 func Run(ctx context.Context, pool *pgxpool.Pool, guard func(context.Context) error, key func(context.Context) (string, error)) {
+	archiveDone := make(chan struct{})
+	go func() {
+		defer close(archiveDone)
+		runArchive(ctx, pool, guard, key)
+	}()
+	defer func() { <-archiveDone }()
 	tick := time.NewTicker(15 * time.Minute)
 	defer tick.Stop()
 	for {
