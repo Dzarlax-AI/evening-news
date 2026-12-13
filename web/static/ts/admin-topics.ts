@@ -329,7 +329,10 @@
 
   function preview(story: Story) {
     const facts = (story.events || []).filter(e => !e.superseded_by && e.fact && e.kind !== 'duplicate');
-    return facts[facts.length - 1]?.fact || tr('Описание пока не готово', 'Opis još nije spreman');
+    const headline = story.events?.find(e => e.title)?.title || story.title;
+    return facts[facts.length - 1]?.fact || (headline
+      ? tr('Источник · ', 'Izvor · ') + headline
+      : tr('Материал № ', 'Vest br. ') + story.id);
   }
 
   function jumpTo(id: number) {
@@ -350,7 +353,7 @@
     return button;
   }
 
-  function source(item: PilotEvent) {
+  function source(item: Pick<PilotEvent, 'id' | 'title'>) {
     const details = node('details', '', 'pilot-source');
     const link = node('a', item.title || '№ ' + item.id);
     link.href = '/article/' + item.id + '?locale=ru';
@@ -417,7 +420,7 @@
       const present = new Map((latest ? events : timeline).map(e => [e.id, e]));
       if (edition) {
         const status = node('div', '', 'pilot-latest');
-        status.append(node('strong', latest && !later.length ? tr('Сейчас', 'Sada') :
+        status.append(node('strong', latest && groupOf(story) === 'ready' && !later.length ? tr('Сейчас', 'Sada') :
           tr('На момент редакции', 'U trenutku izdanja')), node('p', edition.status));
         content.append(node('p', edition.intro, 'pilot-intro'), status);
         if (edition.issues?.length) {
@@ -426,7 +429,9 @@
             const row = node('div', '', 'topics-entry');
             row.append(node('strong', issue.name), node('p', issue.text));
             const evidence = timeline.find(e => e.id === issue.source);
-            if (evidence) row.append(source(evidence));
+            if (Number.isSafeInteger(issue.source) && issue.source > 0) {
+              row.append(source(evidence || { id: issue.source, title: '' }));
+            }
             content.append(row);
           }
         }
