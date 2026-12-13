@@ -235,3 +235,9 @@ GRANT SELECT, UPDATE(epoch,lease_until,through_at,reason,snapshot) ON news.story
 GRANT SELECT, INSERT ON news.story_pilot_inputs TO news_domain_runtime;
 GRANT SELECT ON SEQUENCE news.story_pilot_calls_id_seq TO news_domain_runtime;
 GRANT SELECT, INSERT, UPDATE(nano,unknown,input_tokens,output_tokens,vector) ON news.story_pilot_calls TO news_domain_runtime;
+
+-- Archive inputs and operator approvals are immutable for runtime roles.
+GRANT SELECT, UPDATE(epoch,lease_until,processed,snapshot,reason,through_at,finished) ON news.story_archive TO news_domain_runtime;
+GRANT SELECT, UPDATE(embedding,decision) ON news.story_archive_items TO news_domain_runtime;
+GRANT SELECT ON SEQUENCE news.story_archive_calls_id_seq TO news_domain_runtime;
+GRANT SELECT, INSERT, UPDATE(nano,unknown,input_tokens,output_tokens) ON news.story_archive_calls TO news_domain_runtime;

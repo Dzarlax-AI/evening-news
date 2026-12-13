@@ -597,9 +597,18 @@ var _ Operations = (*Client)(nil)
 
 var _ AISettingsOperations = (*Client)(nil)
 
-// Topics reads the bounded shadow operator view.
+// StoryPilot reads the bounded shadow operator view.
 func (c *Client) StoryPilot(ctx context.Context) (json.RawMessage, error) {
 	return c.rawJSON(ctx, http.MethodGet, "/topics/pilot", nil, "")
+}
+
+// StoryArchive reads a single archive page through the private backend.
+func (c *Client) StoryArchive(ctx context.Context, query string) (json.RawMessage, error) {
+	path := "/topics/archive"
+	if query != "" {
+		path += "?" + query
+	}
+	return c.rawJSON(ctx, http.MethodGet, path, nil, "")
 }
 
 func (c *Client) Topics(ctx context.Context, query string) (json.RawMessage, error) {

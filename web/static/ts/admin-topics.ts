@@ -251,6 +251,16 @@
     topics: Story[] | null;
   }
 
+  type StoryLink = Pick<Story, 'id' | 'title' | 'merged_into'>;
+  interface Archive extends Pilot {
+    group: Group;
+    counts: Record<Group, number>;
+    offset: number;
+    total: number;
+    approximate: number;
+    links: StoryLink[] | null;
+  }
+
   const tr = (ru: string, latin: string) => sr ? latin : ru;
   const pilotState: Record<string, string> = {
     off: tr('Пилот выключен', 'Pilot je isključen'),
@@ -258,6 +268,13 @@
     stopped: tr('Сбор остановлен', 'Prikupljanje je zaustavljeno'),
     paused: tr('Сбор приостановлен', 'Prikupljanje je pauzirano'),
     finished: tr('Сбор завершён', 'Prikupljanje je završeno'),
+  };
+  const archiveState: Record<string, string> = {
+    off: tr('Архив ещё не запущен', 'Obrada arhive nije pokrenuta'),
+    running: tr('Архив обрабатывается', 'Obrada arhive je u toku'),
+    stopped: tr('Обработка архива остановлена', 'Obrada arhive je zaustavljena'),
+    paused: tr('Обработка архива приостановлена', 'Obrada arhive je pauzirana'),
+    finished: tr('Архив обработан', 'Arhiva je obrađena'),
   };
   const storyState = { ...states, merged: tr('Объединён', 'Spojena') } as Record<string, string>;
   const kindLabels: Record<string, string> = {
@@ -282,19 +299,23 @@
   });
   const instant = (t?: string) => t && !t.startsWith('0001-') ? Date.parse(t) : NaN;
   const moment = (t?: string) => Number.isFinite(instant(t)) ? timeFormat.format(instant(t)) : '—';
+  let archiveMode = false;
+  let linkedStories: StoryLink[] = [];
   let stories: Story[] = [];
   let pilotOffset = 0;
   let selectedStory: number | undefined;
 
-  function metrics(data: Pilot) {
+  function metrics(data: Pilot | Archive) {
+    const archive = 'counts' in data ? data : undefined;
     const cutoff = Math.min(instant(data.ends_at), Date.now());
     const lag = Math.max(0, Math.round((cutoff - instant(data.through)) / 60000));
     const money = (amount: number) => Number.isFinite(amount) ? '$' + amount.toFixed(4) : '—';
     const indicators = [
       [tr('Начало · Белград', 'Početak · Beograd'), moment(data.started_at)],
       [tr('Окончание · Белград', 'Kraj · Beograd'), moment(data.ends_at)],
-      [tr('Граница последней выборки', 'Granica poslednjeg upita'), moment(data.through)],
-      [tr('Возраст выборки', 'Starost upita'), Number.isFinite(lag) ? lag + tr(' мин', ' min') : '—'],
+      [archive ? tr('Архив обработан до', 'Arhiva obrađena do') : tr('Граница последней выборки', 'Granica poslednjeg upita'), moment(data.through)],
+      archive ? [tr('Всего в архиве', 'Ukupno u arhivi'), String(archive.total)] :
+        [tr('Возраст выборки', 'Starost upita'), Number.isFinite(lag) ? lag + tr(' мин', ' min') : '—'],
       [tr('Статьи / вызовы AI', 'Članci / AI pozivi'), (data.processed || 0) + ' / ' + (data.calls || 0)],
       [tr('Расходы / лимит', 'Trošak / limit'), money(data.cost_usd) + ' / ' + money(data.limit_usd)],
     ];
@@ -304,7 +325,21 @@
       pair.append(node('dt', label), node('dd', value));
       stats.append(pair);
     }
-    pilotStatus.textContent = [pilotState[data.state] || data.state, data.reason].filter(Boolean).join(' · ');
+    if (archive) {
+      const bar = byId<HTMLProgressElement>('archive-bar');
+      bar.max = Math.max(1, archive.total);
+      bar.value = archive.processed;
+      byId('archive-progress').hidden = !archive.total;
+      byId('archive-timing').textContent = archive.approximate
+        ? tr('Для части статей время готовности заменено временем загрузки. Приблизительных отметок — ',
+          'Za deo članaka vreme preuzimanja zamenjuje vreme obrade. Približne oznake — ') + archive.approximate
+        : tr('Время указано по Белграду.', 'Vreme je prikazano po Beogradu.');
+      pilotStatus.textContent = [archiveState[archive.state] || archive.state, archive.total &&
+        (archive.processed + ' / ' + archive.total), archive.total && (money(archive.cost_usd) + ' / ' + money(archive.limit_usd)),
+        archive.reason].filter(Boolean).join(' · ');
+    } else {
+      pilotStatus.textContent = [pilotState[data.state] || data.state, data.reason].filter(Boolean).join(' · ');
+    }
   }
 
   const groupLabels = {
@@ -336,6 +371,10 @@
   }
 
   function jumpTo(id: number) {
+    if (archiveMode) {
+      void loadArchive({ id });
+      return;
+    }
     const target = stories.find(t => t.id === id);
     if (!target) return;
     searchText = pilotQuery.value = '';
@@ -346,8 +385,9 @@
     renderPage(true);
   }
 
-  function linkStory(story: Story) {
-    const button = node('button', latestOf(story)?.title || preview(story), 'btn btn--secondary');
+  function linkStory(story: Story | StoryLink) {
+    const title = 'versions' in story ? latestOf(story)?.title || preview(story) : story.title;
+    const button = node('button', title || '#' + story.id, 'btn btn--secondary');
     button.type = 'button';
     button.addEventListener('click', () => jumpTo(story.id));
     return button;
@@ -399,7 +439,8 @@
     if (story.state === 'review' || story.merged_into) {
       pilotDetail.append(node('p', [storyState[story.state], story.reason].filter(Boolean).join(' · '), 'pilot-warning'));
     }
-    const target = stories.find(t => t.id === story.merged_into);
+    const related = archiveMode ? linkedStories : stories;
+    const target = related.find(t => t.id === story.merged_into);
     if (target) pilotDetail.append(node('p', tr('Основной сюжет', 'Glavna tema')), linkStory(target));
     const select = node('select', '', 'admin-input');
     const label = node('label', tr('Редакция · Белград', 'Izdanje · Beograd'), 'pilot-edition');
@@ -420,7 +461,7 @@
       const present = new Map((latest ? events : timeline).map(e => [e.id, e]));
       if (edition) {
         const status = node('div', '', 'pilot-latest');
-        status.append(node('strong', latest && groupOf(story) === 'ready' && !later.length ? tr('Сейчас', 'Sada') :
+        status.append(node('strong', !archiveMode && latest && groupOf(story) === 'ready' && !later.length ? tr('Сейчас', 'Sada') :
           tr('На момент редакции', 'U trenutku izdanja')), node('p', edition.status));
         content.append(node('p', edition.intro, 'pilot-intro'), status);
         if (edition.issues?.length) {
@@ -470,7 +511,7 @@
         choose(false);
       } else showEvents(feed, timeline, present);
       content.append(feed);
-      const branches = stories.filter(t => t.merged_into === story.id);
+      const branches = related.filter(t => t.merged_into === story.id);
       if (latest && branches.length) {
         const links = node('details', '', 'pilot-branches');
         links.append(node('summary', tr('Объединённые ветки', 'Spojene grane') + ' · ' + branches.length), ...branches.map(linkStory));
@@ -495,27 +536,35 @@
     const automatic = searchText ? groupOrder : (['ready', 'forming'] as Group[]);
     const group = chosenGroup || automatic.find(g => buckets.get(g)?.length) || 'ready';
     const matches = buckets.get(group) || [];
+    if (pilotOffset >= matches.length) pilotOffset = 0;
+    renderGroup(group, g => buckets.get(g)?.length || 0, matches.slice(pilotOffset, pilotOffset + pageSize), focus);
+  }
+
+  function renderGroup(group: Group, count: (g: Group) => number, page: Story[], focus: boolean) {
     groups.replaceChildren();
     for (const g of groupOrder) {
-      const button = node('button', groupLabels[g] + ' · ' + buckets.get(g)?.length);
+      const button = node('button', groupLabels[g] + ' · ' + count(g));
       button.type = 'button';
       button.setAttribute('aria-pressed', String(group === g));
       button.addEventListener('click', () => {
+        if (archiveMode) {
+          void loadArchive({ group: g, q: searchText, offset: 0 }, true);
+          return;
+        }
         chosenGroup = g;
         resetPage();
         groups.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus();
       });
       groups.append(button);
     }
-    if (pilotOffset >= matches.length) pilotOffset = 0;
-    const page = matches.slice(pilotOffset, pilotOffset + pageSize);
+    const total = count(group);
     const current = page.find(item => item.id === selectedStory) || page[0];
     selectedStory = current?.id;
     pilotPrev.disabled = pilotOffset === 0;
-    pilotNext.disabled = pilotOffset + pageSize >= matches.length;
-    byId('pilot-pagination').hidden = matches.length <= pageSize;
+    pilotNext.disabled = pilotOffset + pageSize >= total;
+    byId('pilot-pagination').hidden = total <= pageSize;
     byId('pilot-count').textContent = page.length
-      ? (pilotOffset + 1) + '–' + (pilotOffset + page.length) + tr(' из ', ' od ') + matches.length : '';
+      ? (pilotOffset + 1) + '–' + (pilotOffset + page.length) + tr(' из ', ' od ') + total : '';
     pilotList.replaceChildren();
     pilotDetail.replaceChildren();
     if (!current) {
@@ -555,7 +604,7 @@
   }
 
   let pilotRequest: AbortController | undefined;
-  async function loadPilot() {
+  async function readPage<T extends Pilot>(url: string, render: (data: T) => void) {
     pilotRequest?.abort();
     const request = new AbortController();
     pilotRequest = request;
@@ -563,21 +612,15 @@
     pilotStatus.textContent = loading;
     pilotList.setAttribute('aria-busy', 'true');
     try {
-      const response = await fetch('/api/v1/topics/pilot', { credentials: 'same-origin', cache: 'no-store', signal: request.signal });
-      if (!response.ok) throw new Error('Pilot unavailable');
-      const data: Pilot = await response.json();
-      if (request.signal.aborted) return;
-      const updated = (story: Story) => {
-        const events = story.events || [];
-        return Math.max(instant(events[events.length - 1]?.at) || 0, instant(latestOf(story)?.at) || 0);
-      };
-      stories = (data.topics || []).sort((a, b) =>
-        updated(b) - updated(a));
-      metrics(data);
-      renderPage();
+      const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: request.signal });
+      if (!response.ok) throw new Error('Stories unavailable');
+      const data: T = await response.json();
+      if (!request.signal.aborted) render(data);
     } catch (_) {
       if (request.signal.aborted) return;
-      pilotStatus.textContent = tr('Не удалось обновить данные пилота. Попробуйте ещё раз.', 'Ažuriranje podataka nije uspelo. Pokušajte ponovo.');
+      pilotStatus.textContent = archiveMode
+        ? tr('Не удалось загрузить архив. Попробуйте ещё раз.', 'Učitavanje arhive nije uspelo. Pokušajte ponovo.')
+        : tr('Не удалось обновить данные пилота. Попробуйте ещё раз.', 'Ažuriranje podataka nije uspelo. Pokušajte ponovo.');
     } finally {
       if (!request.signal.aborted) {
         pilotRefresh.disabled = false;
@@ -586,32 +629,104 @@
     }
   }
 
+  function loadPilot() {
+    return readPage<Pilot>('/api/v1/topics/pilot', data => {
+      const updated = (story: Story) => {
+        const events = story.events || [];
+        return Math.max(instant(events[events.length - 1]?.at) || 0, instant(latestOf(story)?.at) || 0);
+      };
+      stories = (data.topics || []).sort((a, b) =>
+        updated(b) - updated(a));
+      metrics(data);
+      renderPage();
+    });
+  }
+
+  interface ArchiveRequest {
+    q?: string;
+    group?: Group;
+    offset?: number;
+    id?: number;
+  }
+
+  function loadArchive(query: ArchiveRequest, focusGroup = false) {
+    const params = new URLSearchParams();
+    if (query.id) {
+      params.set('id', String(query.id));
+    } else {
+      if (query.group) params.set('group', query.group);
+      if (query.q) params.set('q', query.q);
+      params.set('offset', String(query.offset || 0));
+    }
+    return readPage<Archive>('/api/v1/topics/archive?' + params, data => {
+      const page = data.topics || [];
+      if (query.id && !page.some(t => t.id === query.id)) throw new Error('Story missing');
+      stories = page;
+      linkedStories = data.links || [];
+      searchText = query.q || '';
+      if (query.id) pilotQuery.value = '';
+      selectedStory = query.id ?? selectedStory;
+      chosenGroup = data.group;
+      pilotOffset = data.offset;
+      metrics(data);
+      renderGroup(data.group, g => data.counts[g] || 0, page, Boolean(query.id));
+      if (focusGroup) groups.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus();
+    });
+  }
+
   function resetPage() { pilotOffset = 0; renderPage(); }
   byId('pilot-filter').addEventListener('submit', e => {
     e.preventDefault();
-    searchText = pilotQuery.value.trim().toLocaleLowerCase(locale);
+    const q = pilotQuery.value.trim();
+    if (archiveMode) {
+      void loadArchive({ q });
+      return;
+    }
+    searchText = q.toLocaleLowerCase(locale);
     chosenGroup = undefined;
     resetPage();
   });
 
-  pilotPrev.addEventListener('click', () => { pilotOffset = Math.max(0, pilotOffset - pageSize); renderPage(); });
-  pilotNext.addEventListener('click', () => { pilotOffset += pageSize; renderPage(); });
-  pilotRefresh.addEventListener('click', () => void loadPilot());
+  function gotoPage(offset: number) {
+    if (archiveMode) {
+      void loadArchive({ offset, q: searchText, group: chosenGroup });
+      return;
+    }
+    pilotOffset = offset;
+    renderPage();
+  }
+  pilotPrev.addEventListener('click', () => gotoPage(Math.max(0, pilotOffset - pageSize)));
+  pilotNext.addEventListener('click', () => gotoPage(pilotOffset + pageSize));
+  pilotRefresh.addEventListener('click', () => archiveMode ? gotoPage(pilotOffset) : void loadPilot());
 
   function openMode() {
-    const pilot = location.hash !== '#current';
-    byId('topics-current').hidden = pilot;
-    byId('topics-pilot').hidden = !pilot;
-    byId('topic-mode-current').setAttribute('aria-current', pilot ? 'false' : 'location');
-    byId('topic-mode-pilot').setAttribute('aria-current', pilot ? 'location' : 'false');
-    if (pilot) {
-      listRequest?.abort();
-      detailRequest?.abort();
-      void loadPilot();
-    } else {
+    const current = location.hash === '#current';
+    const archive = location.hash === '#archive';
+    byId('topics-current').hidden = !current;
+    byId('topics-pilot').hidden = current;
+    byId('topic-mode-current').setAttribute('aria-current', current ? 'location' : 'false');
+    byId('topic-mode-archive').setAttribute('aria-current', archive ? 'location' : 'false');
+    byId('topic-mode-pilot').setAttribute('aria-current', !current && !archive ? 'location' : 'false');
+    if (current) {
       pilotRequest?.abort();
       void load();
+      return;
     }
+    listRequest?.abort();
+    detailRequest?.abort();
+    if (archiveMode !== archive) {
+      archiveMode = archive;
+      stories = linkedStories = [];
+      selectedStory = chosenGroup = undefined;
+      searchText = pilotQuery.value = '';
+      pilotOffset = 0;
+      byId('pilot-operations-label').textContent = archive ? tr('Обработка архива', 'Obrada arhive') : tr('Работа пилота', 'Rad pilota');
+      byId('archive-progress').hidden = true;
+      byId('pilot-pagination').hidden = true;
+      for (const element of [stats, groups, pilotDetail, pilotList, byId('pilot-count')]) element.replaceChildren();
+    }
+    if (archive) void loadArchive({ q: searchText, group: chosenGroup, offset: pilotOffset });
+    else void loadPilot();
   }
   window.addEventListener('hashchange', openMode);
   openMode();
