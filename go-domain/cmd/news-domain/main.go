@@ -315,11 +315,17 @@ func run() error {
 	topicShadowSettings := topicShadowSettingsFrom(source.get)
 	go func() {
 		defer close(topicShadowDone)
+		pilotDone := make(chan struct{})
+		go func() {
+			defer close(pilotDone)
+			runStoryPilot(appCtx, pool, credentials, guard)
+		}()
 		standaloneKey := ""
 		if !source.managed {
 			standaloneKey = source.get("OPENAI_API_KEY")
 		}
 		runTopicShadowLoop(appCtx, pool, instance, credentials, standaloneKey, guard, topicShadowSettings)
+		<-pilotDone
 	}()
 	mux.HandleFunc("GET /internal/v1/runtime-configuration", func(w http.ResponseWriter, r *http.Request) {
 		expected := "Bearer " + jobToken

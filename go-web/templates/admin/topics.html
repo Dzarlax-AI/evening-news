@@ -2,8 +2,13 @@
 {{define "content"}}
 <header class="admin-page-header">
     <h1>Сюжеты</h1>
-    <div id="topics-status" class="topics-status" role="status">Загрузка…</div>
+    <nav class="topic-modes" aria-label="Режим просмотра">
+        <a id="topic-mode-current" href="#current" aria-controls="topics-current">Обзор</a>
+        <a id="topic-mode-pilot" href="#pilot" aria-controls="topics-pilot">Пилот · 7 дней</a>
+    </nav>
 </header>
+<div id="topics-current">
+    <div id="topics-status" class="topics-status" role="status">Загрузка…</div>
 <form id="topics-filter" class="topics-filter">
     <div class="topics-search">
         <label for="topics-query">Поиск по сюжетам</label>
@@ -32,6 +37,42 @@
     <section id="topics-detail" class="topics-detail card" aria-label="Детали сюжета" aria-live="polite">
         <p class="topics-empty">Выберите сюжет.</p>
     </section>
+</div>
+</div>
+<div id="topics-pilot" hidden>
+    <div class="pilot-summary">
+        <div id="pilot-status" role="status" class="topics-status"></div>
+        <button id="pilot-refresh" type="button" class="btn btn--secondary">Обновить</button>
+    </div>
+    <dl id="pilot-stats" class="pilot-stats"></dl>
+    <form id="pilot-filter" class="topics-filter">
+        <div class="topics-search">
+            <label for="pilot-query">Поиск по сюжетам</label>
+            <input id="pilot-query" class="admin-input" type="search" maxlength="200">
+        </div>
+        <div>
+            <label for="pilot-state">Состояние сюжета</label>
+            <select id="pilot-state" class="admin-input">
+                <option value="">Все сюжеты</option>
+                <option value="active">Активные</option>
+                <option value="candidate">Кандидаты</option>
+                <option value="review">На проверке</option>
+                <option value="merged">Объединённые</option>
+            </select>
+        </div>
+        <button type="submit" class="btn btn--primary">Найти</button>
+    </form>
+    <div class="topics-layout">
+        <section aria-label="Список сюжетов">
+            <p id="pilot-count" role="status" class="topics-meta"></p>
+            <div id="pilot-list" class="topics-list"></div>
+            <div class="topics-pagination">
+                <button id="pilot-prev" class="btn btn--secondary" type="button" disabled>Назад</button>
+                <button id="pilot-next" class="btn btn--secondary" type="button" disabled>Далее</button>
+            </div>
+        </section>
+        <section id="pilot-detail" class="topics-detail card" aria-live="polite" aria-label="Детали сюжета"></section>
+    </div>
 </div>
 {{end}}
 {{define "admin-extra-js"}}<script src="/static/js/admin-topics.js" defer></script>{{end}}

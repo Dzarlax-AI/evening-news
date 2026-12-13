@@ -33,6 +33,7 @@ func RegisterBackend(mux *http.ServeMux, service *auth.Service, ops backend.Oper
 	}
 	h := &backendHandler{ops: ops, trustedProxies: proxies}
 	admin := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, RequireAPIAdmin(service, fn)) }
+	admin("GET /api/v1/topics/pilot", h.storyPilotRead)
 	admin("GET /api/v1/topics", h.topicsRead)
 	admin("GET /api/v1/related-feedback", h.relatedFeedbackList)
 	admin("GET /api/v1/ai/settings", h.aiSettingsGet)
@@ -347,6 +348,22 @@ func writeBackendError(w http.ResponseWriter, err error) {
 		return
 	}
 	writeProblem(w, http.StatusBadGateway, "Private operation failed")
+}
+
+func (h *backendHandler) storyPilotRead(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if r.URL.RawQuery != "" {
+		writeProblem(w, 422, "Invalid query")
+		return
+	}
+	ops, ok := h.ops.(interface {
+		StoryPilot(context.Context) (json.RawMessage, error)
+	})
+	if !ok {
+		writeProblem(w, 503, "Private operation unavailable")
+		return
+	}
+	h.call(w, r, ops.StoryPilot)
 }
 
 func (h *backendHandler) topicsRead(w http.ResponseWriter, r *http.Request) {

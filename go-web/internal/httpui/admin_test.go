@@ -304,3 +304,21 @@ func TestTopicsRoutesRequireAdmin(t *testing.T) {
 		t.Fatalf("API status=%d", response.Code)
 	}
 }
+
+func TestStoryPilotIsSeparateLocalizedPanel(t *testing.T) {
+	mux := adminMux(t, adminTestService())
+	for locale, label := range map[string]string{"ru": "Пилот · 7 дней", "sr-Latn": "Pilot · 7 dana"} {
+		r := httptest.NewRequest(http.MethodGet, "/admin/topics?locale="+locale, nil)
+		r.Header.Set("Authorization", adminBasicHeader())
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatalf("unexpected status %d", w.Code)
+		}
+		for _, marker := range []string{label, `href="#pilot"`, `id="topics-current"`, `id="topics-pilot" hidden`, `id="pilot-query"`, `id="pilot-detail"`, `id="topics-detail"`} {
+			if strings.Count(w.Body.String(), marker) != 1 {
+				t.Errorf("missing or duplicated %s for %s", marker, locale)
+			}
+		}
+	}
+}

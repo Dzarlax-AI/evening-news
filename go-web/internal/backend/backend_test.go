@@ -484,3 +484,20 @@ func TestJevCredentialUsesPrivateEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStoryPilotReadsPrivatePath(t *testing.T) {
+	client, err := NewClient(Config{BaseURL: "http://backend.internal", Token: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != "GET" || r.URL.RequestURI() != "/internal/web/v1/topics/pilot" || r.Header.Get("Authorization") != "Bearer test" {
+			t.Error("wrong pilot operation or authorization")
+		}
+		return response(200, `{"state":"off"}`), nil
+	})
+	data, err := client.StoryPilot(context.Background())
+	if err != nil || string(data) != `{"state":"off"}` {
+		t.Errorf("report error %v", err)
+	}
+}
