@@ -241,3 +241,10 @@ GRANT SELECT, UPDATE(epoch,lease_until,processed,snapshot,reason,through_at,fini
 GRANT SELECT, UPDATE(embedding,decision) ON news.story_archive_items TO news_domain_runtime;
 GRANT SELECT ON SEQUENCE news.story_archive_calls_id_seq TO news_domain_runtime;
 GRANT SELECT, INSERT, UPDATE(nano,unknown,input_tokens,output_tokens) ON news.story_archive_calls TO news_domain_runtime;
+
+-- Library approval and promotion stay with the operator.
+GRANT SELECT, UPDATE(epoch,lease_until,processed,reason,through_at,finished) ON news.story_library_runs TO news_domain_runtime;
+GRANT SELECT, UPDATE(embedding,decision,indexed) ON news.story_library_items TO news_domain_runtime;
+GRANT SELECT ON SEQUENCE news.story_library_calls_id_seq, news.story_library_runs_id_seq TO news_domain_runtime;
+GRANT SELECT, INSERT, UPDATE(nano,unknown,input_tokens,output_tokens) ON news.story_library_calls TO news_domain_runtime;
+GRANT SELECT, INSERT ON news.story_library_versions, news.story_library_reviews TO news_domain_runtime;

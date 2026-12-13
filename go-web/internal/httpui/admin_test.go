@@ -318,7 +318,8 @@ func TestStoryPilotIsSeparateLocalizedPanel(t *testing.T) {
 			t.Fatalf("unexpected status %d", w.Code)
 		}
 		archive := map[string]string{"ru": "Архив · 3 месяца", "sr-Latn": "Arhiva · 3 meseca"}[locale]
-		for _, marker := range []string{label, archive, `href="#archive"`, `id="archive-progress" hidden`, `href="#pilot"`, `href="#current"`, `id="topics-current" hidden`, `id="topics-pilot">`, `id="pilot-groups"`, `<details class="pilot-operations">`, `id="pilot-query"`, `id="pilot-detail"`, `id="topics-detail"`} {
+		library := map[string]string{"ru": "Библиотека", "sr-Latn": "Biblioteka"}[locale]
+		for _, marker := range []string{label, library, `href="#library"`, `id="library-date"`, archive, `href="#archive"`, `id="archive-progress" hidden`, `href="#pilot"`, `href="#current"`, `id="topics-current" hidden`, `id="topics-pilot">`, `id="pilot-groups"`, `<details class="pilot-operations">`, `id="pilot-query"`, `id="pilot-detail"`, `id="topics-detail"`} {
 			if strings.Count(w.Body.String(), marker) != 1 {
 				t.Errorf("missing or duplicated %s for %s", marker, locale)
 			}

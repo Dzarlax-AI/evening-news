@@ -218,8 +218,23 @@
     confidence?: string;
     protected: boolean;
     superseded_by?: number;
+    approximate?: boolean;
+  }
+  interface LibraryLink {
+    article_id: number;
+    parent: number;
+    related: number;
+    reason: string;
+    event_date?: string;
+    evidence?: string;
+    revived: boolean;
+    confirmed: boolean;
+    anchors: string[] | null;
+    can_detach: boolean;
+    can_confirm: boolean;
   }
   interface Edition {
+    recorded_at?: string;
     at: string;
     title: string;
     intro: string;
@@ -230,6 +245,10 @@
     reason?: string;
   }
   interface Story {
+    links?: LibraryLink[] | null;
+    aliases?: string[] | null;
+    revision?: number;
+    revived?: boolean;
     id: number;
     title: string;
     state: string;
@@ -261,6 +280,11 @@
     links: StoryLink[] | null;
   }
 
+  interface Library extends Archive {
+    current_run: boolean;
+    run_id: number;
+  }
+
   const tr = (ru: string, latin: string) => sr ? latin : ru;
   const pilotState: Record<string, string> = {
     off: tr('Пилот выключен', 'Pilot je isključen'),
@@ -275,6 +299,13 @@
     stopped: tr('Обработка архива остановлена', 'Obrada arhive je zaustavljena'),
     paused: tr('Обработка архива приостановлена', 'Obrada arhive je pauzirana'),
     finished: tr('Архив обработан', 'Arhiva je obrađena'),
+  };
+  const libraryState: Record<string, string> = {
+    off: tr('Библиотека ещё не собрана', 'Biblioteka još nije formirana'),
+    running: tr('Сборка библиотеки', 'Formiranje biblioteke'),
+    stopped: tr('Сборка библиотеки остановлена', 'Formiranje biblioteke je zaustavljeno'),
+    paused: tr('Сборка библиотеки приостановлена', 'Formiranje biblioteke je pauzirano'),
+    finished: tr('Библиотека собрана', 'Biblioteka je formirana'),
   };
   const storyState = { ...states, merged: tr('Объединён', 'Spojena') } as Record<string, string>;
   const kindLabels: Record<string, string> = {
@@ -300,6 +331,16 @@
   const instant = (t?: string) => t && !t.startsWith('0001-') ? Date.parse(t) : NaN;
   const moment = (t?: string) => Number.isFinite(instant(t)) ? timeFormat.format(instant(t)) : '—';
   let archiveMode = false;
+  let libraryMode = false;
+  let library: Library | undefined;
+  let libraryID: number | undefined;
+  let libraryFilters = new URLSearchParams();
+  const asOf = byId<HTMLInputElement>('library-date');
+  const activityFrom = byId<HTMLInputElement>('library-from');
+  const activityTo = byId<HTMLInputElement>('library-to');
+  const libraryNote = byId('library-note');
+  const revived = tr('Возобновился', 'Ponovo aktivna');
+  const libraryAPI = '/api/v1/topics/library';
   let linkedStories: StoryLink[] = [];
   let stories: Story[] = [];
   let pilotOffset = 0;
@@ -313,8 +354,8 @@
     const indicators = [
       [tr('Начало · Белград', 'Početak · Beograd'), moment(data.started_at)],
       [tr('Окончание · Белград', 'Kraj · Beograd'), moment(data.ends_at)],
-      [archive ? tr('Архив обработан до', 'Arhiva obrađena do') : tr('Граница последней выборки', 'Granica poslednjeg upita'), moment(data.through)],
-      archive ? [tr('Всего в архиве', 'Ukupno u arhivi'), String(archive.total)] :
+      [libraryMode ? tr('Обработано до', 'Obrađeno do') : archive ? tr('Архив обработан до', 'Arhiva obrađena do') : tr('Граница последней выборки', 'Granica poslednjeg upita'), moment(data.through)],
+      archive ? [libraryMode ? tr('Всего статей', 'Ukupno članaka') : tr('Всего в архиве', 'Ukupno u arhivi'), String(archive.total)] :
         [tr('Возраст выборки', 'Starost upita'), Number.isFinite(lag) ? lag + tr(' мин', ' min') : '—'],
       [tr('Статьи / вызовы AI', 'Članci / AI pozivi'), (data.processed || 0) + ' / ' + (data.calls || 0)],
       [tr('Расходы / лимит', 'Trošak / limit'), money(data.cost_usd) + ' / ' + money(data.limit_usd)],
@@ -334,7 +375,8 @@
         ? tr('Для части статей время готовности заменено временем загрузки. Приблизительных отметок — ',
           'Za deo članaka vreme preuzimanja zamenjuje vreme obrade. Približne oznake — ') + archive.approximate
         : tr('Время указано по Белграду.', 'Vreme je prikazano po Beogradu.');
-      pilotStatus.textContent = [archiveState[archive.state] || archive.state, archive.total &&
+      const states = libraryMode ? libraryState : archiveState;
+      pilotStatus.textContent = [states[archive.state] || archive.state, archive.total &&
         (archive.processed + ' / ' + archive.total), archive.total && (money(archive.cost_usd) + ' / ' + money(archive.limit_usd)),
         archive.reason].filter(Boolean).join(' · ');
     } else {
@@ -344,6 +386,7 @@
 
   const groupLabels = {
     ready: tr('Сюжеты', 'Teme'),
+    revived: tr('Возобновившиеся', 'Ponovo aktivne'),
     forming: tr('Формируются', 'U nastajanju'),
     review: tr('На проверке', 'Za proveru'),
     single: tr('Отдельные сообщения', 'Pojedinačne vesti'),
@@ -371,6 +414,10 @@
   }
 
   function jumpTo(id: number) {
+    if (libraryMode) {
+      location.hash = libraryHref(id);
+      return;
+    }
     if (archiveMode) {
       void loadArchive({ id });
       return;
@@ -410,6 +457,10 @@
       const stamp = node('time', moment(item.at), 'topics-meta');
       stamp.dateTime = item.at;
       const meta = node('div', '', 'topics-meta');
+      if (libraryMode) {
+        meta.append(tr('Получено ', 'Primljeno '));
+        if (item.approximate) meta.append(tr('примерно ', 'približno '));
+      }
       meta.append(stamp);
       if (kindLabels[item.kind] && item.kind !== 'development') meta.append(' · ' + kindLabels[item.kind]);
       if (item.confidence === 'uncertain') meta.append(tr(' · Требует проверки', ' · Potrebna provera'));
@@ -431,6 +482,73 @@
     parent.replaceChildren(feed);
   }
 
+  function renderEvidence(content: HTMLElement, story: Story, events: Map<number, PilotEvent>, data: Library) {
+    const evidence = node('details', '', 'pilot-branches');
+    evidence.open = story.state === 'review' || story.revived === true;
+    evidence.append(node('summary', tr('Почему связаны материалы', 'Zašto su vesti povezane') + ' · ' + story.links!.length));
+    for (const link of story.links!) {
+      const item = events.get(link.article_id);
+      const row = node('div', '', 'topics-entry');
+      row.append(node('strong', item?.title || '№ ' + link.article_id));
+      if (link.revived) row.append(node('span', revived, 'topic-state'));
+      if (link.event_date) row.append(node('div', tr('Дата события · ', 'Datum događaja · ') + link.event_date, 'topics-meta'));
+      row.append(node('p', link.reason), source(item || { id: link.article_id, title: '' }));
+      if (link.evidence) row.append(node('blockquote', link.evidence));
+      if (link.anchors?.length) row.append(node('div', link.anchors.join(' · '), 'topics-meta'));
+      if (link.parent) {
+        const previous = source(events.get(link.parent) || { id: link.parent, title: '' });
+        previous.querySelector('summary')!.textContent = tr('Связанный материал', 'Povezana vest');
+        row.append(previous);
+      }
+      if (link.related) {
+        const target = linkedStories.find(s => s.id === link.related);
+        row.append(node('div', tr('Связанный сюжет', 'Povezana tema')), linkStory(target || { id: link.related, title: '' }));
+      }
+      if (link.confirmed) row.append(node('div', tr('Связь подтверждена', 'Veza je potvrđena'), 'topics-meta'));
+      if (data.state === 'finished' && data.current_run && !libraryFilters.has('as_of') && story.revision && (link.can_confirm || link.can_detach)) {
+        const actions = node('div', '', 'library-actions');
+        const result = node('div');
+        result.setAttribute('role', 'status');
+        const addAction = (action: 'detach' | 'confirm', text: string) => {
+          const button = node('button', text, 'btn btn--secondary');
+          button.type = 'button';
+          button.addEventListener('click', async () => {
+            if (reviewPending || library !== data || !window.confirm(text + '?')) return;
+            reviewPending = true;
+            actions.querySelectorAll('button').forEach(b => b.disabled = true);
+            result.textContent = loading;
+            try {
+              const response = await fetch(libraryAPI + '/' + story.id + '/review', {
+                method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ run_id: data.run_id, revision: story.revision, article_id: link.article_id, action }),
+              });
+              if (response.status === 409) {
+                result.textContent = tr('Связь изменилась или действие недоступно. Обновите данные.', 'Veza je promenjena ili radnja nije dostupna. Osvežite podatke.');
+                return;
+              }
+              if (!response.ok || !(await response.json()).ok) throw new Error('Review not confirmed');
+              if (library === data) {
+                await loadLibrary({ q: searchText, group: chosenGroup, offset: pilotOffset });
+                if (libraryMode && library) pilotStatus.append(' · ' + tr('Решение сохранено', 'Odluka je sačuvana'));
+              }
+            } catch {
+              result.textContent = tr('Результат неизвестен. Обновите данные перед повтором.', 'Ishod je nepoznat. Osvežite podatke pre novog pokušaja.');
+            } finally {
+              reviewPending = false;
+            }
+          });
+          actions.append(button);
+        };
+        if (link.can_confirm) addAction('confirm', tr('Подтвердить связь', 'Potvrdi vezu'));
+        if (link.can_detach) addAction('detach', link.parent ? tr('Отделить материал', 'Odvoji vest') : tr('Убрать связь', 'Ukloni vezu'));
+        row.append(actions, result);
+      }
+      evidence.append(row);
+    }
+    content.append(evidence);
+  }
+
+  let reviewPending = false;
   function renderStory(story: Story, focus: boolean) {
     const events = story.events || [];
     const versions = story.versions || [];
@@ -440,6 +558,17 @@
       pilotDetail.append(node('p', [storyState[story.state], story.reason].filter(Boolean).join(' · '), 'pilot-warning'));
     }
     const related = archiveMode ? linkedStories : stories;
+    if (library) {
+      const link = node('a', tr('Постоянная ссылка', 'Stalna veza') + ' · № ' + story.id);
+      link.href = libraryHref(story.id);
+      pilotDetail.append(link);
+      if (story.revived) pilotDetail.append(node('span', revived, 'topic-state'));
+      if (story.aliases?.length) {
+        const names = node('details', '', 'pilot-source');
+        names.append(node('summary', tr('Другие названия', 'Drugi nazivi')), node('p', story.aliases.join(' · ')));
+        pilotDetail.append(names);
+      }
+    }
     const target = related.find(t => t.id === story.merged_into);
     if (target) pilotDetail.append(node('p', tr('Основной сюжет', 'Glavna tema')), linkStory(target));
     const select = node('select', '', 'admin-input');
@@ -452,7 +581,7 @@
     const renderEdition = () => {
       const edition = versions[Number(select.value)];
       const latest = edition === latestOf(story);
-      heading.textContent = edition?.title || noEdition;
+      heading.textContent = edition?.title || (library && story.title) || noEdition;
       content.replaceChildren();
       const members = new Set(edition?.members || []);
       const included = (e: PilotEvent) => !edition || (members.size ? members.has(e.id) : instant(e.at) <= instant(edition.at));
@@ -477,6 +606,9 @@
           }
         }
         content.append(label);
+        if (libraryMode && edition.recorded_at) {
+          content.append(node('div', tr('Редакция создана ', 'Izdanje napravljeno ') + moment(edition.recorded_at), 'topics-meta'));
+        }
         if (edition.reason) {
           const note = node('details', '', 'pilot-source');
           note.append(node('summary', tr('Решение редактора', 'Odluka urednika')), node('p', edition.reason));
@@ -511,6 +643,7 @@
         choose(false);
       } else showEvents(feed, timeline, present);
       content.append(feed);
+      if (latest && library && story.links?.length) renderEvidence(content, story, present, library);
       const branches = related.filter(t => t.merged_into === story.id);
       if (latest && branches.length) {
         const links = node('details', '', 'pilot-branches');
@@ -543,6 +676,7 @@
   function renderGroup(group: Group, count: (g: Group) => number, page: Story[], focus: boolean) {
     groups.replaceChildren();
     for (const g of groupOrder) {
+      if (!libraryMode && g === 'revived') continue;
       const button = node('button', groupLabels[g] + ' · ' + count(g));
       button.type = 'button';
       button.setAttribute('aria-pressed', String(group === g));
@@ -588,6 +722,7 @@
           button.append(node('span', tr('Есть обновления после редакции', 'Ima novosti posle izdanja'), 'topic-state'));
         }
       }
+      if (story.revived) button.append(node('span', revived, 'topic-state'));
       if (story.state === 'review') button.append(node('span', storyState.review, 'topic-state'));
       const count = edition ? tr('Ключевых событий ', 'Ključnih događaja ') + (edition.keys || []).length
         : noEdition + tr(' · Материалов ', ' · Vesti ') + events.length;
@@ -613,12 +748,18 @@
     pilotList.setAttribute('aria-busy', 'true');
     try {
       const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: request.signal });
+      if (!request.signal.aborted && libraryMode && response.status === 404) {
+        pilotStatus.textContent = tr('Сюжет не найден на выбранную дату.', 'Tema nije pronađena za izabrani datum.');
+        return;
+      }
       if (!response.ok) throw new Error('Stories unavailable');
       const data: T = await response.json();
       if (!request.signal.aborted) render(data);
     } catch (_) {
       if (request.signal.aborted) return;
-      pilotStatus.textContent = archiveMode
+      pilotStatus.textContent = libraryMode
+        ? tr('Не удалось загрузить библиотеку. Проверьте дату и повторите запрос.', 'Učitavanje biblioteke nije uspelo. Proverite datum i pokušajte ponovo.')
+        : archiveMode
         ? tr('Не удалось загрузить архив. Попробуйте ещё раз.', 'Učitavanje arhive nije uspelo. Pokušajte ponovo.')
         : tr('Не удалось обновить данные пилота. Попробуйте ещё раз.', 'Ažuriranje podataka nije uspelo. Pokušajte ponovo.');
     } finally {
@@ -649,7 +790,84 @@
     id?: number;
   }
 
+  function libraryHref(id?: number) {
+    const day = libraryFilters.get('as_of');
+    return '#library' + (id ? '/' + id : '') + (day ? '?as_of=' + day : '');
+  }
+
+  function applyLibraryFilters() {
+    if ((activityTo.value && activityFrom.value > activityTo.value) || (asOf.value && activityFrom.value > asOf.value)) {
+      pilotStatus.textContent = tr('Проверьте начало периода и дату среза.', 'Proverite početak perioda i datum preseka.');
+      activityFrom.focus();
+      return;
+    }
+    libraryFilters = new URLSearchParams();
+    if (asOf.value) libraryFilters.set('as_of', asOf.value);
+    if (activityFrom.value) libraryFilters.set('from', activityFrom.value);
+    if (activityTo.value) libraryFilters.set('to', activityTo.value);
+    const q = pilotQuery.value.trim();
+    if (q || activityFrom.value || activityTo.value) libraryID = undefined;
+    history.replaceState(history.state, '', libraryHref(libraryID));
+    void loadLibrary({ q });
+  }
+
+  byId('library-clear').addEventListener('click', () => {
+    asOf.value = activityFrom.value = activityTo.value = '';
+    applyLibraryFilters();
+  });
+
+  function loadLibrary(query: ArchiveRequest, focusGroup = false) {
+    const params = new URLSearchParams(libraryFilters);
+    const id = libraryID;
+    if (!id) {
+      if (query.q) params.set('q', query.q);
+      if (query.group) params.set('group', query.group);
+      params.set('offset', String(query.offset || 0));
+    }
+    searchText = query.q || '';
+    chosenGroup = query.group;
+    pilotOffset = query.offset || 0;
+    library = undefined;
+    const day = params.get('as_of');
+    libraryNote.replaceChildren();
+    if (id) {
+      const back = node('a', tr('Все сюжеты', 'Sve teme'));
+      back.href = libraryHref();
+      libraryNote.append(back, ' · ');
+    }
+    libraryNote.append((day ? tr('На конец дня ', 'Na kraju dana ') + day + ' · ' : '') +
+      tr('Реконструкция по доступным материалам. Сводки могли измениться. Время указано по Белграду.',
+        'Rekonstrukcija na osnovu dostupnih vesti. Sažeci su se možda promenili. Vreme je prikazano po Beogradu.'));
+    // Do not show a later snapshot while an earlier date is loading or unavailable.
+    for (const el of [pilotDetail, pilotList, groups, stats, byId('pilot-count')]) el.replaceChildren();
+    byId('archive-progress').hidden = byId('pilot-pagination').hidden = true;
+    pilotList.parentElement!.hidden = Boolean(id);
+    pilotDetail.classList.toggle('library-single', Boolean(id));
+    const path = libraryAPI + (id ? '/' + id : '');
+    return readPage<Library>(path + (params.size ? '?' + params : ''), data => {
+      const page = data.topics || [];
+      linkedStories = data.links || [];
+      library = data;
+      chosenGroup = data.group;
+      pilotOffset = data.offset;
+      metrics(data);
+      if (data.run_id) {
+        pilotStatus.append(data.current_run ? tr(' · Текущая версия', ' · Trenutna verzija') :
+          tr(' · Предпросмотр', ' · Pregled pre aktiviranja'));
+      }
+      if (id) {
+        const story = page.find(t => t.id === id);
+        if (!story) throw new Error('Missing story');
+        renderStory(story, false);
+      } else {
+        renderGroup(data.group, g => data.counts[g] || 0, page, false);
+        if (focusGroup) groups.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus();
+      }
+    });
+  }
+
   function loadArchive(query: ArchiveRequest, focusGroup = false) {
+    if (libraryMode) return loadLibrary(query, focusGroup);
     const params = new URLSearchParams();
     if (query.id) {
       params.set('id', String(query.id));
@@ -677,6 +895,10 @@
   function resetPage() { pilotOffset = 0; renderPage(); }
   byId('pilot-filter').addEventListener('submit', e => {
     e.preventDefault();
+    if (libraryMode) {
+      applyLibraryFilters();
+      return;
+    }
     const q = pilotQuery.value.trim();
     if (archiveMode) {
       void loadArchive({ q });
@@ -701,31 +923,55 @@
 
   function openMode() {
     const current = location.hash === '#current';
-    const archive = location.hash === '#archive';
+    const route = /^#library(?:\/(\d+))?(?:\?(.*))?$/.exec(location.hash);
+    const archive = location.hash === '#archive' || Boolean(route);
     byId('topics-current').hidden = !current;
     byId('topics-pilot').hidden = current;
     byId('topic-mode-current').setAttribute('aria-current', current ? 'location' : 'false');
-    byId('topic-mode-archive').setAttribute('aria-current', archive ? 'location' : 'false');
+    byId('topic-mode-library').setAttribute('aria-current', route ? 'location' : 'false');
+    byId('topic-mode-archive').setAttribute('aria-current', archive && !route ? 'location' : 'false');
     byId('topic-mode-pilot').setAttribute('aria-current', !current && !archive ? 'location' : 'false');
     if (current) {
+      library = undefined;
       pilotRequest?.abort();
       void load();
       return;
     }
     listRequest?.abort();
     detailRequest?.abort();
-    if (archiveMode !== archive) {
+    if (archiveMode !== archive || libraryMode || route) {
+      libraryMode = Boolean(route);
+      library = undefined;
+      libraryID = undefined;
+      byId('library-dates').hidden = byId('library-clear').hidden = libraryNote.hidden = !route;
+      byId('pilot-list').parentElement!.hidden = false;
+      pilotDetail.classList.remove('library-single');
+      const operations = route ? tr('Сборка библиотеки', 'Formiranje biblioteke') : tr('Обработка архива', 'Obrada arhive');
+      byId('archive-bar').setAttribute('aria-label', operations);
       archiveMode = archive;
       stories = linkedStories = [];
       selectedStory = chosenGroup = undefined;
       searchText = pilotQuery.value = '';
       pilotOffset = 0;
-      byId('pilot-operations-label').textContent = archive ? tr('Обработка архива', 'Obrada arhive') : tr('Работа пилота', 'Rad pilota');
+      byId('pilot-operations-label').textContent = archive ? operations : tr('Работа пилота', 'Rad pilota');
       byId('archive-progress').hidden = true;
       byId('pilot-pagination').hidden = true;
       for (const element of [stats, groups, pilotDetail, pilotList, byId('pilot-count')]) element.replaceChildren();
     }
-    if (archive) void loadArchive({ q: searchText, group: chosenGroup, offset: pilotOffset });
+    if (route) {
+      libraryID = route[1] ? Number(route[1]) : undefined;
+      const params = new URLSearchParams(route[2]);
+      asOf.value = params.get('as_of') || '';
+      activityFrom.value = activityTo.value = '';
+      if ((route[1] && (!libraryID || !Number.isSafeInteger(libraryID))) || asOf.value !== (params.get('as_of') || '')) {
+        pilotRequest?.abort();
+        pilotStatus.textContent = tr('Проверьте номер сюжета и дату.', 'Proverite broj teme i datum.');
+        pilotRefresh.disabled = false;
+        libraryNote.replaceChildren();
+        return;
+      }
+      applyLibraryFilters();
+    } else if (archive) void loadArchive({ q: searchText, group: chosenGroup, offset: pilotOffset });
     else void loadPilot();
   }
   window.addEventListener('hashchange', openMode);

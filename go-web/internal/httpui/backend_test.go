@@ -529,7 +529,7 @@ func TestStoryArchiveAdminReadOnly(t *testing.T) {
 }
 
 func TestStoryArchiveQuery(t *testing.T) {
-	for _, q := range []string{"q=one&q=two", "q=%FF", "q=bad%", "q=a%00b", "q=" + strings.Repeat("я", 201), "group=", "group=all", "group=ready&group=review", "offset=-1", "offset=NaN", "id=0", "id=-12", "id=409&limit=50", "id=9223372036854775808"} {
+	for _, q := range []string{"as_of=2026-12-13", "group=revived", "q=one&q=two", "q=%FF", "q=bad%", "q=a%00b", "q=" + strings.Repeat("я", 201), "group=", "group=all", "group=ready&group=review", "offset=-1", "offset=NaN", "id=0", "id=-12", "id=409&limit=50", "id=9223372036854775808"} {
 		if _, ok := storyArchiveQuery(q); ok {
 			t.Errorf("accepted malformed query %q", q)
 		}
@@ -538,5 +538,88 @@ func TestStoryArchiveQuery(t *testing.T) {
 		if _, ok := storyArchiveQuery(q); !ok {
 			t.Errorf("rejected valid query %q", q)
 		}
+	}
+}
+
+type libraryOps struct {
+	*fakeBackendOps
+	id     int64
+	query  string
+	review backend.StoryReview
+}
+
+func (f *libraryOps) StoryLibrary(_ context.Context, id int64, q string) (json.RawMessage, error) {
+	f.id, f.query = id, q
+	return f.result()
+}
+func (f *libraryOps) ReviewStory(_ context.Context, id int64, in backend.StoryReview) (json.RawMessage, error) {
+	f.id, f.review = id, in
+	return f.result()
+}
+func TestStoryLibraryAdmin(t *testing.T) {
+	mux := http.NewServeMux()
+	svc := adminTestService()
+	token, _ := svc.Mint("admin", auth.LevelAdmin)
+	reader, _ := svc.Mint("reader", auth.LevelAPIRead)
+	ops := &libraryOps{fakeBackendOps: &fakeBackendOps{raw: json.RawMessage(`{"ok":true}`)}}
+	RegisterBackend(mux, svc, ops)
+	const review = `{"run_id":4,"action":"detach","revision":8,"article_id":72}`
+	for _, tc := range []struct {
+		path, body, token, origin string
+		want                      int
+	}{
+		{"", "", "", "", 401}, {"/9", "", "", "", 401}, {"/9/review", review, "", "", 401},
+		{"", "", reader, "", 403}, {"/9/review", review, reader, "", 403},
+		{"/9/review", review, token, "https://other.example", 403},
+		{"/9/review?as_of=2026-01-01", review, token, "", 422},
+		{"/9/review", review + review, token, "", 422},
+		{"/9/review", strings.Replace(review, "detach", "merge", 1), token, "", 422},
+		{"/9/review", strings.Replace(review, "72", "0", 1), token, "", 422},
+		{"/9/review", strings.Replace(review, "8", "-1", 1), token, "", 422},
+		{"/9/review", strings.Replace(review, "72", "72, \"extra\":1", 1), token, "", 422},
+		{"/9?offset=0", "", token, "", 422}, {"/0", "", token, "", 422}, {"/-1", "", token, "", 422},
+		{"?as_of=2026-01-01&from=2026-01-02", "", token, "", 422},
+		{"/9/review", strings.Replace(review, "4", "0", 1), token, "", 422},
+		{"?as_of=2026-02-29", "", token, "", 422}, {"?from=2026-03-01&to=2026-01-01", "", token, "", 422},
+		{"?as_of=2026-03-01&as_of=2026-01-01", "", token, "", 422}, {"?id=9", "", token, "", 422},
+		{"?q=a%26b&group=revived&offset=25&from=2026-01-01&to=2026-02-01", "", token, "", 200},
+		{"/9?as_of=2026-03-01", "", token, "", 200},
+		{"/9/review", review, token, "https://news.example", 200},
+	} {
+		method := "GET"
+		if tc.body != "" {
+			method = "POST"
+		}
+		r := httptest.NewRequest(method, "https://news.example/api/v1/topics/library"+tc.path, strings.NewReader(tc.body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", tc.origin)
+		if tc.token != "" {
+			r.AddCookie(&http.Cookie{Name: auth.AdminCookie, Value: tc.token})
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Errorf("%s %s got %d, want %d", method, tc.path, w.Code, tc.want)
+		}
+		if w.Code != 200 {
+			continue
+		}
+		if !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+			t.Error("cacheable library")
+		}
+		if method == "POST" {
+			if ops.id != 9 || ops.review != (backend.StoryReview{RunID: 4, ArticleID: 72, Revision: 8, Action: "detach"}) {
+				t.Error("wrong review")
+			}
+		} else if strings.HasPrefix(tc.path, "/9") {
+			if ops.id != 9 || ops.query != "as_of=2026-03-01" {
+				t.Error("wrong snapshot")
+			}
+		} else if ops.id != 0 || ops.query != "from=2026-01-01&group=revived&offset=25&q=a%26b&to=2026-02-01" {
+			t.Error("wrong search")
+		}
+	}
+	if ops.calls != 3 {
+		t.Fatalf("unexpected calls %d", ops.calls)
 	}
 }

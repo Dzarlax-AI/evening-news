@@ -37,6 +37,9 @@ func RegisterBackend(mux *http.ServeMux, service *auth.Service, ops backend.Oper
 	admin := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, RequireAPIAdmin(service, fn)) }
 	admin("GET /api/v1/topics/pilot", h.storyPilotRead)
 	admin("GET /api/v1/topics/archive", h.storyArchiveRead)
+	admin("GET /api/v1/topics/library", h.storyLibraryRead)
+	admin("GET /api/v1/topics/library/{id}", h.storyLibraryRead)
+	admin("POST /api/v1/topics/library/{id}/review", h.storyLibraryReview)
 	admin("GET /api/v1/topics", h.topicsRead)
 	admin("GET /api/v1/related-feedback", h.relatedFeedbackList)
 	admin("GET /api/v1/ai/settings", h.aiSettingsGet)
@@ -370,6 +373,10 @@ func (h *backendHandler) storyPilotRead(w http.ResponseWriter, r *http.Request) 
 }
 
 func storyArchiveQuery(raw string) (string, bool) {
+	return storyQuery(raw, false, false)
+}
+
+func storyQuery(raw string, library, detail bool) (string, bool) {
 	if len(raw) > 4096 {
 		return "", false
 	}
@@ -378,7 +385,7 @@ func storyArchiveQuery(raw string) (string, bool) {
 		return "", false
 	}
 	for k, values := range q {
-		if len(values) != 1 {
+		if len(values) != 1 || (detail && k != "as_of") {
 			return "", false
 		}
 		v := values[0]
@@ -386,6 +393,10 @@ func storyArchiveQuery(raw string) (string, bool) {
 		case "group":
 			switch v {
 			case "ready", "forming", "review", "single", "merged":
+			case "revived":
+				if !library {
+					return "", false
+				}
 			default:
 				return "", false
 			}
@@ -393,7 +404,15 @@ func storyArchiveQuery(raw string) (string, bool) {
 			if !utf8.ValidString(v) || utf8.RuneCountInString(v) > 200 || strings.ContainsRune(v, 0) {
 				return "", false
 			}
+		case "as_of", "from", "to":
+			date, err := time.Parse(time.DateOnly, v)
+			if !library || err != nil || date.Year() == 0 {
+				return "", false
+			}
 		case "offset", "id":
+			if library && k == "id" {
+				return "", false
+			}
 			n, err := strconv.ParseUint(v, 10, 63)
 			if err != nil || (k == "id" && n == 0) {
 				return "", false
@@ -401,6 +420,9 @@ func storyArchiveQuery(raw string) (string, bool) {
 		default:
 			return "", false
 		}
+	}
+	if (q.Has("to") && q.Get("from") > q.Get("to")) || (q.Has("as_of") && q.Get("from") > q.Get("as_of")) {
+		return "", false
 	}
 	if q.Has("id") {
 		q = url.Values{"id": q["id"]}
@@ -470,4 +492,64 @@ func (h *backendHandler) relatedFeedbackList(w http.ResponseWriter, r *http.Requ
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	h.call(w, r, func(ctx context.Context) (json.RawMessage, error) { return ops.ListRelatedFeedback(ctx, q.Encode()) })
+}
+
+func (h *backendHandler) storyLibraryRead(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	detail := r.PathValue("id") != ""
+	var id int64
+	if detail {
+		n, err := strconv.ParseUint(r.PathValue("id"), 10, 63)
+		if err != nil || n == 0 {
+			writeProblem(w, 422, "Invalid story ID")
+			return
+		}
+		id = int64(n)
+	}
+	q, valid := storyQuery(r.URL.RawQuery, true, detail)
+	if !valid {
+		writeProblem(w, 422, "Invalid query")
+		return
+	}
+	ops, ok := h.ops.(interface {
+		StoryLibrary(context.Context, int64, string) (json.RawMessage, error)
+	})
+	if !ok {
+		writeProblem(w, 503, "Private operation unavailable")
+		return
+	}
+	h.call(w, r, func(ctx context.Context) (json.RawMessage, error) { return ops.StoryLibrary(ctx, id, q) })
+}
+
+func (h *backendHandler) storyLibraryReview(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if hasCrossSiteOrigin(r) {
+		writeProblem(w, 403, "Cross-site request rejected")
+		return
+	}
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 63)
+	if err != nil || id == 0 || r.URL.RawQuery != "" {
+		writeProblem(w, 422, "Invalid review request")
+		return
+	}
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		writeProblem(w, 415, "Expected JSON")
+		return
+	}
+	var in backend.StoryReview
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || in.RunID <= 0 || in.ArticleID <= 0 || in.Revision <= 0 || (in.Action != "confirm" && in.Action != "detach") {
+		writeProblem(w, 422, "Invalid review")
+		return
+	}
+	ops, ok := h.ops.(interface {
+		ReviewStory(context.Context, int64, backend.StoryReview) (json.RawMessage, error)
+	})
+	if !ok {
+		writeProblem(w, 503, "Private operation unavailable")
+		return
+	}
+	h.call(w, r, func(ctx context.Context) (json.RawMessage, error) { return ops.ReviewStory(ctx, int64(id), in) })
 }
