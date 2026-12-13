@@ -4,7 +4,9 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -319,6 +321,44 @@ func TestStoryPilotIsSeparateLocalizedPanel(t *testing.T) {
 			if strings.Count(w.Body.String(), marker) != 1 {
 				t.Errorf("missing or duplicated %s for %s", marker, locale)
 			}
+		}
+	}
+}
+
+func TestTopicsAssetURLsFollowBundleChanges(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"js", "css"} {
+		if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	render := func(version string) []string {
+		t.Helper()
+		for _, asset := range []string{"js/admin-topics.js", "css/admin.css"} {
+			if err := os.WriteFile(filepath.Join(root, asset), []byte(version+asset), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mux := http.NewServeMux()
+		RegisterAdmin(mux, adminTestService(), New(Config{TemplatesDir: "../../templates", StaticDir: root}))
+		r := httptest.NewRequest(http.MethodGet, "/admin/topics", nil)
+		r.Header.Set("Authorization", adminBasicHeader())
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		var urls []string
+		for _, prefix := range []string{`src="/static/js/admin-topics.js?v=`, `href="/static/css/admin.css?v=`} {
+			url := regexp.MustCompile(regexp.QuoteMeta(prefix) + `[a-f0-9]{16}"`).FindString(w.Body.String())
+			if url == "" {
+				t.Fatalf("missing version for %s", prefix)
+			}
+			urls = append(urls, url)
+		}
+		return urls
+	}
+	a, b, c := render("one"), render("one"), render("two")
+	for i := range a {
+		if a[i] != b[i] || a[i] == c[i] {
+			t.Fatal("asset URL must follow its contents")
 		}
 	}
 }

@@ -745,6 +745,16 @@ func (h *Handler) renderPageErr(w http.ResponseWriter, r *http.Request, name str
 	return err
 }
 
+func (h *Handler) assetURL(asset string) string {
+	path := "/static/" + asset
+	body, err := os.ReadFile(filepath.Join(h.cfg.StaticDir, asset))
+	if err != nil {
+		return path
+	}
+	sum := sha256.Sum256(body)
+	return fmt.Sprintf("%s?v=%x", path, sum[:8])
+}
+
 func (h *Handler) loadTemplate(name string, adminPage bool, locale string) (*template.Template, error) {
 	key := name + "|" + locale
 	h.templateMu.RLock()
@@ -783,6 +793,15 @@ func (h *Handler) loadTemplate(name string, adminPage bool, locale string) (*tem
 		}
 		return n
 	}}
+	// Resolve the asset URLs once per cached template, not on each request.
+	if adminPage {
+		css := h.assetURL("css/admin.css")
+		funcs["adminCSS"] = func() string { return css }
+		if name == "admin/topics.html" {
+			js := h.assetURL("js/admin-topics.js")
+			funcs["topicsJS"] = func() string { return js }
+		}
+	}
 	parsed := template.New(filepath.Base(name)).Funcs(funcs)
 	for _, file := range paths {
 		source, readErr := os.ReadFile(file)
