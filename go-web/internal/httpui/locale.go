@@ -8,6 +8,8 @@ import (
 // uiCatalog translates source-owned UI copy before template execution. It is
 // never applied to rendered data, article text, source names, or API payloads.
 var uiCatalog = map[string]string{
+	"Библиотека": "Biblioteka", "Активность с": "Aktivnost od", "Активность по": "Aktivnost do",
+	"На конец дня · Белград": "Na kraju dana · Beograd", "Сбросить даты": "Obriši datume",
 	"Архив · 3 месяца": "Arhiva · 3 meseca", "Обработка архива": "Obrada arhive",
 	"Работа пилота": "Rad pilota", "Режим просмотра": "Režim prikaza", "Обзор": "Pregled", "Пилот · 7 дней": "Pilot · 7 dana", "Объединённые": "Spojene",
 	"Изворный текст":                                                 "Izvorni tekst",

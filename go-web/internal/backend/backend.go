@@ -638,3 +638,29 @@ func (c *Client) ListRelatedFeedback(ctx context.Context, query string) (json.Ra
 	}
 	return c.rawJSON(ctx, http.MethodGet, endpoint, nil, "")
 }
+
+type StoryReview struct {
+	RunID     int64  `json:"run_id"`
+	ArticleID int64  `json:"article_id"`
+	Revision  int64  `json:"revision"`
+	Action    string `json:"action"`
+}
+
+func (c *Client) StoryLibrary(ctx context.Context, id int64, query string) (json.RawMessage, error) {
+	path := "/topics/library"
+	if id > 0 {
+		path += fmt.Sprintf("/%d", id)
+	}
+	if query != "" {
+		path += "?" + query
+	}
+	return c.rawJSON(ctx, http.MethodGet, path, nil, "")
+}
+
+func (c *Client) ReviewStory(ctx context.Context, id int64, in StoryReview) (json.RawMessage, error) {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return nil, err
+	}
+	return c.rawJSON(ctx, http.MethodPost, fmt.Sprintf("/topics/library/%d/review", id), bytes.NewReader(body), "application/json")
+}

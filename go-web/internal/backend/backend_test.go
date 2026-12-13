@@ -519,3 +519,37 @@ func TestStoryArchiveReadsPrivatePath(t *testing.T) {
 		t.Errorf("archive report error %v", err)
 	}
 }
+
+func TestStoryLibraryPrivatePaths(t *testing.T) {
+	client, err := NewClient(Config{BaseURL: "http://backend.internal", Token: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{"GET /topics/library?q=a%26b", "GET /topics/library/9?as_of=2026-12-01", "POST /topics/library/9/review"}
+	review := StoryReview{RunID: 4, ArticleID: 7, Revision: 11, Action: "confirm"}
+	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method+" "+strings.TrimPrefix(r.URL.RequestURI(), "/internal/web/v1") != paths[0] || !strings.HasPrefix(r.URL.Path, "/internal/web/v1/") || r.Header.Get("Authorization") != "Bearer test" {
+			t.Errorf("bad private request %s %s", r.Method, r.URL.RequestURI())
+		}
+		paths = paths[1:]
+		if r.Method == "POST" {
+			var received StoryReview
+			if r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&received) != nil || received != review {
+				t.Error("wrong review body")
+			}
+		}
+		return response(200, `{"ok":true}`), nil
+	})
+	if _, err := client.StoryLibrary(context.Background(), 0, "q=a%26b"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.StoryLibrary(context.Background(), 9, "as_of=2026-12-01"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.ReviewStory(context.Background(), 9, review); err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 0 {
+		t.Error("missing requests")
+	}
+}

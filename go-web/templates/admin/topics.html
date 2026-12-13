@@ -5,6 +5,7 @@
     <nav class="topic-modes" aria-label="Режим просмотра">
         <a id="topic-mode-pilot" href="#pilot" aria-controls="topics-pilot">Пилот · 7 дней</a>
         <a id="topic-mode-archive" href="#archive" aria-controls="topics-pilot">Архив · 3 месяца</a>
+        <a id="topic-mode-library" href="#library" aria-controls="topics-pilot">Библиотека</a>
         <a id="topic-mode-current" href="#current" aria-controls="topics-current">Обзор</a>
     </nav>
 </header>
@@ -58,8 +59,15 @@
             <label for="pilot-query">Поиск по сюжетам</label>
             <input id="pilot-query" class="admin-input" type="search" maxlength="200">
         </div>
+        <div id="library-dates" hidden>
+            <div><label for="library-from">Активность с</label><input class="admin-input" type="date" id="library-from"></div>
+            <div><label for="library-to">Активность по</label><input class="admin-input" type="date" id="library-to"></div>
+            <div><label for="library-date">На конец дня · Белград</label><input class="admin-input" type="date" id="library-date"></div>
+        </div>
         <button type="submit" class="btn btn--primary">Найти</button>
+        <button type="button" id="library-clear" hidden class="btn btn--secondary">Сбросить даты</button>
     </form>
+    <p id="library-note" hidden class="topics-meta"></p>
     <div class="pilot-views" id="pilot-groups" role="group" aria-label="Состояние сюжета"></div>
     <div class="topics-layout">
         <section aria-label="Список сюжетов">

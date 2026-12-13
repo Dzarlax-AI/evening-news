@@ -235,6 +235,11 @@ body.admin-body {
     font-weight: 600;
 }
 .topics-filter .topics-search { flex: 1 1 12rem; }
+#library-dates:not([hidden]) { display: contents; }
+#library-clear[hidden] { display: none; }
+#library-dates > div { min-width: 0; }
+#library-note { margin-bottom: 1rem; }
+.library-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .5rem; }
 .admin-input {
     display: block;
     width: 100%;
@@ -460,3 +465,4 @@ body.admin-body {
 }
 .pilot-timeline p { margin: .35rem 0; line-height: 1.55; }
 .pilot-corrected p { color: var(--text-secondary); text-decoration: line-through; }
+.topics-detail.library-single { grid-column: 1 / -1; width: 100%; max-width: 52rem; margin-inline: auto; }
