@@ -64,20 +64,22 @@ func (r *run) restore(ctx context.Context, idx index) error {
 	if unknown {
 		return errUnknown
 	}
-	count, err := idx.Ready(ctx)
+	// Ready checks existence first, including after a lost create response.
+	var count int
+	err := r.indexCall(ctx, "ready", func(attempt context.Context) error {
+		var e error
+		count, e = idx.Ready(attempt)
+		return e
+	})
 	if err != nil {
-		return errIndex
+		return err
 	}
 	if count != r.processed {
 		// Reconstruct a lost collection entirely from durable vectors. The next
 		// item may already have been upserted before an interrupted SQL commit.
 		for off := 0; off < r.processed; off += 64 {
-			if err = r.guard(ctx); err != nil {
+			if err = r.renewIndexLease(ctx); err != nil {
 				return err
-			}
-			tag, e := r.pool.Exec(ctx, `UPDATE story_library_runs SET lease_until=clock_timestamp()+interval '4 minutes' WHERE `+activeRun, r.id, r.epoch)
-			if e != nil || tag.RowsAffected() != 1 {
-				return errFence
 			}
 			rows, e := r.pool.Query(ctx, `SELECT article_id,ready_at,embedding FROM story_library_items WHERE run_id=$1 AND seq>$2 AND seq<=$3 ORDER BY seq`, r.id, off, min(off+64, r.processed))
 			if e != nil {
@@ -93,8 +95,11 @@ func (r *run) restore(ctx context.Context, idx index) error {
 			if e != nil {
 				return e
 			}
-			if len(pts) != min(64, r.processed-off) || idx.Put(ctx, pts) != nil {
+			if len(pts) != min(64, r.processed-off) {
 				return errIndex
+			}
+			if err = r.indexCall(ctx, "rebuild", func(attempt context.Context) error { return idx.Put(attempt, pts) }); err != nil {
+				return err
 			}
 		}
 	}
@@ -257,9 +262,13 @@ func (r *run) step(ctx context.Context, idx index, embed embedFunc, ask storypil
 			return err
 		}
 	} else {
-		neighbors, e := idx.Before(ctx, vector, a.At)
-		if e != nil {
-			return errIndex
+		var neighbors []int64
+		if err = r.indexCall(ctx, "query", func(attempt context.Context) error {
+			var e error
+			neighbors, e = idx.Before(attempt, vector, a.At)
+			return e
+		}); err != nil {
+			return err
 		}
 		r.op = fmt.Sprintf("classify:%d", a.ID)
 		v, err = r.classify(ctx, ask, a, neighbors)
@@ -276,8 +285,9 @@ func (r *run) step(ctx context.Context, idx index, embed embedFunc, ask storypil
 			return errFence
 		}
 	}
-	if err = idx.Put(ctx, []topicshadow.LibraryPoint{point(a, vector)}); err != nil {
-		return errIndex
+	points := []topicshadow.LibraryPoint{point(a, vector)}
+	if err = r.indexCall(ctx, "upsert", func(attempt context.Context) error { return idx.Put(attempt, points) }); err != nil {
+		return err
 	}
 	return r.publish(ctx, r.apply(a, v), a.At, seq, ask)
 }

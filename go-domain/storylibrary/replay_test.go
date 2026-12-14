@@ -65,13 +65,20 @@ func TestLibraryContinuity(t *testing.T) {
 type fakeIndex struct {
 	count int
 	fail  bool
+	lost  func(context.Context, []topicshadow.LibraryPoint) error
 }
 
 func (i *fakeIndex) Ready(context.Context) (int, error)                            { return i.count, nil }
 func (i *fakeIndex) Before(context.Context, []float32, time.Time) ([]int64, error) { return nil, nil }
-func (i *fakeIndex) Put(_ context.Context, p []topicshadow.LibraryPoint) error {
+func (i *fakeIndex) Put(ctx context.Context, p []topicshadow.LibraryPoint) error {
 	if i.fail {
 		return errIndex
+	}
+	if i.lost != nil && p[0].ID == 2 {
+		if err := i.lost(ctx, p); err != nil {
+			return err
+		}
+		i.lost = nil
 	}
 	i.count += len(p)
 	return nil
@@ -143,6 +150,7 @@ func TestLibraryCheckpoint(t *testing.T) {
 	runPass(errIndex)
 	exec("UPDATE story_library_runs SET reason=''")
 	idx.fail = false
+	idx.lost = lostAck(t)
 	runPass(nil)
 	if r.processed != 100 || r.claim(ctx) == nil {
 		t.Fatal("checkpoint ignored")
