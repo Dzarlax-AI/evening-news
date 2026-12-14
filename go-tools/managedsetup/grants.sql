@@ -247,4 +247,5 @@ GRANT SELECT, UPDATE(epoch,lease_until,processed,reason,through_at,finished) ON 
 GRANT SELECT, UPDATE(embedding,decision,indexed) ON news.story_library_items TO news_domain_runtime;
 GRANT SELECT ON SEQUENCE news.story_library_calls_id_seq, news.story_library_runs_id_seq TO news_domain_runtime;
 GRANT SELECT, INSERT, UPDATE(nano,unknown,input_tokens,output_tokens,result,rejected,failure_code) ON news.story_library_calls TO news_domain_runtime;
+GRANT SELECT ON news.story_library_proposals TO news_domain_runtime;
 GRANT SELECT, INSERT ON news.story_library_versions, news.story_library_reviews TO news_domain_runtime;

@@ -393,6 +393,10 @@ func storyQuery(raw string, library, detail bool) (string, bool) {
 		case "group":
 			switch v {
 			case "ready", "forming", "review", "single", "merged":
+			case "proposals":
+				if !library || len(q) != 1 {
+					return "", false
+				}
 			case "revived":
 				if !library {
 					return "", false

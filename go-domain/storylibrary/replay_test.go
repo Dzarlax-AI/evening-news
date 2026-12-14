@@ -169,6 +169,19 @@ func TestLibraryCheckpoint(t *testing.T) {
 	if err != nil || !json.Valid(body) {
 		t.Fatal("unreadable result", err)
 	}
+	checkProposal := func(want string) {
+		t.Helper()
+		result, e := Proposals(ctx, pool)
+		if e != nil || !strings.Contains(string(result), want) {
+			t.Fatal(string(result), e)
+		}
+	}
+	checkProposal("[]")
+	exec(`INSERT INTO story_library_proposals(run_id,batch_id,story_id,revision,target_id,target_revision,payload)
+ VALUES(1,1,1,1,2,1,'{"preview":{"action":"merge"}}')`)
+	checkProposal(`"stale": false`)
+	exec(`INSERT INTO story_library_versions(run_id,story_id,revision,available_at,data) VALUES(1,2,2,now(),'{}')`)
+	checkProposal(`"stale": true`)
 	exec("UPDATE story_library_runs SET finished=false")
 	if err = r.claim(ctx); err != nil {
 		t.Fatal(err)
@@ -237,7 +250,7 @@ func TestFourStoryRecallAcrossYears(t *testing.T) {
 func libraryDDL(t *testing.T) ([]byte, error) {
 	t.Helper()
 	var ddl []byte
-	for _, name := range []string{"034", "035"} {
+	for _, name := range []string{"034", "035", "036"} {
 		raw, e := os.ReadFile("../migration/sql/" + name + ".sql")
 		if e != nil {
 			return nil, e
