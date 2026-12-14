@@ -99,6 +99,7 @@ func run() error {
 		ScheduledJobsReceiptLimit: cfg.ScheduledJobsReceiptLimit,
 		EditorialDigestStatus:     db.EditorialDigestStatus,
 	})
+	ui.RegisterStoryReader(mux, privateOps)
 	httpui.RegisterBackend(mux, authService, privateOps, cfg.TrustedProxyCIDRs)
 	httpui.RegisterRelated(mux, httpui.RelatedConfig{
 		Reader:            db,

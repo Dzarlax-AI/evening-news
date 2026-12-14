@@ -664,3 +664,11 @@ func (c *Client) ReviewStory(ctx context.Context, id int64, in StoryReview) (jso
 	}
 	return c.rawJSON(ctx, http.MethodPost, fmt.Sprintf("/topics/library/%d/review", id), bytes.NewReader(body), "application/json")
 }
+
+func (c *Client) PublicStoryEdition(ctx context.Context, day string) (json.RawMessage, error) {
+	path := "/story-edition"
+	if day != "" {
+		path += "?date=" + url.QueryEscape(day)
+	}
+	return c.rawJSON(ctx, http.MethodGet, path, nil, "")
+}

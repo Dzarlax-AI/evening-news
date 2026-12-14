@@ -171,6 +171,11 @@
   overflow-wrap: anywhere;
 }
 
+.editorial-sources > a, .editorial-sources > details { display: inline-block; vertical-align: top; max-width: 100%; margin-inline-end: .6rem; }
+.editorial-sources summary { cursor: pointer; color: var(--text-secondary); }
+.editorial-sources details[open] { display: block; }
+.editorial-sources ol { padding-inline-start: 1.6rem; margin-block: .4rem; }
+.editorial-sources li { margin-block: .3rem; }
 .editorial-sources a { color: var(--text-secondary); }
 .editorial-sources a:hover { color: var(--text); }
 

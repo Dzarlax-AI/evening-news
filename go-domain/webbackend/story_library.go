@@ -126,3 +126,30 @@ func rejectLibrary(w http.ResponseWriter, err error) {
 		reject(w, 503, "Library unavailable")
 	}
 }
+
+func (s *Server) publicStoryEdition(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	params, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(params) > 0 && (len(params) != 1 || len(params["date"]) != 1) {
+		reject(w, 400, "Invalid query")
+		return
+	}
+	day := params.Get("date")
+	if len(params) > 0 {
+		if _, err := time.Parse(time.DateOnly, day); err != nil {
+			reject(w, 400, "Invalid date")
+			return
+		}
+	}
+	if s.Pool == nil {
+		reject(w, 503, "Library unavailable")
+		return
+	}
+	data, err := storylibrary.PublicEdition(r.Context(), s.Pool, day)
+	if err != nil {
+		rejectLibrary(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(data)
+}

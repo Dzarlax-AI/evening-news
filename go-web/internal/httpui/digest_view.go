@@ -36,9 +36,32 @@ type DigestStoryView struct {
 	ArticleIDs       []string
 }
 
+type digestSourceGroup struct {
+	Name  string
+	Links []DigestSourceView
+}
+
+// SourceGroups is for HTML only. API consumers still receive individual links.
+func (s DigestStoryView) SourceGroups() []digestSourceGroup {
+	var groups []digestSourceGroup
+	index := make(map[string]int)
+	for _, source := range s.Sources {
+		key := strings.ToLower(strings.TrimSpace(source.Name))
+		i, exists := index[key]
+		if !exists {
+			i = len(groups)
+			index[key] = i
+			groups = append(groups, digestSourceGroup{Name: source.Name})
+		}
+		groups[i].Links = append(groups[i].Links, source)
+	}
+	return groups
+}
+
 type DigestSourceView struct {
-	Name string
-	URL  string
+	Title string
+	Name  string
+	URL   string
 }
 
 type DigestBriefGroup struct {
@@ -246,7 +269,7 @@ func editorialStoryView(story repositories.EditorialDigestStory, articles map[st
 		key := name + "\x00" + sourceURL
 		if sourceURL != "" && !seenSources[key] {
 			seenSources[key] = true
-			view.Sources = append(view.Sources, DigestSourceView{Name: name, URL: sourceURL})
+			view.Sources = append(view.Sources, DigestSourceView{Name: name, URL: sourceURL, Title: article.Title})
 		}
 	}
 	return view, ids, true
