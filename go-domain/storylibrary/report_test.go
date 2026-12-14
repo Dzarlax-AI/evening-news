@@ -56,11 +56,11 @@ func reportDB(t *testing.T) *pgxpool.Pool {
 			t.Error("cleanup failed")
 		}
 	})
-	src, err := os.ReadFile("../migration/sql/034.sql")
+	src, err := libraryDDL(t)
 	if err != nil {
 		t.Fatal("missing library schema")
 	}
-	ddl, _, _ := strings.Cut(string(src), "DO $grant$")
+	ddl := string(src)
 	if _, err := pool.Exec(ctx, strings.ReplaceAll(ddl, "__SCHEMA_Q__", schema)); err != nil {
 		t.Fatalf("migration failed %T", err)
 	}

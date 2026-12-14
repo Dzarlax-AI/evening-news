@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Dzarlax-AI/evening-news/go-domain/storypilot"
@@ -33,8 +34,12 @@ func (j *journal) record(ctx context.Context, input, out any, send func(*storypi
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(request))
 	var raw []byte
-	err = j.pool.QueryRow(ctx, `SELECT result FROM story_library_calls WHERE run_id=$1 AND operation=$2 AND NOT rejected AND NOT unknown`, j.id, j.op).Scan(&raw)
+	var unknown bool
+	err = j.pool.QueryRow(ctx, `SELECT result,unknown FROM story_library_calls WHERE run_id=$1 AND operation=$2 AND NOT rejected AND (NOT unknown OR NOT (`+unresolved+`))`, j.id, j.op).Scan(&raw, &unknown)
 	if err == nil {
+		if unknown {
+			return j.review()
+		}
 		var saved receipt
 		if json.Unmarshal(raw, &saved) != nil || saved.Digest != digest {
 			return errPrior
@@ -51,7 +56,7 @@ func (j *journal) record(ctx context.Context, input, out any, send func(*storypi
 		return err
 	}
 	var id, cost, in, output int64
-	p := &storypilot.Provider{Key: j.key, Reserve: j.reserve, Finish: func(settle context.Context, i, n, a, b int64, unknown bool) error {
+	p := &storypilot.Provider{Key: j.key, Reserve: j.reserve, Uncertain: j.uncertain, Finish: func(settle context.Context, i, n, a, b int64, unknown bool) error {
 		if unknown || n == 0 {
 			return j.finish(settle, i, n, a, b, unknown)
 		}
@@ -101,4 +106,60 @@ func (j *journal) ask(ctx context.Context, instruction string, input any, schema
 	return j.record(ctx, []any{instruction, input, schema, n}, out, func(p *storypilot.Provider) error {
 		return p.Ask(ctx, instruction, input, schema, out, n)
 	})
+}
+
+// Only closed, explicitly recoverable attempts may be skipped on restart.
+const unresolved = "coalesce(failure_code,'') NOT IN ('timeout','lost_response','gateway','operator')"
+
+func (j *journal) review() error {
+	if strings.HasPrefix(j.op, "edit:") {
+		return storypilot.LibraryFormatError()
+	}
+	return errReview
+}
+
+func (j *journal) uncertain(ctx context.Context, id int64, code string) error {
+	tx, err := j.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err = j.lock(ctx, tx); err != nil {
+		return err
+	}
+	switch code {
+	case "timeout", "lost_response", "gateway":
+		if strings.HasPrefix(j.op, "vector:") {
+			code = "vector"
+			break
+		}
+		var count int
+		if err = tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT unknown FROM story_library_calls WHERE run_id=$1 ORDER BY id DESC LIMIT 100) recent WHERE unknown`, j.id).Scan(&count); err != nil {
+			return err
+		}
+		if count >= 3 {
+			code = "burst"
+		}
+	case "usage":
+	default:
+		code = "blocked"
+	}
+	tag, err := tx.Exec(ctx, `UPDATE story_library_calls SET failure_code=$4 WHERE run_id=$1 AND operation=$2 AND id=$3 AND unknown AND failure_code IS NULL`, j.id, j.op, id, code)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return errFence
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	switch code {
+	case "burst":
+		return errBurst
+	case "timeout", "lost_response", "gateway":
+		return j.review()
+	default:
+		return errUnknown
+	}
 }

@@ -11,7 +11,7 @@ FOR UPDATE;
 DO $verify$
 BEGIN
  IF NOT EXISTS (SELECT FROM library_bounds WHERE previous_stop < stop AND stop <= now())
- OR EXISTS (SELECT FROM story_library_calls JOIN library_bounds USING(run_id) WHERE unknown) THEN
+ OR EXISTS (SELECT FROM story_library_calls JOIN library_bounds USING(run_id) WHERE unknown AND coalesce(failure_code,'') NOT IN ('timeout','lost_response','gateway','operator')) THEN
   RAISE EXCEPTION 'Run unavailable for catch-up or invalid cutoff';
  END IF;
 END

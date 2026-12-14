@@ -14,6 +14,8 @@ const paused = "Первые 100 материалов обработаны. Ож
 const activeRun = `id=$1 AND epoch=$2 AND NOT abandoned AND NOT stopped AND NOT finished AND NOT live AND NOT current_run AND reason='' AND lease_until>clock_timestamp() AND model='gpt-6-luna' AND policy='library-v1'`
 
 var (
+	errBurst   = errors.New("library provider failures")
+	errReview  = errors.New("library response lost")
 	errFence   = errors.New("library inactive")
 	errBudget  = errors.New("library limit")
 	errUnknown = errors.New("library outstanding charge")
@@ -44,6 +46,8 @@ func (r *run) claim(ctx context.Context) error {
 func (r *run) release(err error) {
 	msg := ""
 	switch {
+	case errors.Is(err, errBurst):
+		msg = "Три сбоя AI за последние 100 запросов. Нужна сверка."
 	case errors.Is(err, errBudget):
 		msg = "Достигнут лимит библиотеки."
 	case errors.Is(err, errUnknown):
@@ -93,7 +97,7 @@ func (r *run) reserve(ctx context.Context, kind string, hold int64) (int64, erro
 	}
 	var prior, unknown bool
 	var cost, id int64
-	if err = tx.QueryRow(ctx, `SELECT coalesce(sum(nano),0)::bigint,coalesce(bool_or(unknown),false),coalesce(bool_or(operation=$2 AND NOT rejected),false) FROM story_library_calls WHERE run_id=$1`, r.id, r.op).Scan(&cost, &unknown, &prior); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT coalesce(sum(nano),0)::bigint,coalesce(bool_or(unknown AND `+unresolved+`),false),coalesce(bool_or(operation=$2 AND NOT rejected),false) FROM story_library_calls WHERE run_id=$1`, r.id, r.op).Scan(&cost, &unknown, &prior); err != nil {
 		return 0, err
 	}
 	if unknown {
@@ -115,7 +119,7 @@ func (r *run) finish(ctx context.Context, id, cost, in, out int64, unknown bool)
 }
 func (r *run) settle(ctx context.Context, id, cost, in, out int64, unknown bool, result []byte) error {
 	rejected := !unknown && cost == 0 && in == 0 && out == 0
-	tag, err := r.pool.Exec(ctx, `UPDATE story_library_calls SET result=$8,rejected=$9,nano=CASE WHEN $5 THEN nano ELSE $2 END,input_tokens=$3,output_tokens=$4,unknown=$5 WHERE id=$1 AND run_id=$6 AND operation=$7 AND unknown AND nano>=$2`, id, cost, in, out, unknown, r.id, r.op, result, rejected)
+	tag, err := r.pool.Exec(ctx, `UPDATE story_library_calls SET result=$8,rejected=$9,nano=CASE WHEN $5 THEN nano ELSE $2 END,input_tokens=$3,output_tokens=$4,unknown=$5 WHERE id=$1 AND run_id=$6 AND operation=$7 AND unknown AND failure_code IS NULL AND nano>=$2`, id, cost, in, out, unknown, r.id, r.op, result, rejected)
 	if err != nil {
 		return err
 	}
