@@ -927,10 +927,158 @@
   pilotNext.addEventListener('click', () => gotoPage(pilotOffset + pageSize));
   pilotRefresh.addEventListener('click', () => archiveMode ? gotoPage(pilotOffset) : void loadPilot());
 
+  interface Evidence { id: number; title: string; date: string; fact: string }
+  interface Proposal {
+    id: number; title: string; revision: number; marked: boolean; stale: boolean; caution?: string;
+    events: Evidence[]; before: number[] | null;
+    target: number; target_title: string; target_events: Evidence[] | null;
+    preview: {
+      action: string; reason: string; evidence: number[] | null;
+      move: number[] | null; shared: number[] | null; dependent: number[] | null; keys: number[] | null;
+    };
+  }
+  const queue = byId<HTMLDetailsElement>('library-proposals');
+  const actions: Record<string, string> = {
+    split: tr('Разделить', 'Razdvojiti'), move: tr('Перенести', 'Premestiti'),
+    merge: tr('Объединить', 'Spojiti'), manual: tr('Проверить вручную', 'Proveriti ručno'),
+    keep: tr('Оставить', 'Zadržati')
+  };
+  const markedLabel = tr('Отмеченные', 'Označene');
+  const controlLabel = tr('Контроль', 'Kontrola');
+  const staleLabel = tr('Версия изменилась', 'Verzija se promenila');
+  const queueLabel = node('summary', tr('Предложения AI', 'Predlozi AI'));
+  const queueStatus = node('p', '', 'topics-meta');
+  queueStatus.setAttribute('role', 'status');
+  const queueResults = node('div');
+  const filters = node('div', '', 'topics-filter');
+  function queueFilter(all: string, options: Record<string, string>) {
+    const input = node('select', '', 'admin-input');
+    input.setAttribute('aria-label', all);
+    input.add(new Option(all, ''));
+    for (const [value, label] of Object.entries(options)) input.add(new Option(label, value));
+    input.onchange = renderQueue;
+    filters.append(input);
+    return input;
+  }
+  const actionFilter = queueFilter(tr('Все действия', 'Sve radnje'), actions);
+  const groupFilter = queueFilter(tr('Обе группы', 'Obe grupe'), { marked: markedLabel, control: controlLabel });
+  const versionFilter = queueFilter(tr('Все версии', 'Sve verzije'), { stale: staleLabel, current: tr('Актуальные', 'Aktuelne') });
+  const reloadQueue = node('button', tr('Обновить предложения', 'Osveži predloge'), 'btn btn--secondary');
+  reloadQueue.type = 'button';
+  reloadQueue.onclick = loadQueue;
+  filters.append(reloadQueue);
+  queue.append(queueLabel, node('p', tr('Только просмотр. Предложения относятся к отдельному снимку библиотеки. Фильтры ниже по странице на него не влияют.',
+    'Samo pregled. Predlozi se odnose na poseban presek biblioteke. Filteri ispod ne utiču na njega.')), filters, queueStatus, queueResults);
+  let proposals: Proposal[] = [];
+  function proposalCard(p: Proposal) {
+    const v = p.preview;
+    const card = node('details', '', 'topics-entry');
+    const summary = node('summary');
+    summary.append(node('strong', actions[v.action]), ' · ' + p.title);
+    if (p.stale) summary.append(node('strong', ' · ' + staleLabel));
+    card.append(summary);
+    const link = (id: number, title: string) => {
+      const a = node('a', '#' + id + ' ' + title);
+      a.href = '#library/' + id;
+      return a;
+    };
+    const meta = node('p', '', 'topics-meta');
+    meta.append(link(p.id, tr('Открыть сюжет', 'Otvori temu')), ' · v' + p.revision + ' · ' + (p.marked ? markedLabel : controlLabel));
+    card.append(meta);
+    if (p.caution) {
+      summary.append(' · ' + tr('Есть замечание', 'Napomena'));
+      card.append(node('strong', tr('При сверке источников', 'Provera izvora')), node('p', p.caution));
+    }
+    card.append(node('strong', tr('Предложение AI', 'Predlog AI')), node('p', v.reason));
+    if (p.stale) card.append(node('strong', tr('Предложение устарело. Сверьте события с текущей версией.', 'Predlog je zastareo. Uporedite događaje sa aktuelnom verzijom.')));
+    const changed = ['merge', 'move', 'split'].includes(v.action);
+    const moved = new Set([...(v.move || []), ...(v.dependent || [])]);
+    const before = node('section');
+    const after = node('section');
+    before.append(node('strong', tr('Сейчас в снимке', 'Trenutno u preseku')));
+    after.append(node('strong', tr('После предлагаемого изменения', 'Posle predložene promene')));
+    const ids = (items: number[]) => items.map(i => '#' + i).join(', ') || '—';
+    const retained: number[] = [], transferred: number[] = [];
+    function source(item: Evidence, original: boolean) {
+      const entry = node('li');
+      const a = node('a', '#' + item.id + ' · ' + item.title);
+      a.href = '/article/' + item.id + '?locale=ru';
+      const labels = [item.date];
+      if (original && p.before?.includes(item.id)) labels.push(tr('ключевое', 'ključno'));
+      if (original && v.evidence?.includes(item.id)) labels.push(tr('основание', 'dokaz'));
+      entry.append(node('div', labels.join(' · '), 'topics-meta'), a);
+      if (item.fact) entry.append(node('div', item.fact));
+      return entry;
+    }
+    const list = node('ol');
+    for (const item of p.events) {
+      list.append(source(item, true));
+      const move = v.action === 'merge' || moved.has(item.id);
+      if (!move) retained.push(item.id);
+      if (move || v.shared?.includes(item.id)) transferred.push(item.id);
+    }
+    before.append(list);
+    if (p.target) {
+      before.append(link(p.target, p.target_title));
+      const other = node('ol');
+      for (const item of p.target_events || []) other.append(source(item, false));
+      before.append(other);
+    }
+    if (changed) {
+      after.append(node('p', v.action === 'merge' ? tr('Отдельная карточка закроется', 'Posebna kartica bi se zatvorila') :
+        tr('Останутся в исходном сюжете', 'Ostaju u prvobitnoj temi') + ' · ' + ids(retained)));
+      after.append(p.target ? link(p.target, p.target_title) : node('strong', tr('Новый сюжет', 'Nova tema')));
+      after.append(node('p', tr('Добавятся', 'Dodaju se') + ' · ' + ids(transferred)));
+      if (v.shared?.length) after.append(node('p', tr('Общие источники', 'Zajednički izvori') + ' · ' + ids(v.shared)));
+      if (v.dependent?.length) after.append(node('p', tr('Зависимые продолжения', 'Povezani nastavci') + ' · ' + ids(v.dependent)));
+      if (v.keys?.length) after.append(node('p', tr('Пересмотреть ключевые события', 'Proveriti ključne događaje') + ' · ' + ids(v.keys)));
+      after.append(node('p', tr('Введение, статус и короткую версию затронутых сюжетов потребуется отредактировать.', 'Treba urediti uvod, status i kratku verziju zahvaćenih tema.')));
+    } else {
+      after.append(node('p', tr('Состав сюжета без изменений.', 'Sastav teme ostaje isti.')));
+    }
+    const columns = node('div', '', 'proposal-columns');
+    columns.append(before, after);
+    card.append(columns);
+    return card;
+  }
+  function renderQueue() {
+    const visible = proposals.filter(p => (!actionFilter.value || actionFilter.value === p.preview.action) &&
+      (!groupFilter.value || groupFilter.value === (p.marked ? 'marked' : 'control')) &&
+      (!versionFilter.value || versionFilter.value === (p.stale ? 'stale' : 'current')));
+    queueStatus.textContent = proposals.length ? tr('Показано ', 'Prikazano ') + visible.length + ' / ' + proposals.length :
+      tr('Предложений пока нет.', 'Još nema predloga.');
+    queueResults.replaceChildren(...visible.map(proposalCard));
+  }
+  async function loadQueue() {
+    if (reloadQueue.disabled) return;
+    for (const input of [actionFilter, groupFilter, versionFilter]) input.disabled = true;
+    reloadQueue.disabled = true;
+    filters.hidden = true;
+    queueResults.replaceChildren();
+    queueStatus.textContent = tr('Загрузка…', 'Učitavanje…');
+    try {
+      const response = await fetch(libraryAPI + '?group=proposals', { cache: 'no-store', credentials: 'same-origin' });
+      if (!response.ok) throw new Error();
+      proposals = await response.json();
+      if (!Array.isArray(proposals)) throw new Error();
+      renderQueue();
+      for (const input of [actionFilter, groupFilter, versionFilter]) input.disabled = false;
+    } catch {
+      queueStatus.textContent = tr('Не удалось загрузить предложения.', 'Učitavanje predloga nije uspelo.');
+      proposals = [];
+    } finally {
+      reloadQueue.disabled = false;
+      filters.hidden = false;
+    }
+  }
+  queue.ontoggle = () => { if (queue.open) void loadQueue(); };
+
   function openMode(event?: HashChangeEvent) {
     const current = location.hash === '#current';
     const route = /^#library(?:\/([^?]*))?(?:\?(.*))?$/.exec(location.hash);
     const archive = location.hash === '#archive' || Boolean(route);
+    queue.hidden = !route || route[1] !== undefined;
+    if (queue.hidden) queue.open = false;
     byId('topics-current').hidden = !current;
     byId('topics-pilot').hidden = current;
     byId('topic-mode-current').setAttribute('aria-current', current ? 'location' : 'false');

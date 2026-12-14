@@ -466,3 +466,16 @@ body.admin-body {
 .pilot-timeline p { margin: .35rem 0; line-height: 1.55; }
 .pilot-corrected p { color: var(--text-secondary); text-decoration: line-through; }
 .topics-detail.library-single { grid-column: 1 / -1; width: 100%; max-width: 52rem; margin-inline: auto; }
+
+#library-proposals { padding: 1rem; overflow-wrap: anywhere; }
+#library-proposals .topics-filter > * { flex: 1 1 10rem; min-width: 0; max-width: 100%; }
+#library-proposals .topics-filter[hidden] { display: none; }
+.proposal-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+    gap: 1rem;
+    margin-block: 1rem;
+}
+.proposal-columns section { min-width: 0; }
+.proposal-columns ol { padding-inline-start: 1.4rem; }
+.proposal-columns li { margin-block: .8rem; }

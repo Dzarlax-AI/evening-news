@@ -48,3 +48,21 @@ func libraryRecoveryMigration() migration {
 		},
 	}
 }
+
+//go:embed sql/036.sql
+var libraryProposalsSQL string
+
+func libraryProposalsMigration() migration {
+	return migration{
+		ID:          "036_library_proposals",
+		Description: "Store read-only review proposals for exact story revisions",
+		Needed: func(ctx context.Context, tx pgx.Tx) (bool, error) {
+			var missing bool
+			err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='story_library_proposals')`).Scan(&missing)
+			return missing, err
+		},
+		Apply: func(ctx context.Context, tx pgx.Tx) (map[string]any, error) {
+			return map[string]any{"library_proposals": true}, schemaSQL(ctx, tx, libraryProposalsSQL)
+		},
+	}
+}

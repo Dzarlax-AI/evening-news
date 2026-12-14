@@ -19,6 +19,10 @@ func parseLibraryQuery(raw, pathID string) (storylibrary.Query, bool) {
 	if err != nil {
 		return q, false
 	}
+	if pathID == "" && len(params) == 1 && len(params["group"]) == 1 && params.Get("group") == "proposals" {
+		q.Group = "proposals"
+		return q, true
+	}
 	if pathID != "" {
 		q.ID, err = strconv.ParseInt(pathID, 10, 64)
 		if err != nil || q.ID < 1 || pathID[0] == '+' {
@@ -77,7 +81,13 @@ func (s *Server) storyLibraryRead(w http.ResponseWriter, r *http.Request) {
 		reject(w, 503, "Library unavailable")
 		return
 	}
-	data, err := storylibrary.Report(r.Context(), s.Pool, query)
+	var data []byte
+	var err error
+	if query.Group == "proposals" {
+		data, err = storylibrary.Proposals(r.Context(), s.Pool)
+	} else {
+		data, err = storylibrary.Report(r.Context(), s.Pool, query)
+	}
 	if err != nil {
 		rejectLibrary(w, err)
 		return

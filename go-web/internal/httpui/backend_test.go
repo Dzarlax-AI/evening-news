@@ -568,6 +568,11 @@ func TestStoryLibraryAdmin(t *testing.T) {
 		path, body, token, origin string
 		want                      int
 	}{
+		{"?group=proposals", "", "", "", 401},
+		{"?group=proposals", "", reader, "", 403},
+		{"?group=proposals", "", token, "", 200},
+		{"?group=proposals&q=x", "", token, "", 422},
+		{"/9?group=proposals", "", token, "", 422},
 		{"", "", "", "", 401}, {"/9", "", "", "", 401}, {"/9/review", review, "", "", 401},
 		{"", "", reader, "", 403}, {"/9/review", review, reader, "", 403},
 		{"/9/review", review, token, "https://other.example", 403},
@@ -615,11 +620,15 @@ func TestStoryLibraryAdmin(t *testing.T) {
 			if ops.id != 9 || ops.query != "as_of=2026-03-01" {
 				t.Error("wrong snapshot")
 			}
+		} else if tc.path == "?group=proposals" {
+			if ops.id != 0 || ops.query != "group=proposals" {
+				t.Fatal("wrong proposals")
+			}
 		} else if ops.id != 0 || ops.query != "from=2026-01-01&group=revived&offset=25&q=a%26b&to=2026-02-01" {
 			t.Error("wrong search")
 		}
 	}
-	if ops.calls != 3 {
+	if ops.calls != 4 {
 		t.Fatalf("unexpected calls %d", ops.calls)
 	}
 }

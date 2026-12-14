@@ -15,6 +15,10 @@ func TestStoryLibraryAccess(t *testing.T) {
 		want                      int
 	}{
 		{"other", "GET", "", "", 401},
+		{"other", "GET", "?group=proposals", "", 401},
+		{"test", "GET", "?group=proposals", "", 503},
+		{"test", "GET", "?group=proposals&from=2026-01-01", "", 422},
+		{"test", "GET", "/3?group=proposals", "", 422},
 		{"other", "POST", "/2/review", body, 401},
 		{"test", "POST", "/2", body, 405},
 		{"test", "GET", "/2/review", "", 405},
