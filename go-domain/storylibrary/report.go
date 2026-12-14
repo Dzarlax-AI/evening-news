@@ -29,24 +29,26 @@ type reference struct {
 }
 
 type reportPage struct {
-	RunID       int64          `json:"run_id"`
-	Current     bool           `json:"current_run"`
-	State       string         `json:"state"`
-	StartedAt   *time.Time     `json:"started_at,omitempty"`
-	EndsAt      *time.Time     `json:"ends_at,omitempty"`
-	Through     *time.Time     `json:"through,omitempty"`
-	Processed   int64          `json:"processed"`
-	Total       int64          `json:"total"`
-	Approximate int64          `json:"approximate"`
-	Calls       int64          `json:"calls"`
-	CostUSD     float64        `json:"cost_usd"`
-	LimitUSD    int            `json:"limit_usd"`
-	Reason      string         `json:"reason"`
-	Topics      []cardView     `json:"topics"`
-	Group       string         `json:"group"`
-	Offset      int64          `json:"offset"`
-	Counts      map[string]int `json:"counts"`
-	Links       []reference    `json:"links"`
+	RunID        int64          `json:"run_id"`
+	Current      bool           `json:"current_run"`
+	State        string         `json:"state"`
+	StartedAt    *time.Time     `json:"started_at,omitempty"`
+	EndsAt       *time.Time     `json:"ends_at,omitempty"`
+	Through      *time.Time     `json:"through,omitempty"`
+	Processed    int64          `json:"processed"`
+	Total        int64          `json:"total"`
+	Approximate  int64          `json:"approximate"`
+	Calls        int64          `json:"calls"`
+	ConfirmedUSD float64        `json:"confirmed_usd"`
+	ReservedUSD  float64        `json:"reserved_usd"`
+	CostUSD      float64        `json:"cost_usd"`
+	LimitUSD     int            `json:"limit_usd"`
+	Reason       string         `json:"reason"`
+	Topics       []cardView     `json:"topics"`
+	Group        string         `json:"group"`
+	Offset       int64          `json:"offset"`
+	Counts       map[string]int `json:"counts"`
+	Links        []reference    `json:"links"`
 }
 
 type record struct {
@@ -90,12 +92,12 @@ func Report(ctx context.Context, pool *pgxpool.Pool, q Query) (json.RawMessage, 
 	defer tx.Rollback(ctx)
 	p := reportPage{State: "off", LimitUSD: 20, Topics: []cardView{}, Links: []reference{}}
 	var stopped, finished, live bool
-	var nano int64
+	var nano, reserved int64
 	err = tx.QueryRow(ctx, `SELECT r.id,current_run,live,started_at,ends_at,through_at,stopped,finished,reason,
-	processed,total,approximate,counted.calls,counted.nano
+	processed,total,approximate,counted.calls,counted.nano,counted.held
 	FROM (SELECT * FROM story_library_runs WHERE NOT abandoned ORDER BY current_run DESC,id DESC LIMIT 1) r
-	CROSS JOIN LATERAL (SELECT count(*) calls,coalesce(sum(nano),0)::bigint nano FROM story_library_calls WHERE run_id=r.id) counted`).
-		Scan(&p.RunID, &p.Current, &live, &p.StartedAt, &p.EndsAt, &p.Through, &stopped, &finished, &p.Reason, &p.Processed, &p.Total, &p.Approximate, &p.Calls, &nano)
+	CROSS JOIN LATERAL (SELECT count(*) calls,coalesce(sum(nano),0)::bigint nano, coalesce(sum(nano) FILTER(WHERE unknown),0)::bigint held FROM story_library_calls WHERE run_id=r.id) counted`).
+		Scan(&p.RunID, &p.Current, &live, &p.StartedAt, &p.EndsAt, &p.Through, &stopped, &finished, &p.Reason, &p.Processed, &p.Total, &p.Approximate, &p.Calls, &nano, &reserved)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
@@ -109,6 +111,8 @@ func Report(ctx context.Context, pool *pgxpool.Pool, q Query) (json.RawMessage, 
 	default:
 		p.State = "running"
 	}
+	p.ReservedUSD = float64(reserved) / 1e9
+	p.ConfirmedUSD = float64(nano-reserved) / 1e9
 	p.CostUSD = float64(nano) / 1e9
 	var cutoff *time.Time
 	if !q.Before.IsZero() {

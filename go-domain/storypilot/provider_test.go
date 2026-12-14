@@ -206,3 +206,17 @@ func TestPilotProviderTimeoutReservesInFull(t *testing.T) {
 		t.Fatal("ambiguous timeout was not charged exactly once")
 	}
 }
+
+func TestLibraryUncertainCodes(t *testing.T) {
+	for status, want := range map[int]string{502: "gateway", 503: "gateway", 504: "gateway", 403: "blocked", 429: "blocked", 200: "usage"} {
+		p, b := mockProvider(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status); _, _ = io.WriteString(w, "{}") })
+		var got string
+		p.Uncertain = func(_ context.Context, _ int64, code string) error { got = code; return errWire }
+		if !errors.Is(mockAsk(p, &struct{}{}), errWire) || got != want || b.requests != 1 || b.settlements != 0 {
+			t.Fatal(status, got)
+		}
+	}
+	if transportFailure(io.ErrUnexpectedEOF) != "lost_response" || transportFailure(context.DeadlineExceeded) != "timeout" || transportFailure(context.Canceled) != "blocked" {
+		t.Fatal("transport classification")
+	}
+}

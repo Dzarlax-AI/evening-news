@@ -28,9 +28,11 @@ var (
 // Provider resolves credentials and reserves a durable budget before each call.
 // Costs use billionths of a US dollar. No retries or cross-provider fallback.
 type Provider struct {
-	Key       func(context.Context) (string, error)
-	Reserve   func(ctx context.Context, kind string, maxNano int64) (int64, error)
-	Finish    func(ctx context.Context, id int64, usedNano int64, inputTokens, outputTokens int64, unknown bool) error
+	Key     func(context.Context) (string, error)
+	Reserve func(ctx context.Context, kind string, maxNano int64) (int64, error)
+	Finish  func(ctx context.Context, id int64, usedNano int64, inputTokens, outputTokens int64, unknown bool) error
+	// Uncertain optionally persists the reason for an unpriced attempt.
+	Uncertain func(context.Context, int64, string) error
 	transport http.RoundTripper
 }
 
@@ -49,6 +51,7 @@ type providerUsage struct {
 }
 
 type providerResult struct {
+	failure  string
 	rejected bool
 	Tier     string          `json:"service_tier"`
 	Model    string          `json:"model"`
@@ -133,6 +136,16 @@ func (p *Provider) send(ctx context.Context, model string, payload any, maxToken
 		}
 		return empty, errConfig
 	}
+	if !known && p.Uncertain != nil {
+		code := result.failure
+		if code == "" {
+			code = "usage"
+		}
+		if err = p.Uncertain(settle, id, code); err != nil {
+			return empty, err
+		}
+		return empty, errWire
+	}
 	if err = p.Finish(settle, id, nano, in, out, !known); err != nil {
 		return empty, err
 	}
@@ -142,22 +155,40 @@ func (p *Provider) send(ctx context.Context, model string, payload any, maxToken
 	return result, nil
 }
 
+func transportFailure(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "lost_response"
+	default:
+		return "blocked"
+	}
+}
+
 func callOnce(client *http.Client, req *http.Request) providerResult {
 	resp, err := client.Do(req)
 	if err != nil {
-		return providerResult{}
+		return providerResult{failure: transportFailure(err)}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
 		return providerResult{rejected: true}
 	}
+	switch resp.StatusCode {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return providerResult{failure: "gateway"}
+	}
 	if resp.StatusCode != http.StatusOK {
-		return providerResult{}
+		return providerResult{failure: "blocked"}
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxWireBytes+1))
 	var result providerResult
-	if err != nil || len(b) > maxWireBytes || json.Unmarshal(b, &result) != nil {
-		return providerResult{}
+	if err != nil {
+		return providerResult{failure: transportFailure(err)}
+	}
+	if len(b) > maxWireBytes || json.Unmarshal(b, &result) != nil {
+		return providerResult{failure: "blocked"}
 	}
 	return result
 }

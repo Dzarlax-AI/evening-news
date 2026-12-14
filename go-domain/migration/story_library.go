@@ -30,3 +30,21 @@ func storyLibraryMigration() migration {
 		},
 	}
 }
+
+//go:embed sql/035.sql
+var libraryRecoverySQL string
+
+func libraryRecoveryMigration() migration {
+	return migration{
+		ID:          "035_library_recovery",
+		Description: "Track terminal library attempts without releasing uncertain charges",
+		Needed: func(ctx context.Context, tx pgx.Tx) (bool, error) {
+			var missing bool
+			err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='story_library_calls' AND column_name='failure_code')`).Scan(&missing)
+			return missing, err
+		},
+		Apply: func(ctx context.Context, tx pgx.Tx) (map[string]any, error) {
+			return map[string]any{"library_recovery": true}, schemaSQL(ctx, tx, libraryRecoverySQL)
+		},
+	}
+}

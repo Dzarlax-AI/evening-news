@@ -35,7 +35,7 @@ func TestStoryLibraryOperator(t *testing.T) {
 	exec("CREATE SCHEMA " + schema)
 	defer func() { exec("ROLLBACK; DROP SCHEMA " + schema + " CASCADE") }()
 	exec("SET search_path=" + schema + ",pg_catalog")
-	exec(strings.ReplaceAll(storyArchiveSQL+storyLibrarySQL, "__SCHEMA_Q__", schema))
+	exec(strings.ReplaceAll(storyArchiveSQL+storyLibrarySQL+libraryRecoverySQL, "__SCHEMA_Q__", schema))
 	runID := "1"
 	resumeAction := "checkpoint"
 	script := func(action, cutoff string, allow bool) {

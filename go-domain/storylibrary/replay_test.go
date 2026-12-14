@@ -108,7 +108,7 @@ func TestLibraryCheckpoint(t *testing.T) {
 	}
 	exec("CREATE SCHEMA " + schema)
 	defer exec("DROP SCHEMA " + schema + " CASCADE")
-	raw, err := os.ReadFile("../migration/sql/034.sql")
+	raw, err := libraryDDL(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,4 +232,17 @@ func TestFourStoryRecallAcrossYears(t *testing.T) {
 			t.Errorf("missed isolated story %d", i)
 		}
 	}
+}
+
+func libraryDDL(t *testing.T) ([]byte, error) {
+	t.Helper()
+	var ddl []byte
+	for _, name := range []string{"034", "035"} {
+		raw, e := os.ReadFile("../migration/sql/" + name + ".sql")
+		if e != nil {
+			return nil, e
+		}
+		ddl = append(ddl, raw...)
+	}
+	return ddl, nil
 }

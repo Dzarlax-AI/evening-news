@@ -58,7 +58,7 @@ func point(a storypilot.Article, v []float32) topicshadow.LibraryPoint {
 
 func (r *run) restore(ctx context.Context, idx index) error {
 	var unknown bool
-	if err := r.pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM story_library_calls WHERE run_id=$1 AND unknown)", r.id).Scan(&unknown); err != nil {
+	if err := r.pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM story_library_calls WHERE run_id=$1 AND unknown AND "+unresolved+")", r.id).Scan(&unknown); err != nil {
 		return err
 	}
 	if unknown {
@@ -272,7 +272,9 @@ func (r *run) step(ctx context.Context, idx index, embed embedFunc, ask storypil
 		}
 		r.op = fmt.Sprintf("classify:%d", a.ID)
 		v, err = r.classify(ctx, ask, a, neighbors)
-		if storypilot.LibraryInvalid(err) {
+		if errors.Is(err, errReview) {
+			v = verdict{Decision: storypilot.Decision{Kind: "context", Review: true, Reason: "Ответ AI не подтверждён. Нужна ручная проверка."}}
+		} else if storypilot.LibraryInvalid(err) {
 			v = verdict{Decision: storypilot.Decision{Kind: "context", Review: true, Reason: "Ответ не прошёл проверку формата."}}
 		} else if err != nil {
 			return err

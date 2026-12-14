@@ -20,7 +20,7 @@ FOR UPDATE;
 DO $verify$
 BEGIN
  IF NOT EXISTS (SELECT FROM library_resume)
- OR EXISTS (SELECT FROM story_library_calls c JOIN library_resume r ON r.id=c.run_id WHERE c.unknown)
+ OR EXISTS (SELECT FROM story_library_calls c JOIN library_resume r ON r.id=c.run_id WHERE c.unknown AND coalesce(failure_code,'') NOT IN ('timeout','lost_response','gateway','operator'))
  OR EXISTS (SELECT FROM library_resume r WHERE r.approve AND
    (SELECT count(*) FROM story_library_items i WHERE i.run_id=r.id AND i.seq BETWEEN 1 AND 100
     AND i.indexed AND i.decision IS NOT NULL AND i.embedding IS NOT NULL)<>100) THEN

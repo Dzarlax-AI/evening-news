@@ -265,6 +265,8 @@
     reason?: string;
     processed: number;
     calls: number;
+    confirmed_usd?: number;
+    reserved_usd?: number;
     cost_usd: number;
     limit_usd: number;
     topics: Story[] | null;
@@ -350,7 +352,7 @@
     const archive = 'counts' in data ? data : undefined;
     const cutoff = Math.min(instant(data.ends_at), Date.now());
     const lag = Math.max(0, Math.round((cutoff - instant(data.through)) / 60000));
-    const money = (amount: number) => Number.isFinite(amount) ? '$' + amount.toFixed(4) : '—';
+    const money = (amount: number, digits = 4) => Number.isFinite(amount) ? '$' + amount.toFixed(digits) : '—';
     const indicators = [
       [tr('Начало · Белград', 'Početak · Beograd'), moment(data.started_at)],
       [tr('Окончание · Белград', 'Kraj · Beograd'), moment(data.ends_at)],
@@ -358,8 +360,12 @@
       archive ? [libraryMode ? tr('Всего статей', 'Ukupno članaka') : tr('Всего в архиве', 'Ukupno u arhivi'), String(archive.total)] :
         [tr('Возраст выборки', 'Starost upita'), Number.isFinite(lag) ? lag + tr(' мин', ' min') : '—'],
       [tr('Статьи / вызовы AI', 'Članci / AI pozivi'), (data.processed || 0) + ' / ' + (data.calls || 0)],
-      [tr('Расходы / лимит', 'Trošak / limit'), money(data.cost_usd) + ' / ' + money(data.limit_usd)],
+      [libraryMode ? tr('С резервом / лимит', 'Sa rezervom / limit') : tr('Расходы / лимит', 'Trošak / limit'), money(data.cost_usd) + ' / ' + money(data.limit_usd)],
     ];
+    if (libraryMode && data.confirmed_usd !== undefined && data.reserved_usd !== undefined) {
+      indicators.push([tr('Подтверждено', 'Potvrđeno'), money(data.confirmed_usd)],
+        [tr('В резерве', 'Rezervisano'), money(data.reserved_usd, 9)]);
+    }
     stats.replaceChildren();
     for (const [label, value] of indicators) {
       const pair = node('div');
