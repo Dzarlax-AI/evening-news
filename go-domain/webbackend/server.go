@@ -39,6 +39,7 @@ type Server struct {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /internal/web/v1/story-edition", s.publicStoryEdition)
 	mux.HandleFunc("GET /internal/web/v1/topics/pilot", s.storyPilotRead)
 	mux.HandleFunc("GET /internal/web/v1/topics/archive", s.storyArchiveRead)
 	mux.HandleFunc("GET /internal/web/v1/topics/library", s.storyLibraryRead)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"html/template"
 	"net/http"
 	"strings"
 	"testing"
@@ -230,6 +231,31 @@ func assertJSONKeys(t *testing.T, got map[string]any, expected ...string) {
 	for _, key := range expected {
 		if _, ok := got[key]; !ok {
 			t.Fatalf("JSON keys %v; missing %q", got, key)
+		}
+	}
+}
+
+func TestDigestSourcesGroupInHTMLOnly(t *testing.T) {
+	story := DigestStoryView{Sources: []DigestSourceView{
+		{Name: "Сербия ТГ", Title: "First", URL: "https://example.org/1"},
+		{Name: "Studenti", URL: "https://example.org/2"},
+		{Name: "Сербия ТГ", Title: "Third", URL: "https://example.org/3"},
+	}}
+	tpl, err := template.New("digest.html").Funcs(template.FuncMap{"paragraphs": func(s string) []string { return []string{s} }}).ParseFiles("../../templates/public/digest.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var html strings.Builder
+	if err = tpl.ExecuteTemplate(&html, "digest-source-links", story.SourceGroups()); err != nil {
+		t.Fatal(err)
+	}
+	result := html.String()
+	if len(story.Sources) != 3 || strings.Count(result, "Сербия ТГ") != 1 || !strings.Contains(result, "Сербия ТГ (2)") || !strings.Contains(result, ">Studenti</a>") {
+		t.Fatal(result)
+	}
+	for _, source := range story.Sources {
+		if strings.Count(result, source.URL) != 1 {
+			t.Fatal(result)
 		}
 	}
 }
