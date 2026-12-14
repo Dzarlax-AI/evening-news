@@ -352,7 +352,7 @@
     const archive = 'counts' in data ? data : undefined;
     const cutoff = Math.min(instant(data.ends_at), Date.now());
     const lag = Math.max(0, Math.round((cutoff - instant(data.through)) / 60000));
-    const money = (amount: number) => Number.isFinite(amount) ? '$' + amount.toFixed(4) : '—';
+    const money = (amount: number, digits = 4) => Number.isFinite(amount) ? '$' + amount.toFixed(digits) : '—';
     const indicators = [
       [tr('Начало · Белград', 'Početak · Beograd'), moment(data.started_at)],
       [tr('Окончание · Белград', 'Kraj · Beograd'), moment(data.ends_at)],
@@ -364,7 +364,7 @@
     ];
     if (libraryMode && data.confirmed_usd !== undefined && data.reserved_usd !== undefined) {
       indicators.push([tr('Подтверждено', 'Potvrđeno'), money(data.confirmed_usd)],
-        [tr('В резерве', 'Rezervisano'), money(data.reserved_usd)]);
+        [tr('В резерве', 'Rezervisano'), money(data.reserved_usd, 9)]);
     }
     stats.replaceChildren();
     for (const [label, value] of indicators) {
