@@ -317,7 +317,13 @@ func TestBaselineLatestCannotRollBack(t *testing.T) {
 			if id == 2 && pending {
 				status, conclusion = "in_progress", ""
 			}
-			json.NewEncoder(w).Encode(workflowRun{ID: id, HeadSHA: rev, HeadBranch: "main", Event: "workflow_dispatch", Status: status, Conclusion: conclusion, Path: mainWorkflow, Repository: repository{10, "owner/repo"}, HeadRepository: repository{10, "owner/repo"}})
+			// The older publication came from a manual dispatch, the newer one
+			// from a merge push: both are trusted baselines.
+			event := "workflow_dispatch"
+			if id == 2 {
+				event = "push"
+			}
+			json.NewEncoder(w).Encode(workflowRun{ID: id, HeadSHA: rev, HeadBranch: "main", Event: event, Status: status, Conclusion: conclusion, Path: mainWorkflow, Repository: repository{10, "owner/repo"}, HeadRepository: repository{10, "owner/repo"}})
 		case strings.HasSuffix(r.URL.Path, "/actions/artifacts/2/zip"):
 			w.Write(data)
 		default:

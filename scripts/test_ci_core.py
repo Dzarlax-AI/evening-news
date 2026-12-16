@@ -87,7 +87,9 @@ class CoreTests(unittest.TestCase):
         for i, target in enumerate(ci.TARGETS, 1):
             old["images"][target] = {"repository": "fixture/" + target, "revision": base,
                 "platform": "linux/amd64", "imageID": "sha256:" + str(i) * 64,
-                "digest": "sha256:" + str(i + 3) * 64, "sourceFingerprint": fps[target], "origin": "reused"}
+                "digest": "sha256:" + str(i + 3) * 64, "origin": "reused",
+                # The selected executor changed since the published baseline.
+                "sourceFingerprint": "f" * 64 if target == "executor" else fps[target]}
             images[ci.TAGS[target]] = {k: old["images"][target][k] for k in ("imageID", "platform", "revision")}
             images["ghcr.io/" + old["images"][target]["repository"] + "@" + old["images"][target]["digest"]] = copy.deepcopy(images[ci.TAGS[target]])
             if target == "executor" or unavailable:
@@ -189,6 +191,23 @@ class CoreTests(unittest.TestCase):
         result = ci.reconcile_fingerprints(impact, baseline)
         self.assertEqual(result["targets"], ["executor"])
         self.assertTrue(result["integration_required"])
+
+    def test_unchanged_fingerprint_reuses_published_image_despite_full_fallback(self):
+        fingerprints = {t: "a" * 64 for t in ci.TARGETS}
+        fingerprints["web"] = "c" * 64
+        impact = {"targets": list(ci.TARGETS), "fallback_full": True, "integration_required": True,
+                  "source_fingerprints": fingerprints}
+        baseline = {"schemaVersion": 2, "images": {t: {"sourceFingerprint": "a" * 64} for t in ci.TARGETS}}
+        result = ci.reconcile_fingerprints(impact, baseline)
+        self.assertEqual(result["targets"], ["web"])
+        self.assertTrue(result["integration_required"])
+        for target in ("background", "executor"):
+            self.assertIn("baseline_catalog_fingerprint_unchanged", result["reasons"][target])
+
+    def test_legacy_baseline_keeps_path_selection(self):
+        impact = {"targets": list(ci.TARGETS), "source_fingerprints": {t: "a" * 64 for t in ci.TARGETS}}
+        result = ci.reconcile_fingerprints(copy.deepcopy(impact), {"schemaVersion": 1})
+        self.assertEqual(result["targets"], list(ci.TARGETS))
 
     def test_plan_summary_includes_final_fingerprint_reconciliation(self):
         with tempfile.TemporaryDirectory() as d:

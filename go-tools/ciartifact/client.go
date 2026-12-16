@@ -255,7 +255,9 @@ func (c *Client) trusted(repo, kind, head string, a artifact, current int64, all
 	if r.Event != "push" && r.Event != "workflow_dispatch" && !prException {
 		return r, fail("event_invalid")
 	}
-	if kind == "baseline" && r.Event != "workflow_dispatch" {
+	// Publication runs on merge pushes and on manual publish dispatches; both
+	// only upload release-images-<sha> from the main publish job.
+	if kind == "baseline" && r.Event != "workflow_dispatch" && r.Event != "push" {
 		return r, fail("event_invalid")
 	}
 	if !(r.Status == "completed" && r.Conclusion == "success") && !(currentRun && r.Status == "in_progress" && kind != "baseline") {

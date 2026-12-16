@@ -38,7 +38,9 @@ module tests or image build run; the stable `Core checks` job confirms that
 empty result.
 
 Manual dispatch accepts `publish`, `full_integration` and
-`bootstrap_fixture`. `publish` is effective only for exact `main`;
+`bootstrap_fixture`. `publish` is effective only for exact `main` and is
+needed only to retry or force a publication (a push to `main` already
+publishes);
 `full_integration` explicitly requests the reusable gate, and
 `bootstrap_fixture` explicitly allows one build when the fingerprinted
 extractor fixture is missing.
@@ -65,6 +67,15 @@ a module whose selection comes purely from Go package changes runs just the
 affected packages and their importers (see `packages` in
 [go-tools/ciimpact/README.md](../go-tools/ciimpact/README.md)); main and the
 pre-publication run always test whole modules.
+
+After path selection, a non-PR plan (and a PR candidate with a trusted
+baseline) is reconciled against the published v2 catalog: a core image whose
+source fingerprint differs from the published one is always selected, and a
+selected image whose source fingerprint equals the published one is dropped
+and reused from the registry (reason `baseline_catalog_fingerprint_unchanged`).
+This keeps an unclassified-input full fallback from rebuilding and republishing
+images whose inputs did not change; module tests and the integration gate keep
+the full selection.
 Secondary workflows retain specialized replay, browser, API, callback, native
 browser, and standalone architecture checks; they skip package-level race/vet
 work when the root matrix already covers that module.
@@ -183,18 +194,34 @@ closed.
 
 ## Publication
 
-Core publication is available only through `workflow_dispatch` on exact
-`refs/heads/main` with `publish=true`. It reuses a trusted exact-SHA candidate
+Core publication runs automatically on every push to `refs/heads/main`
+(normally a merged pull request), and also through `workflow_dispatch` on
+exact `refs/heads/main` with `publish=true`. Both paths go through the same
+gates. It reuses a trusted exact-SHA candidate
 when its impact plan and baseline match and requires a successful gate for its
 catalog key. Publication does not repeat the module tests, full gate or image
 build when those accepted artifacts are available. Only targets marked
-`built` are published; reused digests and revisions remain unchanged.
+`built` are published; reused digests and revisions remain unchanged. A push
+whose plan selects no core target (documentation, tests or unchanged image
+fingerprints) publishes nothing and emits no manifest. A published run uploads
+`release-images-<sha>`, which becomes the next baseline whether it came from a
+push or a dispatch. Deployment is not automatic: the server pins images by
+digest, taken from that manifest.
+
+All runs on `main` (pushes and dispatches) share one workflow concurrency
+group, so a second merge waits for the first run, including its publication,
+and then plans against the baseline that run published. A newer queued `main`
+run replaces an older queued one, since it contains the same commits; a
+replaced run shows as cancelled. A dispatch without `publish=true` can replace
+a queued push run in the same way; the next push or a `publish=true` dispatch
+then publishes those commits.
 
 The publisher has `packages: write` permission only in its own job. A global
 `core-image-publication` concurrency group serializes publication across
 different SHAs. While holding that lock, the publisher resolves the latest
 baseline again before the first push and before writing the final catalog. If
-the baseline moved, publication fails and needs a fresh candidate and gate;
+the baseline moved, publication fails and needs a fresh candidate and gate
+(re-run the whole workflow run, or dispatch `publish=true` on `main`);
 stale or ambiguous state blocks publication. Selected immutable SHA
 tags are checked before mutation. Existing tags are accepted only when their
 registry content can be reconciled to the exact accepted image identity; they

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish only changed, fully accepted core images from main
+        description: Publish changed, fully accepted core images from main (pushes to main publish automatically)
         type: boolean
         default: false
       full_integration:
@@ -23,10 +23,13 @@ permissions:
   contents: read
   actions: read
 
-# Serialize the entire exact-SHA candidate lifecycle, including simultaneous
-# merge and dispatch. Publication across different SHAs has its own lock below.
+# Pull requests serialize the exact-SHA candidate lifecycle. Every run on main
+# (merge push or dispatch) shares one group, so a later merge plans against the
+# baseline the earlier merge just published instead of failing as stale. A newer
+# queued main run replaces an older queued one; it covers the same commits.
+# Publication across different SHAs also has its own lock below.
 concurrency:
-  group: core-ci-${{ github.event.pull_request.head.sha || github.sha }}
+  group: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'core-ci-main' || format('core-ci-{0}', github.event.pull_request.head.sha || github.sha) }}
   cancel-in-progress: false
 
 env:
@@ -338,7 +341,7 @@ jobs:
 
   publish-reviewed-main:
     needs: [impact, core-checks, candidate, gate-reuse, full-integration]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && needs.impact.result == 'success' && needs.core-checks.result == 'success' && needs.candidate.result == 'success' && needs.impact.outputs.targets != '[]' && (needs.gate-reuse.outputs.found == 'true' || needs.full-integration.result == 'success') }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) && github.ref == 'refs/heads/main' && needs.impact.result == 'success' && needs.core-checks.result == 'success' && needs.candidate.result == 'success' && needs.impact.outputs.targets != '[]' && (needs.gate-reuse.outputs.found == 'true' || needs.full-integration.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
