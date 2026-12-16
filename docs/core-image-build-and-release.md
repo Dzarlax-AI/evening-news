@@ -105,7 +105,34 @@ contains either the verified mixed catalog or the complete isolated legacy
 bundle. Its origin remains a PR and cannot authorize publication. Candidate lookup
 verifies artifact provenance and reuses a main candidate only when the plan
 and baseline still match. The root workflow uses an exact-SHA concurrency
-group to prevent duplicate candidate lifecycles for the same head.
+group to prevent duplicate candidate lifecycles for the same head. The
+candidate job also looks up an existing successful gate for the exact catalog
+key (always none on a pull request), so no separate job sits between the
+candidate and the full gate.
+
+### Build layer cache
+
+The candidate build uses a BuildKit layer cache in GitHub Actions cache, one
+scope per image (`core-web`, `core-background`, `core-executor`). Only runs on
+`main` (merge pushes and dispatches) write it, with `mode=max`; pull requests
+read it and never write. The cache cannot change what is accepted or
+published:
+
+- It only lets BuildKit skip rebuilding a layer whose cache key (instruction,
+  build args including `REVISION`, input file checksums, resolved base-image
+  digest) already has a result. Base image tags are still resolved on every
+  build, so a moved tag invalidates the cache.
+- The candidate is still identified by the image IDs it produces. The gate
+  restores that saved archive and the publisher restores the same archive and
+  re-verifies every image ID before pushing, so acceptance and publication
+  use the same digest as before.
+- GitHub restricts a run on `main` to caches written from `main`. A pull
+  request (or a branch) can write only into its own ref's scope, which `main`
+  never reads, so a published image can only contain layers that reviewed
+  code produced. Pull-request candidates may read a PR-scoped entry, but they
+  are never eligible for publication.
+- Cache export errors are ignored (`ignore-error=true`); a missing or evicted
+  cache only means a full rebuild.
 
 ## Catalog and acceptance receipt
 

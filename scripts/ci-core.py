@@ -312,7 +312,31 @@ def build_core(targets, head):
     if len(set(targets)) != len(targets) or any(t not in TARGETS for t in targets):
         raise Failure("build_selection_invalid")
     env = dict(os.environ, REVISION=head, PLATFORM="linux/amd64")
-    run(["docker", "buildx", "bake", "-f", "docker-bake.hcl", "--set", "*.platform=linux/amd64", "--load", *targets], env=env)
+    run(["docker", "buildx", "bake", "-f", "docker-bake.hcl", "--set", "*.platform=linux/amd64", "--load",
+         *build_cache_args(targets), *targets], env=env)
+
+
+def build_cache_args(targets, mode=None):
+    """BuildKit layer cache flags, one GitHub Actions cache scope per image.
+
+    The cache only decides which layers BuildKit may skip rebuilding; the
+    candidate's identity is still the image ID it produces, which the gate
+    tests and the publisher re-verifies. ``readwrite`` is set by the workflow
+    for runs on main only; GitHub lets those read only caches written from
+    main, so an image built for publication can only reuse layers that
+    reviewed code produced. Pull requests read and never write.
+    """
+    mode = os.environ.get("NEWS_CI_BUILD_CACHE", "") if mode is None else mode
+    if mode not in ("", "read", "readwrite"):
+        raise Failure("build_cache_mode_invalid")
+    if not mode:
+        return []
+    args = []
+    for target in targets:
+        args += ["--set", target + ".cache-from=type=gha,scope=core-" + target]
+        if mode == "readwrite":
+            args += ["--set", target + ".cache-to=type=gha,mode=max,ignore-error=true,scope=core-" + target]
+    return args
 
 
 def build_fixture():

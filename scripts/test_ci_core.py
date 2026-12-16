@@ -263,6 +263,24 @@ class CoreTests(unittest.TestCase):
         with self.assertRaises(ci.Failure):
             ci.build_core(["executor", "untrusted"], "a" * 40)
 
+    def test_build_cache_is_scoped_per_image_and_written_only_on_request(self):
+        self.assertEqual(ci.build_cache_args(["web"], ""), [])
+        read = ci.build_cache_args(["web", "executor"], "read")
+        self.assertEqual(read, ["--set", "web.cache-from=type=gha,scope=core-web",
+                                "--set", "executor.cache-from=type=gha,scope=core-executor"])
+        self.assertFalse(any("cache-to" in a for a in read))
+        write = ci.build_cache_args(["background"], "readwrite")
+        self.assertIn("background.cache-to=type=gha,mode=max,ignore-error=true,scope=core-background", write)
+        self.assertFalse(any(a.startswith("*.") for a in write))
+        with self.assertRaises(ci.Failure):
+            ci.build_cache_args(["web"], "write-anything")
+        commands = []
+        with patch.dict(ci.os.environ, {"NEWS_CI_BUILD_CACHE": "read"}), \
+                patch.object(ci, "run", side_effect=lambda args, **kw: commands.append(list(args))):
+            ci.build_core(["executor"], "a" * 40)
+        self.assertIn("executor.cache-from=type=gha,scope=core-executor", commands[0])
+        self.assertEqual(commands[0][-1], "executor")
+
     def test_image_tag_replacement_is_rejected_before_gate(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)
