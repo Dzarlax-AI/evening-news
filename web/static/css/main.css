@@ -76,14 +76,19 @@
 .nav-menu a[aria-current="page"] { color: var(--text); background: var(--surface-2); }
 
 .nav-brand a { white-space: nowrap; }
+/* The brand is a flex box too, so the logo is centred like the menu. */
+.nav-brand { display: flex; align-items: center; align-self: stretch; }
 .nav-brand a { display: inline-flex; align-items: center; gap: 10px; }
 .brand-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
 /* Narrow phones keep room for the section links: the app icon stands in for the name. */
 @media (max-width: 480px) {
     .brand-full { display: none; }
     /* Logo, three sections, RU/SR and the theme button share one row. */
-    .navbar .nav-brand { padding-left: 10px; }
-    .navbar .nav-menu { padding-right: 6px; gap: 0; }
+    /* Same 12px from both screen edges. */
+    .navbar { padding: 0; }
+    .navbar .nav-container { padding: 0 12px; }
+    .navbar .nav-brand { padding-left: 0; }
+    .navbar .nav-menu { padding-right: 0; gap: 0; }
     .navbar .nav-menu a { padding: 6px 5px; font-size: 0.84rem; }
     .navbar .lang-switcher { margin-left: 4px; }
     .navbar .lang-switcher .lang-btn { padding: 3px 7px; }
