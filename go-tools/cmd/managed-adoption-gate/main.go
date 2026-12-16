@@ -47,7 +47,7 @@ func main() {
 
 func runMain() int {
 	outputDir := flag.String("output-dir", "", "private directory for a sanitized acceptance receipt")
-	major := flag.String("postgres-major", "17", "isolated PostgreSQL major version (17 or 18)")
+	major := flag.String("postgres-major", "18", "isolated PostgreSQL major version (18, or 17 for legacy installations)")
 	flag.Parse()
 	if flag.NArg() != 0 || *outputDir == "" || (*major != "17" && *major != "18") {
 		fmt.Fprintln(os.Stderr, "managed adoption gate failed: invalid arguments")

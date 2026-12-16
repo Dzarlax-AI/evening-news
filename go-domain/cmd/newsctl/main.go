@@ -28,11 +28,11 @@ func main() {
 	}
 }
 func layout() managedsetup.Layout {
-	return managedsetup.Layout{Setup: "/state/setup", Web: "/state/web", Domain: "/state/domain", Background: "/state/background", Extractor: "/state/extractor", Egress: "/state/egress", Postgres: "/state/pg", PostgresSecrets: "/state/postgres-secret", WebUID: 65532, DomainUID: 10001, BackgroundUID: 65532, ExtractorUID: 65532, EgressUID: 65532}
+	return managedsetup.Layout{Setup: "/state/setup", Web: "/state/web", Domain: "/state/domain", Background: "/state/background", Extractor: "/state/extractor", Egress: "/state/egress", Postgres: "/state/pg", LegacyPostgres: "/state/pg-legacy", PostgresSecrets: "/state/postgres-secret", WebUID: 65532, DomainUID: 10001, BackgroundUID: 65532, ExtractorUID: 65532, EgressUID: 65532}
 }
 func run(args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: newsctl prepare|provision|setup-token|backup|restore|resume|adopt")
+		return errors.New("usage: newsctl prepare|provision|setup-token|backup|restore|resume|adopt|upgrade-postgres")
 	}
 	l := layout()
 	switch args[0] {
@@ -64,6 +64,8 @@ func run(args []string) error {
 		return resetAdmin(context.Background(), l)
 	case "adopt":
 		return adoptionCommand(context.Background(), l, args[1:])
+	case "upgrade-postgres":
+		return upgradePostgresCommand(l, args[1:])
 	default:
 		return errors.New("unknown command")
 	}

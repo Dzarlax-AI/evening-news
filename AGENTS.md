@@ -17,6 +17,7 @@ make managed-up       # Prepare and start a fresh managed local installation
 make managed-token    # Issue a one-time first-administrator token
 make managed-logs
 make managed-stop     # Preserve persistent installation volumes
+make managed-postgres-upgrade # Copy a PostgreSQL 17 install into PostgreSQL 18; keeps the 17 volume
 make test             # All News Go modules
 make vet
 ```

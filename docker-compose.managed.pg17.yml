@@ -1,0 +1,19 @@
+# Keeps an existing PostgreSQL 17 managed installation on PostgreSQL 17 until
+# it is upgraded with `make managed-postgres-upgrade`. Never use it for a new
+# installation. Requires Docker Compose 2.24.4 or newer (`!override`).
+#
+#   docker compose -f docker-compose.managed.yml -f docker-compose.managed.pg17.yml up --build -d
+#
+# See docs/managed-postgres-upgrade.md.
+services:
+  setup:
+    volumes:
+      - managed_postgres:/state/pg:ro
+  migrate:
+    volumes:
+      - managed_postgres:/state/pg:ro
+  postgres:
+    image: postgres:17-alpine
+    volumes: !override
+      - managed_postgres:/var/lib/postgresql/data
+      - managed_postgres_secret:/run/news:ro

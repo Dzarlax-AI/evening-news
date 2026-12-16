@@ -220,13 +220,15 @@ services:
       retries: 3
 
   postgres:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     environment:
       POSTGRES_DB: newsdb
       POSTGRES_USER: newsuser
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # PostgreSQL 18 layout (PGDATA /var/lib/postgresql/18/docker). The old
+      # PostgreSQL 17 volume postgres_data is no longer mounted; see deploy/news/README.md.
+      - postgres18_data:/var/lib/postgresql
       - ./db/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
     ports:
       - "127.0.0.1:5432:5432"
@@ -255,13 +257,13 @@ services:
       retries: 3
 
   scheduler-postgres:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     environment:
       POSTGRES_DB: schedulerdb
       POSTGRES_USER: scheduler
       POSTGRES_PASSWORD: ${SCHEDULER_DB_PASSWORD:?Set SCHEDULER_DB_PASSWORD}
     volumes:
-      - scheduler_postgres_data:/var/lib/postgresql/data
+      - scheduler_postgres18_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U scheduler -d schedulerdb"]
       interval: 10s
@@ -270,8 +272,8 @@ services:
     restart: unless-stopped
 
 volumes:
-  postgres_data:
-  scheduler_postgres_data:
+  postgres18_data:
+  scheduler_postgres18_data:
   app_cache:
   executor_logs:
   app_backups:
