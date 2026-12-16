@@ -1,3 +1,3 @@
-{{define "extra-head"}}<link rel="stylesheet" href="/static/css/editorial.css"><link rel="stylesheet" href="/static/css/article-reader.css"><script src="/static/js/article-reader.js" defer></script>{{end}}
+{{define "extra-head"}}<link rel="stylesheet" href="{{asset "css/editorial.css"}}"><link rel="stylesheet" href="{{asset "css/article-reader.css"}}"><script src="{{asset "js/article-reader.js"}}" defer></script>{{end}}
 {{define "content"}}<div class="editorial-page article-page"><article class="editorial-shell"><a class="editorial-back" href="{{.LocalePrefix}}/">← {{if eq .Locale "sr-Latn"}}Na vesti{{else}}К ленте{{end}}</a><div class="modal-content">{{template "article-reader" .}}</div></article></div>{{end}}
 {{template "base" .}}
