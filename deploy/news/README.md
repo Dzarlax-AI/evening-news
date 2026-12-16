@@ -96,6 +96,15 @@ in a fresh database; create them after migration and before starting the
 background service. Their role templates default to schema `news`, so pass
 `news_schema=public` for this local profile.
 
+Both development databases run PostgreSQL 18 on the volumes `postgres18_data`
+and `scheduler_postgres18_data`. Earlier revisions used PostgreSQL 17 on
+`postgres_data` and `scheduler_postgres_data`; those volumes are no longer
+mounted and are left as they were, so a development stack started after the
+change begins with empty databases. To carry local data over, start a
+temporary `postgres:17-alpine` container on the old volume, dump it with
+`pg_dump`, and restore it into the new database with `psql`; remove the old
+volumes yourself when they are no longer needed.
+
 Start only the two local databases and run the one-shot migration:
 
 ```sh

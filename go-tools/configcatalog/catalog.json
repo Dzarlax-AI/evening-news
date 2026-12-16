@@ -3226,7 +3226,7 @@
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
       "deploy/compose/development.yml:225",
-      "deploy/compose/development.yml:260"
+      "deploy/compose/development.yml:262"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -3243,7 +3243,7 @@
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
       "deploy/compose/development.yml:227",
-      "deploy/compose/development.yml:262"
+      "deploy/compose/development.yml:264"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -3259,7 +3259,7 @@
     "migration": "managed profile only; the password file is created by installer state preparation",
     "precedence": "fixed managed Compose output",
     "sources": [
-      "docker-compose.managed.yml:27"
+      "docker-compose.managed.yml:32"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -3276,7 +3276,7 @@
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
       "deploy/compose/development.yml:226",
-      "deploy/compose/development.yml:261"
+      "deploy/compose/development.yml:263"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -3610,7 +3610,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
-      "deploy/compose/development.yml:262"
+      "deploy/compose/development.yml:264"
     ],
     "class": "compose_input",
     "managed_roles": []

@@ -59,6 +59,9 @@ func RestoreState(l Layout, staging string) error {
 			}
 		}
 	}
+	if present, e := clusterPresent(l.LegacyPostgres); e != nil || present {
+		return errors.New("restore requires an empty PostgreSQL " + LegacyPostgresMajor + " volume; upgrade or remove the old installation first")
+	}
 	// All rejection checks precede the first target mutation.
 	for _, d := range dirs {
 		if err = privateDir(d.path, d.uid); err != nil {

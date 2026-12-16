@@ -1,4 +1,8 @@
 # Fresh managed installations only. Run setup prepare before compose up.
+# PostgreSQL 18 keeps its cluster in managed_pgcluster. Installations created
+# with PostgreSQL 17 still have their data in managed_postgres: the installer
+# refuses to start them on PostgreSQL 18 until `make managed-postgres-upgrade`
+# has copied and verified it. See docs/managed-postgres-upgrade.md.
 services:
   setup:
     profiles: [setup]
@@ -18,9 +22,30 @@ services:
       - managed_extractor:/state/extractor
       - managed_egress:/state/egress
       - managed_postgres_secret:/state/postgres-secret
-      - managed_postgres:/state/pg:ro
+      - managed_pgcluster:/state/pg:ro
+      - managed_postgres:/state/pg-legacy:ro
   postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: news_owner
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/news/postgres-password
+    volumes:
+      # The PostgreSQL 18 image keeps PGDATA in /var/lib/postgresql/18/docker.
+      - managed_pgcluster:/var/lib/postgresql
+      - managed_postgres_secret:/run/news:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U news_owner -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+  # Read source for `make managed-postgres-upgrade` only. It refuses to start
+  # on an empty volume, so it can never initialise a new PostgreSQL 17 cluster.
+  postgres-legacy:
+    profiles: [postgres-upgrade]
     image: postgres:17-alpine
+    entrypoint: ["/bin/sh", "-c", "if [ ! -s /var/lib/postgresql/data/PG_VERSION ]; then echo 'managed_postgres holds no PostgreSQL 17 data; nothing to upgrade' >&2; exit 1; fi; exec docker-entrypoint.sh postgres"]
     environment:
       POSTGRES_USER: news_owner
       POSTGRES_DB: postgres
@@ -33,7 +58,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
-    restart: unless-stopped
+    restart: "no"
   migrate:
     build:
       context: .
@@ -141,6 +166,9 @@ volumes:
   managed_extractor:
   managed_egress:
   managed_postgres_secret:
+  managed_pgcluster:
+  # PostgreSQL 17 data of installations created before PostgreSQL 18. Never
+  # written by the PostgreSQL 18 profile; remove it only after the upgrade.
   managed_postgres:
   app_cache:
   app_backups:

@@ -1,5 +1,7 @@
 # Managed settings backup and recovery
 
+For the default local managed profile, moving from PostgreSQL 17 to 18 is a separate procedure: [Upgrading a managed installation from PostgreSQL 17 to 18](managed-postgres-upgrade.md). It copies the whole local cluster and does not use this settings-only archive.
+
 This is an **operator procedure** for an adopted managed installation using native Cloak and an external PostgreSQL server. It restores a configured installation with an empty article history. It does not recreate the shared browser or restore an entire PostgreSQL cluster. The current `newsctl backup`, `restore` and `resume` commands do not support this profile; do not bypass their guards.
 
 A usable copy combines current configuration records, encrypted credentials, matching private keys and role files, deployment metadata, and logical schedule definitions. A web API database export alone is insufficient. Recovery is performed offline; the managed admin page provides guidance rather than upload/restore controls.

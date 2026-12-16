@@ -19,7 +19,10 @@ import (
 // Layout contains mount points that must be private to the one-shot installer.
 type Layout struct {
 	Setup, Web, Domain, Background, Extractor, Egress, Postgres, PostgresSecrets string
-	WebUID, DomainUID, BackgroundUID, ExtractorUID, EgressUID                    int
+	// LegacyPostgres is the read-only PostgreSQL 17 volume of installations
+	// created before the PostgreSQL 18 profile. Empty disables the check.
+	LegacyPostgres                                            string
+	WebUID, DomainUID, BackgroundUID, ExtractorUID, EgressUID int
 }
 
 var roleNames = []string{"web", "domain", "worker", "execution", "ingestion", "processing", "scheduler"}
@@ -149,10 +152,12 @@ func PrepareWithOptions(l Layout, site string, options Options) (bool, error) {
 	} else if !os.IsNotExist(err) {
 		return false, errors.New("state unavailable")
 	}
-	if _, err = os.Stat(filepath.Join(l.Postgres, "PG_VERSION")); err == nil {
-		return false, errors.New("database exists without installation state")
-	} else if !os.IsNotExist(err) {
-		return false, errors.New("database state unavailable")
+	for _, path := range []string{l.Postgres, l.LegacyPostgres} {
+		if present, e := clusterPresent(path); e != nil {
+			return false, e
+		} else if present {
+			return false, errors.New("database exists without installation state")
+		}
 	}
 	// Any partial output is ambiguous: do not overwrite or invent replacement keys.
 	partialPaths := []string{filepath.Join(l.Web, "runtime.json"), filepath.Join(l.Domain, "runtime.json"), filepath.Join(l.Background, "runtime.json"), filepath.Join(l.Extractor, "runtime.json"), filepath.Join(l.PostgresSecrets, "postgres-password")}
@@ -265,14 +270,28 @@ func build(s State, u *url.URL) (map[string][]byte, error) {
 	return result, nil
 }
 func verify(l Layout, site string) (bool, error) {
+	s, err := verifyFiles(l, site)
+	if err != nil || s.ExternalDB {
+		return false, err
+	}
+	if required, err := postgresUpgradeRequired(l); err != nil {
+		return false, err
+	} else if required {
+		return false, ErrPostgresUpgradeRequired
+	}
+	return false, nil
+}
+
+// verifyFiles compares every private role file with the installation state.
+func verifyFiles(l Layout, site string) (State, error) {
 	s, err := ReadState(l.Setup)
 	if err != nil || s.Site != site {
-		return false, errors.New("installation state invalid or site changed")
+		return s, errors.New("installation state invalid or site changed")
 	}
 	u, _ := url.Parse(site)
 	expected, err := build(s, u)
 	if err != nil {
-		return false, errors.New("installation state invalid")
+		return s, errors.New("installation state invalid")
 	}
 	paths := map[string]string{"web": l.Web, "domain": l.Domain, "background": l.Background, "extractor": l.Extractor}
 	if s.Options.NativeBrowser != nil {
@@ -281,17 +300,17 @@ func verify(l Layout, site string) (bool, error) {
 	for name, path := range paths {
 		actual, err := os.ReadFile(filepath.Join(path, "runtime.json"))
 		if err != nil || string(actual) != string(expected[name]) {
-			return false, fmt.Errorf("%s runtime state missing or changed", name)
+			return s, fmt.Errorf("%s runtime state missing or changed", name)
 		}
 	}
 	if s.ExternalDB {
-		return false, VerifyExternalState(l, s)
+		return s, VerifyExternalState(l, s)
 	}
 	password, err := os.ReadFile(filepath.Join(l.PostgresSecrets, "postgres-password"))
 	if err != nil || string(password) != s.Passwords["owner"] || len(password) == 0 {
-		return false, errors.New("postgres state missing or changed")
+		return s, errors.New("postgres state missing or changed")
 	}
-	return false, nil
+	return s, nil
 }
 
 // ReadState returns installer-only secrets. Callers must never log the result.

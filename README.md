@@ -90,6 +90,8 @@ make managed-logs  # Follow service logs
 make managed-stop # Stop services while preserving data
 ```
 
+The managed profile runs PostgreSQL 18. Installations created while it shipped PostgreSQL 17 keep their data in the `managed_postgres` volume; `make managed-up` refuses to start them on PostgreSQL 18 until they are upgraded with `make managed-postgres-upgrade`, which copies and verifies the data and leaves the PostgreSQL 17 volume untouched. See [Upgrading from PostgreSQL 17](docs/managed-postgres-upgrade.md), which also shows how to keep running PostgreSQL 17 for now.
+
 ## Configuration
 
 For a fresh managed installation, `.env` can be empty. Its only optional input is `SITE_BASE_URL`; the default is `http://localhost:8000`. Public installations require HTTPS and explicit trusted proxy CIDRs supplied through protected installer options.

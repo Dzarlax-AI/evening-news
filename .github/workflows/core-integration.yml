@@ -108,6 +108,23 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres -d news_fixture"
           --health-interval 5s --health-timeout 5s --health-retries 12
+      # Disposable clusters for the managed PostgreSQL 17 -> 18 upgrade.
+      upgrade-source:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture-only
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      upgrade-target:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture-only
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -125,11 +142,23 @@ jobs:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -eu
-          trap 'rm -f "$RUNNER_TEMP/news-installer.test"' EXIT
           docker cp "$RUNNER_TEMP/news-installer.test" "$PG_CONTAINER:/tmp/news-installer.test"
           docker exec "$PG_CONTAINER" mkdir -p "$GITHUB_WORKSPACE/go-scheduler/migrations"
           docker cp go-scheduler/migrations/001_initial.sql "$PG_CONTAINER:$GITHUB_WORKSPACE/go-scheduler/migrations/001_initial.sql"
           docker exec -e NEWS_INSTALLER_TEST_RECOVERY=1 -e 'NEWS_INSTALLER_TEST_DATABASE_URL=postgres://postgres:fixture-only@127.0.0.1:5432/news_fixture?sslmode=disable' "$PG_CONTAINER" /tmp/news-installer.test -test.run '^Test(FreshProvision|AdoptionImportPostgresFixture|ExternalInstallPostgresFixture)$' -test.count=1 -test.timeout=5m
+      - name: Upgrade a provisioned PostgreSQL 17 installation into PostgreSQL 18
+        env:
+          PG_CONTAINER: ${{ job.services.upgrade-target.id }}
+        run: |
+          set -eu
+          trap 'rm -f "$RUNNER_TEMP/news-installer.test"' EXIT
+          docker cp "$RUNNER_TEMP/news-installer.test" "$PG_CONTAINER:/tmp/news-installer.test"
+          docker exec "$PG_CONTAINER" mkdir -p "$GITHUB_WORKSPACE/go-scheduler/migrations"
+          docker cp go-scheduler/migrations/001_initial.sql "$PG_CONTAINER:$GITHUB_WORKSPACE/go-scheduler/migrations/001_initial.sql"
+          docker exec \
+            -e 'NEWS_PG_UPGRADE_TEST_SOURCE_URL=postgres://postgres:fixture-only@upgrade-source:5432/postgres?sslmode=disable' \
+            -e 'NEWS_PG_UPGRADE_TEST_TARGET_URL=postgres://postgres:fixture-only@127.0.0.1:5432/postgres?sslmode=disable' \
+            "$PG_CONTAINER" /tmp/news-installer.test -test.run '^TestPostgresUpgradePostgresFixture$' -test.count=1 -test.v -test.timeout=5m
 
       - name: Build settings-recovery rehearsal and standard age tools
         env:
