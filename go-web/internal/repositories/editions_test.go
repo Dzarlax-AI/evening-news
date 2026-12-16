@@ -120,4 +120,34 @@ func TestEditionRoundTrip(t *testing.T) {
 	if err = p.RateEdition(ctx, v); err != nil || strings.Contains(stats(0, true), `"yes":1`) {
 		t.Fatal("undo", err)
 	}
+	// The feed's top stories put the busiest story first; the catalog keeps latest update first.
+	exec(`insert into articles values(10,'Big','completed',false),(11,'Big 2','completed',false),(12,'Big 3','completed',false),(20,'Small','completed',false),(21,'Small 2','completed',false);
+ insert into story_assignments values('demo',10,10,10,10,'initial','2026-03-02T08:00:00Z',true),('demo',11,11,10,11,'follow','2026-03-02T09:00:00Z',false),('demo',12,12,10,12,'follow','2026-03-02T10:00:00Z',false),
+ ('demo',20,20,20,20,'initial','2026-03-02T11:00:00Z',true),('demo',21,21,20,21,'follow','2026-03-02T12:00:00Z',false)`)
+	order := func(ctx context.Context) []int64 {
+		d, e := p.ReadEdition(ctx, "", 0, 0, 3, 0)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var ids []int64
+		for _, r := range d.Rows {
+			if len(ids) == 0 || ids[len(ids)-1] != r.Story {
+				ids = append(ids, r.Story)
+			}
+		}
+		return ids
+	}
+	if got := fmt.Sprint(order(ctx)); got != "[20 10 1]" {
+		t.Fatal("latest order", got)
+	}
+	// Within 24 hours of the newest publication story 10 has three entries and
+	// stories 1 and 20 two each; the earlier story 1 wins the tie.
+	if got := fmt.Sprint(order(WithTopStories(ctx))); got != "[10 1 20]" {
+		t.Fatal("top order", got)
+	}
+	// Copies of one event count once, so story 10 drops to a single entry.
+	exec(`update story_assignments set event_id=10 where article_id in (11,12)`)
+	if got := fmt.Sprint(order(WithTopStories(ctx))); got != "[1 20 10]" {
+		t.Fatal("top order by entries", got)
+	}
 }
