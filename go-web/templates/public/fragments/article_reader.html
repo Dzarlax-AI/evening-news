@@ -3,6 +3,7 @@
   <header class="reader-head">
     <div class="reader-kicker">
       <span id="modalCategory" class="modal-category" style="background:{{.Article.CategoryColor}};color:{{.Article.CategoryTextColor}}">{{.Article.Category}}</span>
+      <span id="readerMoreCategories" class="reader-more-categories">{{range $i, $c := .Article.Categories}}{{if $i}}<span class="modal-category" style="background:{{$c.Color}};color:{{$c.TextColor}}">{{$c.Name}}</span>{{end}}{{end}}</span>
       <span id="modalAdBadge" class="modal-ad-badge"{{if not .Article.IsAdvertisement}} style="display:none"{{end}}>{{if eq .Locale "sr-Latn"}}Oglas{{else}}Реклама{{end}}</span>
     </div>
     <h1 id="modalTitle" class="modal-title">{{.Article.Title}}</h1>

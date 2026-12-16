@@ -27,6 +27,7 @@
 .modal-overlay .reader-head { padding-right: 64px; }
 .reader-kicker { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .reader-kicker :empty { display: none; }
+.reader-more-categories { display: contents; }
 .modal-category, .modal-ad-badge {
     display: inline-block; padding: 3px 10px; border-radius: 9999px;
     font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;

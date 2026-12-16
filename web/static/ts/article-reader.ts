@@ -404,7 +404,7 @@ interface Window {
     el('modalCategory').style.removeProperty('background');
     el('modalCategory').style.removeProperty('color');
     el('modalDate').removeAttribute('datetime');
-    ['galleryImages', 'galleryThumbnails', 'articleMediaLinks', 'readerSourceLink', 'modalCategory', 'modalContent', 'modalFinalCategories', 'originalCategoriesList', 'modalAdReasoningText', 'modalAdMarkersList'].forEach(id => el(id).replaceChildren());
+    ['galleryImages', 'galleryThumbnails', 'articleMediaLinks', 'readerSourceLink', 'modalCategory', 'readerMoreCategories', 'modalContent', 'modalFinalCategories', 'originalCategoriesList', 'modalAdReasoningText', 'modalAdMarkersList'].forEach(id => el(id).replaceChildren());
     fallback = '';
     fallbackAttempted = false;
     failedImages = new Set<string>();
@@ -475,6 +475,20 @@ interface Window {
     const [background, text] = categoryColors(firstCategory?.color);
     category.style.background = background;
     category.style.color = text;
+    // Every other category gets its own badge next to the first one.
+    const more = el('readerMoreCategories');
+    more.replaceChildren();
+    categories.filter(c => c !== firstCategory && c && typeof c === 'object').forEach(c => {
+      const name = typeof c.display_name === 'string' && c.display_name ? c.display_name : c.name;
+      if (typeof name !== 'string' || !name) return;
+      const badge = document.createElement('span');
+      const [bg, fg] = categoryColors(c.color);
+      badge.className = 'modal-category';
+      badge.style.background = bg;
+      badge.style.color = fg;
+      badge.textContent = name;
+      more.append(badge);
+    });
     renderCategories('modalFinalCategories', categories, false);
     renderCategories('originalCategoriesList', aiCategories, true);
     el('modalOriginalCategories').style.display = categories.length || aiCategories.length ? '' : 'none';
