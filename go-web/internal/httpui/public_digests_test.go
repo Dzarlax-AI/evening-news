@@ -259,3 +259,23 @@ func TestDigestSourcesGroupInHTMLOnly(t *testing.T) {
 		}
 	}
 }
+
+type localizedDigestAPIFake struct{ *digestAPIFake }
+
+func (localizedDigestAPIFake) SupportsPublicLocale(locale string) bool { return locale == "sr-Latn" }
+
+func TestLatestDigestRedirectsToNewestIssue(t *testing.T) {
+	fake := &digestAPIFake{fakeEditorialReader: &fakeEditorialReader{fakeReader: &fakeReader{}}, catalog: repositories.EditorialDigestCatalog{LatestDate: "2026-11-10", LatestID: "11111111-1111-4111-8111-111111111111"}}
+	mux := http.NewServeMux()
+	testHandler(localizedDigestAPIFake{fake}).Register(mux)
+	for path, want := range map[string]string{"/digest": "/digest/2026-11-10", "/sr/digest": "/sr/digest/2026-11-10"} {
+		w := request(mux, "GET", path)
+		if w.Code != http.StatusFound || w.Header().Get("Location") != want {
+			t.Errorf("%s: status %d location %q, want 302 %q", path, w.Code, w.Header().Get("Location"), want)
+		}
+	}
+	fake.catalog = repositories.EditorialDigestCatalog{}
+	if w := request(mux, "GET", "/digest"); w.Code != http.StatusNotFound {
+		t.Errorf("no issues: status %d, want 404", w.Code)
+	}
+}

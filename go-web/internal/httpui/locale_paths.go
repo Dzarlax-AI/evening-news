@@ -26,7 +26,7 @@ func hasSerbianPath(r *http.Request) bool {
 // a /sr twin. API, admin, auth, setup and static paths never do.
 func isPublicPagePath(path string) bool {
 	switch path {
-	case "/", "/list", "/search", "/stories":
+	case "/", "/list", "/search", "/stories", "/digest":
 		return true
 	}
 	return strings.HasPrefix(path, "/article/") || strings.HasPrefix(path, "/digest/")

@@ -81,6 +81,13 @@
 /* Narrow phones keep room for the section links: the app icon stands in for the name. */
 @media (max-width: 480px) {
     .brand-full { display: none; }
+    /* Logo, three sections, RU/SR and the theme button share one row. */
+    .navbar .nav-brand { padding-left: 10px; }
+    .navbar .nav-menu { padding-right: 6px; gap: 0; }
+    .navbar .nav-menu a { padding: 6px 5px; font-size: 0.84rem; }
+    .navbar .lang-switcher { margin-left: 4px; }
+    .navbar .lang-switcher .lang-btn { padding: 3px 7px; }
+    .navbar .nav-icon-btn { margin-left: 0; width: 32px; }
 }
 
 /* Header controls: icon button for the theme, compact RU/SR segment */

@@ -77,6 +77,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /list", redirectLegacySerbian(h.localizedPublicAPI(h.listPage)))
 	mux.HandleFunc("GET /search", redirectLegacySerbian(h.localizedPublicAPI(h.searchPage)))
 	mux.HandleFunc("GET /digest/{date}", redirectLegacySerbian(h.digestPage))
+	mux.HandleFunc("GET /digest", redirectLegacySerbian(h.latestDigest))
 	mux.HandleFunc("GET /article/{articleID}", redirectLegacySerbian(h.localizedPublicAPI(h.articlePage)))
 	for _, path := range []string{"/news", "/feed", "/cards"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusMovedPermanently) })
@@ -512,6 +513,30 @@ func (h *Handler) feedPage(w http.ResponseWriter, r *http.Request, title, name s
 	}
 	h.renderPage(w, r, name, map[string]any{"Title": title, "Page": "feed", "FeedFragments": content})
 }
+// latestDigest sends the header's "digest" link to the newest issue in the
+// page's language.
+func (h *Handler) latestDigest(w http.ResponseWriter, r *http.Request) {
+	locale, valid := requestLocale(r)
+	catalog, ok := h.cfg.Reader.(repositories.PublicDigestCatalogReader)
+	if !valid || !ok || catalog == nil {
+		writePublicPageProblem(w, r, http.StatusNotFound, "Digest not found")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	data, err := catalog.EditorialDigestCatalog(ctx, locale, "", time.Now().UTC())
+	if err != nil {
+		writePublicPageProblem(w, r, http.StatusServiceUnavailable, "Public data unavailable")
+		return
+	}
+	if data.LatestDate == "" {
+		writePublicPageProblem(w, r, http.StatusNotFound, "Digest not found")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, localizedPagePath(locale, "/digest/"+data.LatestDate), http.StatusFound)
+}
+
 func (h *Handler) digestPage(w http.ResponseWriter, r *http.Request) {
 	date, err := time.Parse("2006-01-02", r.PathValue("date"))
 	if err != nil {

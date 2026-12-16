@@ -10,8 +10,9 @@
 <div class="nav-menu">
 <a href="{{.LocalePrefix}}/" data-nav="feed">{{if eq .Locale "sr-Latn"}}Vesti{{else}}Новости{{end}}</a>
 <a href="{{.LocalePrefix}}/stories?edition=2" data-nav="stories">{{if eq .Locale "sr-Latn"}}Priče{{else}}Сюжеты{{end}}</a>
+<a href="{{.LocalePrefix}}/digest" data-nav="digest">{{if eq .Locale "sr-Latn"}}Pregled{{else}}Обзор{{end}}</a>
 <a href="{{.LocalePrefix}}/search" data-nav="search" class="nav-hide-mobile">{{if eq .Locale "sr-Latn"}}Pretraga{{else}}Поиск{{end}}</a>
-<script>(function(){var p=location.pathname.replace(/^\/sr(?=\/|$)/,'')||'/',s=p==='/'?'feed':p.indexOf('/stories')===0?'stories':p.indexOf('/search')===0?'search':'',a=s&&document.querySelector('.nav-menu [data-nav="'+s+'"]');if(a)a.setAttribute('aria-current','page')})()</script>
+<script>(function(){var p=location.pathname.replace(/^\/sr(?=\/|$)/,'')||'/',s=p==='/'?'feed':p.indexOf('/stories')===0?'stories':p.indexOf('/search')===0?'search':p.indexOf('/digest')===0?'digest':'',a=s&&document.querySelector('.nav-menu [data-nav="'+s+'"]');if(a)a.setAttribute('aria-current','page')})()</script>
 <span data-language-switch{{if .DigestSwitch}} data-edition-switch="true" data-locale-ru="{{.SwitchRU}}" data-locale-sr="{{.SwitchSR}}"{{end}}>
 </span>
 <button type="button" class="nav-icon-btn theme-btn" onclick="toggleTheme()" title="{{if eq .Locale "sr-Latn"}}Promeni temu{{else}}Переключить тему{{end}}" aria-label="{{if eq .Locale "sr-Latn"}}Promeni temu{{else}}Переключить тему{{end}}">
