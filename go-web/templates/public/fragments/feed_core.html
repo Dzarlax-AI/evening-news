@@ -77,7 +77,6 @@
   function applyWideClass(){ const root=document.querySelector('.news-page'); if(!root) return; root.classList.add('wide'); }
 
   function updateURLState(){ const p=new URLSearchParams(location.search); p.delete('category'); p.delete('source'); p.delete('since'); if(selectedCategories.length>0) p.set('category', selectedCategories.join(',')); else if(currentCategory && currentCategory!=='all') p.set('category', currentCategory); if(selectedSources.length>0) p.set('source', selectedSources.join(',')); else if(currentSource && currentSource!=='all') p.set('source', currentSource); if(currentSinceHours) p.set('since', String(currentSinceHours)); p.set('ads', hideAds?'off':'on'); const qs=p.toString(); history.replaceState(null,'', qs?`?${qs}`:location.pathname); }
-  function updateSinceControls(){ document.querySelectorAll('.since-btn').forEach(b=>{ const v=parseInt(b.getAttribute('data-since')); b.setAttribute('aria-pressed', String(v===currentSinceHours)); }); }
   function syncQuickToggles(){ const m=(id,on)=>{const b=document.getElementById(id); if(!b) return; b.setAttribute('aria-pressed', String(!!on)); b.classList.toggle('active', !!on);}; m('qt-hide-ads', hideAds); /* wide removed control */ }
 
   function containerHtmlFor(article){
@@ -213,14 +212,13 @@
   window.closeSourceSheet = function(){ const s=document.getElementById('source-sheet'); if(s) s.setAttribute('aria-hidden','true'); };
 
   // Toolbar actions exposed
-  window.setSinceHours = function(h){ currentSinceHours=h; localStorage.setItem('view_since_hours', h?String(h):''); updateSinceControls(); updateURLState(); loadNews(true); loadCategories(); loadSources(); };
   window.toggleHideAds = function(v){ hideAds=!!v; window.hideAds=hideAds; updateURLState(); loadNews(true); loadCategories(); loadSources(); syncQuickToggles(); };
 
   // Init
   document.addEventListener('DOMContentLoaded',()=>{
     // Parse URL state
-    try{ const p=new URLSearchParams(location.search); const qCat=p.get('category'); const qSrc=p.get('source'); const qSince=p.get('since'); const qAds=p.get('ads'); if(qCat){ const cats=qCat.split(',').map(s=>s.trim()).filter(Boolean); if(cats.length>1){ selectedCategories=cats; currentCategory='all'; } else currentCategory=cats[0].toLowerCase(); } if(qSrc){ const srcs=qSrc.split(',').map(s=>s.trim()).filter(Boolean); if(srcs.length>1){ selectedSources=srcs; currentSource='all'; } else currentSource=srcs[0]; } if(qSince) currentSinceHours=parseInt(qSince,10)||null; if(qAds) hideAds=(qAds!=='on'); window.hideAds=hideAds; }catch{}
-    applyWideClass(); updateSinceControls(); syncQuickToggles();
+    try{ const p=new URLSearchParams(location.search); const qCat=p.get('category'); const qSrc=p.get('source'); const qAds=p.get('ads'); if(qCat){ const cats=qCat.split(',').map(s=>s.trim()).filter(Boolean); if(cats.length>1){ selectedCategories=cats; currentCategory='all'; } else currentCategory=cats[0].toLowerCase(); } if(qSrc){ const srcs=qSrc.split(',').map(s=>s.trim()).filter(Boolean); if(srcs.length>1){ selectedSources=srcs; currentSource='all'; } else currentSource=srcs[0]; }; if(qAds) hideAds=(qAds!=='on'); window.hideAds=hideAds; }catch{}
+    applyWideClass(); syncQuickToggles();
     // Load categories, sources (which loads config first) and news
     loadCategories();
     loadSources();

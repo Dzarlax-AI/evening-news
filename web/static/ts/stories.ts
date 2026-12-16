@@ -321,18 +321,14 @@
         }
         return box
       }
-      // Section switcher and date picker shared by every page of the reader.
+      // Section switcher shared by every page of the reader.
       const view=request.has('story_id')?'story':params.has('following')?'following':'all';
       const bar=node('div','','story-bar');
       const tabs=node('nav','','story-tabs');tabs.setAttribute('aria-label',label);
       for(const [name,href,on] of [[tr('Все сюжеты','Sve priče'),url,view==='all'],[following,url+'&following=1',view==='following']] as [string,string,boolean][]){
         const a=anchor(name,href);if(on)a.setAttribute('aria-current','page');tabs.append(a);
       }
-      const day=node('select','','story-select');day.setAttribute('aria-label',tr('На дату','Datum'));
-      day.add(new Option(tr('Все даты','Svi datumi'),''));
-      for(const d of [...ed.days].sort().reverse())day.add(new Option(dayLabel(d,true),d));
-      day.value=byDay?date:'';day.onchange=()=>location.assign(url+(day.value?'&date='+day.value:''));
-      bar.append(tabs,day);
+      bar.append(tabs);
       // A single story only needs the way back; the section switcher belongs to the lists.
       const parts:HTMLElement[]=view==='story'?[]:[bar];
       if(view==='story'){

@@ -104,20 +104,6 @@
 }
 .toolbar-group { display: flex; align-items: center; gap: 10px; }
 
-/* Time filter pills */
-.since-controls {
-    display: inline-flex; background: var(--surface);
-    border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden;
-}
-.since-btn {
-    padding: 6px 14px; border: 0; background: transparent;
-    font-size: 0.8rem; font-weight: 500; cursor: pointer;
-    color: var(--text-tertiary); border-right: 1px solid var(--border);
-    font-family: var(--font); transition: all var(--transition);
-}
-.since-btn:last-child { border-right: none; }
-.since-btn:hover { background: var(--surface-2); color: var(--text-secondary); }
-.since-btn[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
 
 /* Quick toggle buttons */
 .quick-toggles { display: flex; gap: 8px; align-items: center; }
@@ -294,7 +280,6 @@
 /* ---- Mobile filter bar overrides ---- */
 @media (max-width: 768px) {
     .filters-sticky { padding: 0; margin-left: -16px; margin-right: -16px; width: calc(100% + 32px); }
-    .since-btn { padding: 4px 8px; font-size: 0.75rem; }
     .qt-btn { padding: 4px 6px; font-size: 0.85rem; }
 }
 @media (max-width: 768px) {
