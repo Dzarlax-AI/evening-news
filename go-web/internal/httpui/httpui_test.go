@@ -420,12 +420,12 @@ func TestSerbianDigestSelectionAndNoRussianFallback(t *testing.T) {
 	}}
 	mux := http.NewServeMux()
 	testHandler(reader).Register(mux)
-	w := request(mux, "GET", "/digest/2026-10-26?locale=sr-Latn&edition="+reader.edition.ID)
-	if w.Code != http.StatusOK || reader.requestedLocale != "sr-Latn" || !strings.Contains(w.Body.String(), `lang="sr-Latn"`) || !strings.Contains(w.Body.String(), "Važna vest") || !strings.Contains(w.Body.String(), `/article/1?locale=sr-Latn`) {
+	w := request(mux, "GET", "/sr/digest/2026-10-26?edition="+reader.edition.ID)
+	if w.Code != http.StatusOK || reader.requestedLocale != "sr-Latn" || !strings.Contains(w.Body.String(), `lang="sr-Latn"`) || !strings.Contains(w.Body.String(), "Važna vest") || !strings.Contains(w.Body.String(), `/sr/article/1`) {
 		t.Fatalf("Serbian edition status=%d body=%s", w.Code, w.Body.String())
 	}
 	reader.edition = nil
-	w = request(mux, "GET", "/digest/2026-10-26?locale=sr-Latn")
+	w = request(mux, "GET", "/sr/digest/2026-10-26")
 	if w.Code != http.StatusNotFound || base.digestCalls != 0 || strings.Contains(w.Body.String(), "Русский архив") {
 		t.Fatalf("missing Serbian edition fell back: status=%d calls=%d", w.Code, base.digestCalls)
 	}
@@ -434,7 +434,7 @@ func TestSerbianDigestSelectionAndNoRussianFallback(t *testing.T) {
 func TestUntranslatedPublicRoutesFailClosed(t *testing.T) {
 	mux := http.NewServeMux()
 	testHandler(&fakeReader{article: map[string]any{"title": "Русский текст"}}).Register(mux)
-	for _, path := range []string{"/?locale=sr-Latn", "/article/1?locale=sr-Latn", "/api/public/feed?locale=sr-Latn", "/search?locale=sr-Latn"} {
+	for _, path := range []string{"/sr/", "/sr/article/1", "/api/public/feed?locale=sr-Latn", "/sr/search"} {
 		w := request(mux, "GET", path)
 		if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "Русский текст") {
 			t.Errorf("%s status=%d body=%s", path, w.Code, w.Body.String())
@@ -462,7 +462,7 @@ func TestSerbianMissingArticleLinksToRussianWithoutRenderingItsText(t *testing.T
 	reader := &missingLocalizedReader{fakeReader: &fakeReader{}}
 	mux := http.NewServeMux()
 	testHandler(reader).Register(mux)
-	w := request(mux, "GET", "/article/1?locale=sr-Latn")
+	w := request(mux, "GET", "/sr/article/1")
 	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "Prevod nije dostupan") || !strings.Contains(w.Body.String(), `href="/article/1?locale=ru"`) || strings.Contains(w.Body.String(), "Исходный заголовок") {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -499,7 +499,7 @@ func (*localizedFakeReader) SupportsPublicLocale(locale string) bool { return lo
 func TestSerbianPublicTemplateCopyAndLocalePropagation(t *testing.T) {
 	mux := http.NewServeMux()
 	testHandler(&localizedFakeReader{&fakeReader{}}).Register(mux)
-	for _, path := range []string{"/?locale=sr-Latn", "/search?q=test&locale=sr-Latn"} {
+	for _, path := range []string{"/sr/", "/sr/search?q=test"} {
 		w := request(mux, "GET", path)
 		if w.Code != 200 || !strings.Contains(w.Body.String(), `lang="sr-Latn"`) || !strings.Contains(w.Body.String(), "/static/js/locale.js") {
 			t.Fatalf("%s status=%d", path, w.Code)
@@ -525,7 +525,7 @@ func TestPinnedDigestSwitchUsesOnlyPairedEdition(t *testing.T) {
 	mux := http.NewServeMux()
 	testHandler(reader).Register(mux)
 	w := request(mux, "GET", "/digest/2026-10-26?edition="+ruID+"&filter=all")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `data-locale-sr="/digest/2026-10-26?edition=`+srID+`&amp;filter=all&amp;locale=sr-Latn"`) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `data-locale-sr="/sr/digest/2026-10-26?edition=`+srID+`&amp;filter=all"`) {
 		t.Fatalf("paired switch status=%d body=%s", w.Code, w.Body.String())
 	}
 	reader.paired = ""
@@ -549,7 +549,7 @@ func TestLegacyPublicFeedsValidateLocale(t *testing.T) {
 		}
 	}
 	sr := request(mux, "GET", "/api/v1/feed.rss?locale=sr-Latn")
-	if !strings.Contains(sr.Body.String(), "<language>sr-Latn</language>") || !strings.Contains(sr.Body.String(), "/?locale=sr-Latn") {
+	if !strings.Contains(sr.Body.String(), "<language>sr-Latn</language>") || !strings.Contains(sr.Body.String(), "<link>http://localhost:8000/sr/</link>") {
 		t.Fatalf("Serbian RSS channel: %s", sr.Body.String())
 	}
 	ru := request(mux, "GET", "/api/v1/feed.rss")
@@ -569,8 +569,8 @@ func TestSerbianRSSUsesConfiguredPublicOrigin(t *testing.T) {
 		base, want string
 		status     int
 	}{
-		{"https://news.example.test/", "https://news.example.test/?locale=sr-Latn", http.StatusOK},
-		{"http://localhost:8000", "http://localhost:8000/?locale=sr-Latn", http.StatusOK},
+		{"https://news.example.test/", "https://news.example.test/sr/", http.StatusOK},
+		{"http://localhost:8000", "http://localhost:8000/sr/", http.StatusOK},
 		{"https://user:secret@example.test", "", http.StatusServiceUnavailable},
 		{"https://example.test/?secret=value", "", http.StatusServiceUnavailable},
 		{"javascript:alert(1)", "", http.StatusServiceUnavailable},

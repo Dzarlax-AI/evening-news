@@ -45,8 +45,10 @@
     const latin = document.documentElement.lang==='sr-Latn';
     const tr = (ru:string,sr:string)=>latin?sr:ru;
     const locale = latin?'sr-Latn':'ru';
-    const url = '/stories?edition=2&locale='+locale;
-    const feedURL = latin?'/?locale=sr-Latn':'/';
+    // Serbian pages live under /sr; the language comes from the path, not a query parameter.
+    const prefix = latin?'/sr':'';
+    const url = prefix+'/stories?edition=2';
+    const feedURL = prefix+'/';
     const label = tr('Сюжеты','Priče');
     const following = tr('Подписки','Praćenje');
     const id = Number(params.get('story_id'));
@@ -290,7 +292,7 @@
           if(a.d!==lastDay){lastDay=a.d;list.append(node('li',dayLabel(a.d,true),'story-day'))}
           const gid=e.event_id||e.id;
           let group=groups.get(gid);
-          const href='/article/'+a.id+(latin?'?locale=sr-Latn':'');
+          const href=prefix+'/article/'+a.id;
           const fresh=!group;
           if(!group){
             group=node('li','','story-event');groups.set(gid,group);
@@ -351,7 +353,7 @@
   }
   let data: Edition;
   const params = new URLSearchParams(location.search);
-  const locale = params.get('locale') || 'ru';
+  const locale = document.documentElement.lang === 'sr-Latn' ? 'sr-Latn' : 'ru';
   const layout = el('.layout'),
     notice = el('#notice');
   const resetButton = el<HTMLButtonElement>('[data-go=reset]');
@@ -1297,7 +1299,7 @@
       '</h1><p>' +
       action +
       '<a href="' +
-      (sr ? '/?locale=sr-Latn' : '/') +
+      (sr ? '/sr/' : '/') +
       '">' +
       feed +
       '</a></p>';
@@ -1392,7 +1394,7 @@
   if (locale === 'sr-Latn') {
     document.documentElement.lang = 'sr-Latn';
     document.title = 'Priče · Evening News';
-    el<HTMLAnchorElement>('.brand').href = '/?locale=sr-Latn';
+    el<HTMLAnchorElement>('.brand').href = '/sr/';
     el('.mast .cap').textContent = 'Priče';
     el('.mast .wide').textContent = 'Vreme u Beogradu';
     el('[data-go=info]').hidden = true;

@@ -19,7 +19,7 @@ async function run(){
   const r=route.request(),u=new URL(r.url()),p=u.pathname
   const html=body=>route.fulfill({contentType:'text/html;charset=utf-8',body})
   if(p.startsWith('/static/'))return route.fulfill({path:'web'+p})
-  if(p==='/stories')return html('<html lang="'+locale+'"><meta charset=utf-8><main><div id=story-root></div></main><script src="/static/js/stories.js"></script>')
+  if(p==='/stories'||p==='/sr/stories')return html('<html lang="'+locale+'"><meta charset=utf-8><main><div id=story-root></div></main><script src="/static/js/stories.js"></script>')
   if(p==='/')return html('<html lang="'+locale+'"><meta charset=utf-8><script src="/static/js/locale.js"></script><section id=story-highlights hidden></section><div id=news-list><article data-publication-id=100><div class=news-list-content></div></article></div><script src="/static/js/stories.js"></script>')
   if(p==='/admin/topics')return html('<html lang="'+locale+'"><meta charset=utf-8><link rel=stylesheet href=/static/css/dzarlax.css><link rel=stylesheet href=/static/css/admin.css>'+topics+'<script src="/static/js/admin-topics.js"></script>')
   if(p==='/api/public/v2/stories/matches')return route.fulfill({json:{matches:{101:2}}})

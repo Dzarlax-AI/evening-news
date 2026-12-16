@@ -105,7 +105,7 @@ Configure everyday application settings through the web interface:
 
 Saved provider and Telegram credentials are encrypted in PostgreSQL and are never returned by the settings API. Operational settings apply to new jobs; running jobs keep their configuration snapshot.
 
-The interface language selector supports `ru` and `sr-Latn`. Russian public URLs remain valid; Serbian reader links carry `?locale=sr-Latn`. A missing Serbian translation has an explicit unavailable state. Changing the interface language does not enable generation or change publication channels.
+The interface language selector supports `ru` and `sr-Latn`. Russian public pages keep their unprefixed URLs; Serbian reading pages live under `/sr` (`/sr/`, `/sr/search`, `/sr/article/{id}`, `/sr/digest/{date}`, `/sr/stories`), and old `?locale=sr-Latn` page links redirect there with 301. API endpoints and the admin keep the `locale` parameter and the `news_locale` cookie. A missing Serbian translation has an explicit unavailable state. Changing the interface language does not enable generation or change publication channels.
 
 Enable Serbian generation in processing settings and configure a distinct Serbian channel in Telegram settings. Existing articles are not automatically backfilled. Failed Serbian text is retried independently from completed Russian text, and editorial retries keep the original composition and saved input versions. Settings recovery preserves the Serbian destination but disables delivery until it is explicitly enabled again. See [localization contracts](docs/localization.md).
 

@@ -217,10 +217,7 @@ func (h *relatedHandler) publicRelated(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]relatedItemResponse, 0, len(selected))
 	for _, entry := range selected {
-		articleURL := fmt.Sprintf("/article/%d", entry.summary.ID)
-		if locale == "sr-Latn" {
-			articleURL += "?locale=sr-Latn"
-		}
+		articleURL := localizedPagePath(locale, fmt.Sprintf("/article/%d", entry.summary.ID))
 		published := ""
 		if !entry.sortAt.IsZero() {
 			published = entry.sortAt.Format(time.RFC3339)

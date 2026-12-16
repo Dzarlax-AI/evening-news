@@ -58,7 +58,7 @@ type storyEdition struct {
 }
 
 func (h *Handler) RegisterStoryReader(mux *http.ServeMux, source storyEditionReader) {
-	mux.HandleFunc("GET /stories", h.storyPage)
+	mux.HandleFunc("GET /stories", redirectLegacySerbian(h.storyPage))
 	// Bound concurrent archive work independently of the live feed.
 	slots := make(chan struct{}, 3)
 	mux.HandleFunc("GET /api/public/stories", func(w http.ResponseWriter, r *http.Request) {
@@ -186,6 +186,10 @@ func (h *Handler) storyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, asset := range []string{"css/stories.css", "js/stories.js"} {
 		data = bytes.ReplaceAll(data, []byte("/static/"+asset), []byte(h.assetURL(asset)))
+	}
+	// The reader script takes its language from the document; /sr/stories is Serbian.
+	if hasSerbianPath(r) {
+		data = bytes.Replace(data, []byte(`<html lang="ru">`), []byte(`<html lang="sr-Latn">`), 1)
 	}
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	w.Header().Set("Cache-Control", "no-cache")

@@ -50,7 +50,7 @@
     const td = document.createElement('td');
     td.className = 'related-feedback-article';
     const link = document.createElement('a');
-    link.href = sr ? `/article/${id}?locale=sr-Latn` : `/article/${id}`;
+    link.href = sr ? `/sr/article/${id}` : `/article/${id}`;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.textContent = title || `#${id}`;
