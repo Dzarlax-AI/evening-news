@@ -76,11 +76,11 @@
 .nav-menu a[aria-current="page"] { color: var(--text); background: var(--surface-2); }
 
 .nav-brand a { white-space: nowrap; }
-/* Narrow phones keep room for the section links by shortening the brand. */
-.brand-short { display: none; }
+.nav-brand a { display: inline-flex; align-items: center; gap: 10px; }
+.brand-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
+/* Narrow phones keep room for the section links: the app icon stands in for the name. */
 @media (max-width: 480px) {
     .brand-full { display: none; }
-    .brand-short { display: inline; }
 }
 
 /* Header controls: icon button for the theme, compact RU/SR segment */
