@@ -107,13 +107,19 @@ a.reader-action::after { content: "↗"; color: var(--text-tertiary); }
 
 .modal-content-spoiler { border-top: 1px solid var(--border); }
 .spoiler-toggle {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    display: inline-flex; align-items: center; gap: 8px;
     padding: 14px 0; cursor: pointer; list-style: none;
     font-size: 0.92rem; font-weight: 600; color: var(--text);
 }
+.spoiler-toggle:hover { color: var(--text-secondary); }
 .spoiler-toggle::-webkit-details-marker { display: none; }
-.spoiler-toggle::after { content: "+"; font-size: 1.2rem; font-weight: 400; color: var(--text-tertiary); }
-.modal-content-spoiler[open] > .spoiler-toggle::after { content: "−"; }
+/* A chevron right after the label, turned down when open. */
+.spoiler-toggle::after {
+    content: ""; width: 7px; height: 7px; margin-top: -3px;
+    border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+    transform: rotate(45deg); transition: transform 0.2s ease; opacity: .6;
+}
+.modal-content-spoiler[open] > .spoiler-toggle::after { transform: rotate(-135deg); margin-top: 3px; }
 .modal-content-spoiler > h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: .6px; color: var(--text-tertiary); margin: 0 0 10px; }
 .modal-content-text { line-height: 1.7; color: var(--text-secondary); font-size: 0.98rem; padding-bottom: 12px; }
 .modal-content-text p { margin: 0 0 12px; }
