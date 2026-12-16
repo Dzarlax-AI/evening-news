@@ -69,6 +69,26 @@ func TestEditionRoundTrip(t *testing.T) {
 	if e != nil || len(matches) != 1 || matches[2] != 1 {
 		t.Fatal(e)
 	}
+	// Serbian links and texts appear only once enough of the story is translated.
+	sr := WithPublicLocale(ctx, "sr-Latn")
+	exec(`create table article_localizations(article_id bigint,locale text,status text,title text,summary text);
+ insert into article_localizations values(2,'sr-Latn','completed','Drugi','Rezime')`)
+	if matches, e = p.EditionMatches(sr, []int64{2}); e != nil || len(matches) != 0 {
+		t.Fatal("serbian link without a translated companion", matches, e)
+	}
+	exec(`insert into article_localizations values(1,'sr-Latn','completed','Prvi','Uvod')`)
+	if matches, e = p.EditionMatches(sr, []int64{2}); e != nil || matches[2] != 1 {
+		t.Fatal("serbian link", matches, e)
+	}
+	if d, e := p.ReadEdition(sr, "", 0, 0, 30, 0); e != nil || d.Total != 1 || len(d.Rows) != 2 {
+		t.Fatal("serbian page", d, e)
+	}
+	// A single translated member is not a story, so it neither counts nor pages.
+	exec(`delete from article_localizations where article_id=1`)
+	if d, e := p.ReadEdition(sr, "", 0, 0, 30, 0); e != nil || d.Total != 0 || len(d.Rows) != 0 {
+		t.Fatal("serbian page with one translation", d, e)
+	}
+	exec(`insert into article_localizations values(1,'sr-Latn','completed','Prvi','Uvod')`)
 	vote := -1
 	v := Rating{Installation: "test", Story: 1, Article: 2, Vote: &vote, Platform: "web", Client: "2", Revision: "demo", Reason: "duplicate"}
 	for range 2 {

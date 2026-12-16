@@ -58,7 +58,7 @@ type storyEdition struct {
 }
 
 func (h *Handler) RegisterStoryReader(mux *http.ServeMux, source storyEditionReader) {
-	mux.HandleFunc("GET /stories", h.storyPage)
+	mux.HandleFunc("GET /stories", redirectLegacySerbian(h.storyPage))
 	// Bound concurrent archive work independently of the live feed.
 	slots := make(chan struct{}, 3)
 	mux.HandleFunc("GET /api/public/stories", func(w http.ResponseWriter, r *http.Request) {
@@ -165,6 +165,20 @@ func (ed *storyEdition) project(pub map[int64]repositories.StoryPublication) {
 }
 
 func (h *Handler) storyPage(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("edition") == "2" {
+		// The versioned reader lives inside the site's shared layout.
+		title := "Сюжеты"
+		if locale, _ := requestLocale(r); locale == "sr-Latn" {
+			title = "Priče"
+		}
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		h.renderPage(w, r, "public/stories_v2.html", map[string]any{
+			"Title": title, "Page": "stories",
+			"StoryCSS": h.assetURL("css/story-edition.css"), "StoryJS": h.assetURL("js/stories.js"),
+			"Placeholders": []int{1, 2, 3, 4},
+		})
+		return
+	}
 	data, err := os.ReadFile(filepath.Join(h.cfg.TemplatesDir, "public", "stories.html"))
 	if err != nil {
 		http.NotFound(w, r)
@@ -172,6 +186,10 @@ func (h *Handler) storyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, asset := range []string{"css/stories.css", "js/stories.js"} {
 		data = bytes.ReplaceAll(data, []byte("/static/"+asset), []byte(h.assetURL(asset)))
+	}
+	// The reader script takes its language from the document; /sr/stories is Serbian.
+	if hasSerbianPath(r) {
+		data = bytes.Replace(data, []byte(`<html lang="ru">`), []byte(`<html lang="sr-Latn">`), 1)
 	}
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	w.Header().Set("Cache-Control", "no-cache")

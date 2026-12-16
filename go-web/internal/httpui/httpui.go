@@ -64,11 +64,19 @@ func New(cfg Config) *Handler {
 // Register installs only public routes. Auth endpoints are registered by the
 // auth component; management routes belong to their own components.
 func (h *Handler) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /", h.localizedPublicAPI(h.root))
-	mux.HandleFunc("GET /list", h.localizedPublicAPI(h.listPage))
-	mux.HandleFunc("GET /search", h.localizedPublicAPI(h.searchPage))
-	mux.HandleFunc("GET /digest/{date}", h.digestPage)
-	mux.HandleFunc("GET /article/{articleID}", h.localizedPublicAPI(h.articlePage))
+	mux.HandleFunc("GET /sr/", serbianPrefix(mux))
+	mux.HandleFunc("GET /sr", func(w http.ResponseWriter, r *http.Request) {
+		target := serbianPathPrefix + "/"
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("GET /", redirectLegacySerbian(h.localizedPublicAPI(h.root)))
+	mux.HandleFunc("GET /list", redirectLegacySerbian(h.localizedPublicAPI(h.listPage)))
+	mux.HandleFunc("GET /search", redirectLegacySerbian(h.localizedPublicAPI(h.searchPage)))
+	mux.HandleFunc("GET /digest/{date}", redirectLegacySerbian(h.digestPage))
+	mux.HandleFunc("GET /article/{articleID}", redirectLegacySerbian(h.localizedPublicAPI(h.articlePage)))
 	for _, path := range []string{"/news", "/feed", "/cards"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusMovedPermanently) })
 	}
@@ -89,9 +97,13 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /media/{name}", h.media)
 }
 
-// requestLocale gives an explicit query precedence over a saved preference.
-// Reading a preference never changes state; the language control writes it.
+// requestLocale gives the /sr path prefix and then an explicit query
+// precedence over a saved preference. Reading a preference never changes
+// state; the language control writes it.
 func requestLocale(r *http.Request) (string, bool) {
+	if hasSerbianPath(r) {
+		return "sr-Latn", true
+	}
 	values, supplied := r.URL.Query()["locale"]
 	if supplied {
 		if len(values) != 1 || (values[0] != "ru" && values[0] != "sr-Latn") {
@@ -454,7 +466,7 @@ func serbianRSSChannelLink(base string) (string, error) {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || (u.Path != "" && u.Path != "/") {
 		return "", errors.New("invalid public site origin")
 	}
-	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/", RawQuery: "locale=sr-Latn"}).String(), nil
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: serbianPathPrefix + "/"}).String(), nil
 }
 
 func cleanPublicText(s string) string {
@@ -569,9 +581,8 @@ func (h *Handler) digestPage(w http.ResponseWriter, r *http.Request) {
 					return ""
 				}
 				q := r.URL.Query()
-				q.Set("locale", language)
 				q.Set("edition", id)
-				return r.URL.Path + "?" + q.Encode()
+				return localizedPageURL(language, r.URL.EscapedPath(), q)
 			}
 			title := "Главное за " + date.Format("02.01.2006")
 			if locale == "sr-Latn" {
@@ -690,27 +701,16 @@ func (h *Handler) renderPageErr(w http.ResponseWriter, r *http.Request, name str
 			copy[k] = v
 		}
 		copy["Locale"] = locale
-		query := r.URL.Query()
-		query.Del("locale")
-		canonicalQuery := query.Encode()
+		copy["LocalePrefix"] = ""
 		if locale == "sr-Latn" {
-			query.Set("locale", "sr-Latn")
-			canonicalQuery = query.Encode()
+			copy["LocalePrefix"] = serbianPathPrefix
 		}
-		canonical := r.URL.EscapedPath()
-		if canonicalQuery != "" {
-			canonical += "?" + canonicalQuery
-		}
-		copy["Canonical"] = canonical
+		query := r.URL.Query()
+		path := r.URL.EscapedPath()
+		copy["Canonical"] = localizedPageURL(locale, path, query)
 		if r.URL.Path == "/" || r.URL.Path == "/list" || r.URL.Path == "/search" {
-			query.Del("locale")
-			ru := r.URL.EscapedPath()
-			if q := query.Encode(); q != "" {
-				ru += "?" + q
-			}
-			copy["AlternateRU"] = ru
-			query.Set("locale", "sr-Latn")
-			copy["AlternateSR"] = r.URL.EscapedPath() + "?" + query.Encode()
+			copy["AlternateRU"] = localizedPageURL("ru", path, query)
+			copy["AlternateSR"] = localizedPageURL("sr-Latn", path, query)
 		}
 		data = copy
 	}

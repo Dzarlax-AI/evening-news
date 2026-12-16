@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"runtime"
 	"runtime/debug"
 	"strconv"
@@ -464,7 +465,7 @@ func (h *managementHandler) editorialDigestStatus(w http.ResponseWriter, r *http
 			writeProblem(w, http.StatusServiceUnavailable, "Editorial digest status unavailable")
 			return
 		}
-		status.PreviewURL = fmt.Sprintf("/digest/%s?locale=%s&edition=%s", status.Date, status.Locale, status.EditionID)
+		status.PreviewURL = localizedPageURL(status.Locale, "/digest/"+status.Date, url.Values{"edition": {status.EditionID}})
 	} else {
 		status.Date = date.Format("2006-01-02")
 		status.Locale = locale

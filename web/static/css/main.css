@@ -73,6 +73,33 @@
 
 .nav-menu a:hover { color: var(--text); background: var(--surface-2); }
 
+.nav-brand a { white-space: nowrap; }
+
+/* Header controls: icon button for the theme, compact RU/SR segment */
+.nav-icon-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 34px; height: 34px; margin-left: 4px; padding: 0;
+    border: 0; border-radius: var(--radius-full); background: transparent;
+    color: var(--text-secondary); cursor: pointer; transition: background var(--transition), color var(--transition);
+}
+.nav-icon-btn:hover { background: var(--surface-2); color: var(--text); }
+.nav-icon-btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.theme-btn .theme-sun { display: none; }
+[dark-mode] .theme-btn .theme-sun { display: block; }
+[dark-mode] .theme-btn .theme-moon { display: none; }
+
+.navbar .lang-switcher {
+    display: inline-flex; gap: 0; margin-left: 8px; padding: 2px;
+    border: 1px solid var(--border-hover); border-radius: var(--radius-full);
+}
+.navbar .lang-switcher .lang-btn {
+    padding: 3px 9px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.4px; line-height: 1.4;
+    color: var(--text-tertiary); background: transparent; border-radius: var(--radius-full);
+}
+.navbar .lang-switcher .lang-btn:hover { background: transparent; color: var(--text); }
+.navbar .lang-switcher .lang-btn.active, [dark-mode] .navbar .lang-switcher .lang-btn.active { background: var(--text); color: var(--surface); }
+[dark-mode] .navbar .lang-switcher .lang-btn:hover { background: transparent; color: var(--text); }
+
 /* ── Main content ── */
 
 .main-content {

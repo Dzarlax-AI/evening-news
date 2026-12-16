@@ -98,7 +98,7 @@ func TestEditorialDigestStatusRequiresAdminAndPinsOnlyReadyEditions(t *testing.T
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil {
 		t.Fatalf("ready status: %d %s", w.Code, w.Body)
 	}
-	if !result.Ready || result.EditionID != "8c93bb34-383d-449c-9e85-28aa9121a4fe" || result.PreviewURL != "/digest/2026-10-27?locale=ru&edition="+result.EditionID || result.MainCount != 1 || result.BriefCount != 40 || result.ArticleCount != 42 {
+	if !result.Ready || result.EditionID != "8c93bb34-383d-449c-9e85-28aa9121a4fe" || result.PreviewURL != "/digest/2026-10-27?edition="+result.EditionID || result.MainCount != 1 || result.BriefCount != 40 || result.ArticleCount != 42 {
 		t.Fatalf("ready edition metadata/link mismatch: %+v", result)
 	}
 	ready = false

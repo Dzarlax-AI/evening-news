@@ -256,7 +256,7 @@ test('standalone SSR uses the same fragment, safe links, media ordering and no-J
       assert.equal(await noJS.locator('#modalContentSpoiler h2').count(), 1);
     }
   }
-  const missing = await noJS.goto(`${origin}/article/5?locale=sr-Latn`);
+  const missing = await noJS.goto(`${origin}/sr/article/5`);
   assert.equal(missing.status(), 404);
   assert.match(await noJS.locator('body').innerText(), /Prevod nije dostupan/);
   assert.doesNotMatch(await noJS.locator('body').innerText(), /Original title must not appear/);

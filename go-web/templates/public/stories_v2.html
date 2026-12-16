@@ -1,0 +1,8 @@
+{{define "extra-head"}}<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="{{.StoryCSS}}">{{end}}
+{{define "content"}}<div class="story-page"><div id="story-root" class="story-root" aria-busy="true">
+<div class="story-skeleton" aria-hidden="true"><div class="story-skeleton-bar"></div><div class="story-skeleton-title"></div><div class="story-grid">{{range .Placeholders}}<div class="story-skeleton-card"></div>{{end}}</div></div>
+<p class="story-loading">{{if eq .Locale "sr-Latn"}}Učitavanje priča…{{else}}Загрузка сюжетов…{{end}}</p>
+<noscript><p>{{if eq .Locale "sr-Latn"}}Za čitanje priča potreban je JavaScript.{{else}}Для чтения сюжетов нужен JavaScript.{{end}} <a href="{{.LocalePrefix}}/">{{if eq .Locale "sr-Latn"}}Vesti{{else}}К новостям{{end}}</a></p></noscript>
+</div></div>{{end}}
+{{define "page-scripts"}}<script defer src="{{.StoryJS}}"></script>{{end}}
+{{template "base" .}}

@@ -186,7 +186,7 @@ func TestPublicRelatedBackfillChronologicalOrderAndNoStore(t *testing.T) {
 	if len(srResp.Items) != 3 || srResp.Items[0].ID != 204 || srResp.Items[1].ID != 203 || srResp.Items[2].ID != 205 {
 		t.Fatalf("expected Serbian backfill [204, 203, 205], got %+v", srResp.Items)
 	}
-	if srResp.Items[0].ArticleURL != "/article/204?locale=sr-Latn" {
+	if srResp.Items[0].ArticleURL != "/sr/article/204" {
 		t.Fatalf("unexpected Serbian article URL: %q", srResp.Items[0].ArticleURL)
 	}
 

@@ -108,11 +108,15 @@ func (e *editionHandler) public(w http.ResponseWriter, r *http.Request) {
 		writeDigestAPIError(w, 400, "invalid_request")
 		return
 	}
-	if q.Get("locale") != "" && q.Get("locale") != "ru" {
+	locale := q.Get("locale")
+	if locale == "" {
+		locale = "ru"
+	}
+	if locale != "ru" && locale != "sr-Latn" {
 		writeDigestAPIError(w, 404, "edition_unavailable")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(repositories.WithPublicLocale(r.Context(), locale), 10*time.Second)
 	defer cancel()
 	d, err := e.db.ReadEdition(ctx, q.Get("date"), aid, sid, limit, offset)
 	if err != nil {
@@ -128,47 +132,7 @@ func (e *editionHandler) public(w http.ResponseWriter, r *http.Request) {
 		editionError(w, err)
 		return
 	}
-	out := readerEdition{storyEdition: storyEdition{Version: "2", Run: d.Run, Day: d.Day, Days: d.Days, Items: []storyItem{}, Links: []struct{}{}}, Revision: d.Revision, Feedback: d.Feedback, Total: d.Total, Cards: []readerCard{}}
-	groups := map[int64][]repositories.EditionRow{}
-	var order []int64
-	for _, x := range d.Rows {
-		if _, ok := pubs[x.ID]; !ok {
-			continue
-		}
-		if len(groups[x.Story]) == 0 {
-			order = append(order, x.Story)
-		}
-		groups[x.Story] = append(groups[x.Story], x)
-	}
-	for _, root := range order {
-		rows := groups[root]
-		multi := len(rows) > 1 && rows[0].ID == root
-		if !multi && (limit > 0 || aid > 0 || sid > 0) {
-			continue
-		}
-		c := readerCard{storyCard: storyCard{ID: root, Date: d.Day, Title: pubs[root].Title, Intro: pubs[root].Summary, Status: pubs[rows[len(rows)-1].ID].Title, Keys: []int64{}}}
-		for _, x := range rows {
-			if !multi && x.Day != d.Day {
-				continue
-			}
-			p := pubs[x.ID]
-			out.Items = append(out.Items, storyItem{ID: x.ID, Date: x.Day, Hour: x.Hour, Seq: x.Seq, Title: p.Title, Source: p.Source, Brief: p.Summary, Category: p.Category, Photo: p.Photo})
-			kind := "development"
-			if x.Event != x.ID {
-				kind = "duplicate"
-			} else {
-				c.Keys = append(c.Keys, x.ID)
-			}
-			event := x.Event
-			if _, ok := pubs[event]; !ok {
-				event = x.ID
-			}
-			c.Events = append(c.Events, readerEvent{storyEvent{x.ID, kind, p.Title}, event})
-		}
-		if multi {
-			out.Cards = append(out.Cards, c)
-		}
-	}
+	out := buildReaderEdition(d, pubs, locale, limit > 0 || aid > 0 || sid > 0)
 	if (aid > 0 || sid > 0) && len(out.Cards) == 0 {
 		editionError(w, pgx.ErrNoRows)
 		return
@@ -252,9 +216,13 @@ func (e *editionHandler) admin(w http.ResponseWriter, r *http.Request) {
 func (e *editionHandler) matches(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	ids := []int64{}
-	if !editionQuery(r, "ids") {
+	locale := r.URL.Query().Get("locale")
+	if !editionQuery(r, "ids", "locale") || locale != "" && locale != "ru" && locale != "sr-Latn" {
 		writeDigestAPIError(w, 400, "invalid_request")
 		return
+	}
+	if locale == "" {
+		locale = "ru"
 	}
 	for _, s := range strings.Split(r.URL.Query().Get("ids"), ",") {
 		n := storyNumber(s, 0)
@@ -264,7 +232,7 @@ func (e *editionHandler) matches(w http.ResponseWriter, r *http.Request) {
 		}
 		ids = append(ids, n)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(repositories.WithPublicLocale(r.Context(), locale), 4*time.Second)
 	defer cancel()
 	data, err := e.db.EditionMatches(ctx, ids)
 	if err != nil {
@@ -272,4 +240,62 @@ func (e *editionHandler) matches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"matches": data})
+}
+
+// buildReaderEdition groups edition rows into story cards. focused requests
+// (catalog pages and single stories) keep only multi-publication stories.
+func buildReaderEdition(d repositories.Edition, pubs map[int64]repositories.StoryPublication, locale string, focused bool) readerEdition {
+	out := readerEdition{storyEdition: storyEdition{Version: "2", Run: d.Run, Day: d.Day, Days: d.Days, Items: []storyItem{}, Links: []struct{}{}}, Revision: d.Revision, Feedback: d.Feedback, Total: d.Total, Cards: []readerCard{}}
+	groups := map[int64][]repositories.EditionRow{}
+	var order []int64
+	for _, x := range d.Rows {
+		if _, ok := pubs[x.ID]; !ok {
+			continue
+		}
+		if len(groups[x.Story]) == 0 {
+			order = append(order, x.Story)
+		}
+		groups[x.Story] = append(groups[x.Story], x)
+	}
+	for _, root := range order {
+		rows := groups[root]
+		// Serbian stories may lack a translated root article: the first translated
+		// publication then heads the card, and the story keeps its ID.
+		multi := len(rows) > 1 && (rows[0].ID == root || locale != "ru")
+		if !multi && focused {
+			continue
+		}
+		head := pubs[rows[0].ID]
+		standIn := map[int64]int64{}
+		c := readerCard{storyCard: storyCard{ID: root, Date: d.Day, Title: head.Title, Intro: head.Summary, Status: pubs[rows[len(rows)-1].ID].Title, Keys: []int64{}}}
+		for _, x := range rows {
+			if !multi && x.Day != d.Day {
+				continue
+			}
+			p := pubs[x.ID]
+			out.Items = append(out.Items, storyItem{ID: x.ID, Date: x.Day, Hour: x.Hour, Seq: x.Seq, Title: p.Title, Source: p.Source, Brief: p.Summary, Category: p.Category, Photo: p.Photo})
+			// An event whose own publication is unavailable (untranslated) is
+			// represented by its first available publication, shared by all of them.
+			event := x.Event
+			if _, ok := pubs[event]; !ok {
+				if stand, ok := standIn[event]; ok {
+					event = stand
+				} else {
+					standIn[event] = x.ID
+					event = x.ID
+				}
+			}
+			kind := "development"
+			if event != x.ID {
+				kind = "duplicate"
+			} else {
+				c.Keys = append(c.Keys, x.ID)
+			}
+			c.Events = append(c.Events, readerEvent{storyEvent{x.ID, kind, p.Title}, event})
+		}
+		if multi {
+			out.Cards = append(out.Cards, c)
+		}
+	}
+	return out
 }
