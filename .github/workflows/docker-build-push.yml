@@ -155,6 +155,20 @@ jobs:
             )
             echo "::endgroup::"
           done
+      - name: Cross-compile standalone service binaries
+        run: |
+          # The per-service workflows used to do this; the module tests above
+          # already cover the code, this keeps each deployable binary linking.
+          build() { (cd "$1" && CGO_ENABLED=0 GOOS="$2" GOARCH="$3" go build -o /dev/null "$4"); }
+          for module in $SELECTED_MODULES; do
+            case "$module" in
+              go-ingestion) build go-ingestion linux amd64 ./cmd/news-ingestion; build go-ingestion linux arm64 ./cmd/news-ingestion ;;
+              go-processing) build go-processing linux amd64 ./cmd/news-processing; build go-processing linux arm64 ./cmd/news-processing ;;
+              go-scheduler) build go-scheduler linux amd64 ./cmd/scheduler; build go-scheduler darwin arm64 ./cmd/scheduler ;;
+            esac
+          done
+        env:
+          SELECTED_MODULES: ${{ matrix.modules }}
       - name: Check CI orchestration without external effects
         if: contains(format(' {0} ', matrix.modules), ' go-tools ')
         working-directory: .

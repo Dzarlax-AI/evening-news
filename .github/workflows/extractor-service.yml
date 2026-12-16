@@ -23,6 +23,7 @@ on:
       - 'deploy/compose/extractor-test.yml'
       - '.github/workflows/extractor-service.yml'
   push:
+    branches: [main]
     paths:
       - 'go/**'
       - 'go-tools/extractorcompare/**'
@@ -106,34 +107,9 @@ jobs:
     if: ${{ always() && (needs.impact.result != 'success' || contains(needs.impact.outputs.fixture_targets, 'extractor') || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: test-only
-          POSTGRES_DB: evening_news_test
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres -d evening_news_test"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      SCHEDULER_ENABLED: 'false'
-      NO_BROWSER: '1'
       EXTRACTOR_TEST_TOKEN: isolated-ci-token
       EXTRACTOR_TEST_VERSION: ${{ github.sha }}
-      EXTRACTION_SERVICE_URL: http://extractor.invalid:8080
-      EXTRACTION_SERVICE_TOKEN: isolated-extraction-service-token
-      SCHEDULER_API_URL: https://scheduler.invalid
-      SCHEDULER_API_TOKEN: isolated-scheduler-api-token
-      SCHEDULED_JOBS_TOKEN: isolated-scheduled-jobs-token
-      ARTICLE_INGESTION_MODE: go
-      ARTICLE_INGESTION_URL: http://ingestion.invalid:8093
-      ARTICLE_INGESTION_TOKEN: isolated-article-ingestion-token
-      ARTICLE_PROCESSING_URL: http://processing.invalid:8094
-      ARTICLE_PROCESSING_TOKEN: isolated-article-processing-token
-      ARTICLE_AI_TOKEN: isolated-article-ai-token
-      TEST_DATABASE_URL: postgresql+asyncpg://postgres:test-only@127.0.0.1:5432/evening_news_test
     steps:
       - name: Fail if impact selection failed
         if: ${{ needs.impact.result != 'success' }}

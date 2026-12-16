@@ -259,16 +259,16 @@ func TestFixtureRepository(t *testing.T) {
 		t.Fatalf("config catalog plan: %+v", catalogPlan)
 	}
 	base = catalogHead
-	put(".github/workflows/web-api.yml", "# web API checks")
+	put(".github/workflows/other.yml", "# unknown workflow")
 	gitRun("add", "-A")
-	gitRun("commit", "-qm", "component workflow")
+	gitRun("commit", "-qm", "unknown workflow")
 	workflowHead := gitRun("rev-parse", "HEAD")
 	workflowPlan, e := PlanChanges(dir, base, workflowHead)
 	if e != nil {
 		t.Fatal(e)
 	}
-	if workflowPlan.FallbackFull || workflowPlan.IntegrationRequired || !workflowPlan.Checks["web_api"] || len(workflowPlan.Modules) != 0 || len(workflowPlan.Targets) != 0 {
-		t.Fatalf("component workflow plan: %+v", workflowPlan)
+	if !workflowPlan.FallbackFull || !workflowPlan.IntegrationRequired {
+		t.Fatalf("unknown workflow must select everything: %+v", workflowPlan)
 	}
 	base = workflowHead
 	put(".github/workflows/core-integration.yml", "# core gate")
@@ -319,12 +319,9 @@ func TestFixtureRepository(t *testing.T) {
 
 func TestDedicatedWorkflowRoutes(t *testing.T) {
 	cases := []struct{ file, check string }{
-		{"docs/extraction-golden-cases.json", "prototype"}, {"docs/extraction-review-decisions.json", "prototype"},
 		{"go-tools/extractorcompare/compare.go", "extractor"}, {"go-tools/browsercontract/check.go", "browser"},
-		{"go-tools/go.mod", "browser"}, {"tests/fixtures/go-ingestion/a.json", "web_api"},
-		{"go-worker/worker.go", "ingestion"}, {"tests/fixtures/a.json", "processing"},
+		{"go-tools/go.mod", "browser"}, {"tests/fixtures/a.json", "extractor"},
 		{"scripts/shadow_cdp_relay.py", "browser"}, {"scripts/shadow_cdp_relay.py", "extractor"},
-		{"web/static/app.css", "scheduler"},
 	}
 	for _, tc := range cases {
 		if !matchesAny(tc.file, workflowInputs[tc.check]) {

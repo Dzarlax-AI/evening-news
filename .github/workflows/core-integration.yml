@@ -73,7 +73,7 @@ jobs:
           for command in ci-impact ci-artifacts core-image-catalog vertical-fixture-gate managed-adoption-gate; do
             go build -o "$NEWS_CI_TOOLS/$command" "./cmd/$command"
           done
-      - name: Test the exact mixed image set on PG17 and PG18
+      - name: Test the exact mixed image set on PG18
         id: gate
         run: |
           flags=()
@@ -97,7 +97,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        postgres: ['17', '18']
+        postgres: ['18']
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}-alpine
@@ -115,7 +115,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.26.10'
+          go-version-file: go-domain/go.mod
           cache: false
       - name: Build isolated installer tests
         working-directory: go-domain

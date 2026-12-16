@@ -8,11 +8,6 @@ import unittest
 
 HELPER = Path(__file__).with_name("ci-impact.sh").resolve()
 SECONDARY_WORKFLOWS = (
-    "go-prototype.yml",
-    "go-article-ingestion.yml",
-    "go-article-processing.yml",
-    "go-scheduler.yml",
-    "web-api.yml",
     "extractor-service.yml",
     "shared-browser.yml",
 )
