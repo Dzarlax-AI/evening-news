@@ -146,6 +146,10 @@
       function tile(c:Story,cls:string){
         const a=anchor('',storyURL(c.id),'story-tile '+cls);
         const media=node('div','','story-tile-media');
+        // Stories without a photo get a cover of their own: a colour fixed by the story id and
+        // the first letter of its title, so the same story looks the same everywhere.
+        media.style.setProperty('--cover-hue',String(c.id*47%360));
+        media.dataset.letter=(c.t.match(/[\p{L}\p{N}]/u)?.[0]||'').toUpperCase();
         const photo=photoOf(c);
         if(photo)media.append(image(photo));else media.classList.add('is-empty');
         const body=node('div','','story-tile-body');

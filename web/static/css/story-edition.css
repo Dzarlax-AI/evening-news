@@ -40,7 +40,9 @@
 .story-tile:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .story-tile-media { aspect-ratio: 16 / 9; overflow: hidden; background: var(--surface-2); }
 .story-tile-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.story-tile-media.is-empty { background: var(--surface-2); }
+.story-tile-media.is-empty { display: flex; align-items: center; justify-content: center; container-type: inline-size;
+    background: linear-gradient(135deg, hsl(var(--cover-hue, 210) 45% 32%), hsl(calc(var(--cover-hue, 210) + 40) 50% 18%)); }
+.story-tile-media.is-empty::before { content: attr(data-letter); font: 600 clamp(1.6rem, 30cqw, 4.5rem)/1 var(--font-serif); color: rgb(255 255 255 / .85); }
 .story-tile-media.is-empty img { display: none; }
 .story-tile-body { display: flex; flex-direction: column; flex: 1; padding: 14px 16px 12px; }
 .story-tile-title { font: 600 1.12rem/1.3 var(--font-serif); margin: 0 0 8px; }
