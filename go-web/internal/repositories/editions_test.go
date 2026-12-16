@@ -1,0 +1,103 @@
+package repositories
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestEditionRoundTrip(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("loopback PostgreSQL required")
+	}
+	u, err := url.Parse(dsn)
+	if err != nil || u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost" {
+		t.Fatal("loopback only")
+	}
+	ctx := context.Background()
+	schema := fmt.Sprintf("edition_%d", time.Now().UnixNano())
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	exec := func(sql string) {
+		if _, e := pool.Exec(ctx, sql); e != nil {
+			t.Fatal(e)
+		}
+	}
+	exec("create schema " + schema)
+	defer exec("drop schema " + schema + " cascade")
+	exec(`create table story_library_runs(id bigint primary key);insert into story_library_runs values(1);
+ create table articles(id bigint primary key,title text,processing_state text,is_advertisement boolean);
+ insert into articles values(1,'First','completed',false),(2,'Second','completed',false),(3,'Ad','completed',true)`)
+	b, err := os.ReadFile("../../../go-domain/migration/sql/037.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(strings.ReplaceAll(string(b), "__SCHEMA_Q__", schema))
+	exec(`insert into story_editions(revision,run_id,source_run,digest,active) values('demo',1,1,'fixture',true);
+ insert into story_assignments values('demo',1,1,1,1,'initial','2026-03-01T21:00:00Z',true),('demo',2,2,1,2,'follow','2026-03-01T23:30:00Z',false),('demo',3,3,1,3,'hidden','2026-03-02T12:00:00Z',false)`)
+	p := &Postgres{pool: pool}
+	if _, err = p.ReadEdition(ctx, "", 0, 0, 0, 0); err == nil {
+		t.Fatal("private edition exposed")
+	}
+	exec("update story_editions set published=true,feedback=true")
+	for _, n := range []int64{0, 30} {
+		d, e := p.ReadEdition(ctx, "", 0, 0, n, 0)
+		if e != nil || len(d.Rows) != 2 || d.Day != "2026-03-02" || d.Total != 1 {
+			t.Fatalf("read: %v %v", d, e)
+		}
+	}
+	d, e := p.ReadEdition(ctx, "2026-03-01", 0, 0, 0, 0)
+	if e != nil || len(d.Rows) != 1 {
+		t.Fatal("future article", e)
+	}
+	matches, e := p.EditionMatches(ctx, []int64{2, 3})
+	if e != nil || len(matches) != 1 || matches[2] != 1 {
+		t.Fatal(e)
+	}
+	vote := -1
+	v := Rating{Installation: "test", Story: 1, Article: 2, Vote: &vote, Platform: "web", Client: "2", Revision: "demo", Reason: "duplicate"}
+	for range 2 {
+		if err = p.RateEdition(ctx, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stats := func(id int64, ratings bool) string {
+		raw, err := p.EditionReport(ctx, url.Values{}, id, 0, ratings)
+		if err != nil || !json.Valid(raw) {
+			t.Fatal(err)
+		}
+		return strings.ReplaceAll(string(raw), " ", "")
+	}
+	if !strings.Contains(stats(0, true), `"no":1`) || !strings.Contains(stats(0, false), `"complaints":1`) || !strings.Contains(stats(1, false), `"complaints":1`) {
+		t.Fatal("rating mismatch")
+	}
+	v.Article = 3
+	if p.RateEdition(ctx, v) == nil {
+		t.Fatal("advertisement")
+	}
+	v.Article = 0
+	vote = 1
+	v.Reason = ""
+	if err = p.RateEdition(ctx, v); err != nil {
+		t.Fatal(err)
+	}
+	vote = 0
+	if err = p.RateEdition(ctx, v); err != nil || strings.Contains(stats(0, true), `"yes":1`) {
+		t.Fatal("undo", err)
+	}
+}

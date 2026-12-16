@@ -298,4 +298,16 @@
 @media (max-width: 768px) {
     .settings-toggle, #settings-panel { display: none !important; }
 }
+
+#story-highlights { padding: 16px 0; border-bottom: 1px solid var(--border); }
+#story-highlights nav { display:flex; gap:18px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+#story-highlights a,.story-context {color:var(--text); text-decoration:none}
+#story-highlights a:hover,.story-context:hover{text-decoration:underline}
+#story-highlights nav a:first-child { font:bold 23px Georgia,serif }
+#story-highlights .story-shelf { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px }
+#story-highlights .story-shelf a { display:grid; align-content:start; gap:7px; font:bold 17px/1.24 Georgia,serif; overflow-wrap:anywhere }
+#story-highlights img {width:100%; aspect-ratio:2; object-fit:cover; border-radius:7px}
+#story-highlights small,.story-context {font: 13px/1.4 system-ui;color:var(--text-secondary)}
+.story-context {display:block;margin:10px 0;font-weight:600}
+@media(max-width:720px) { #story-highlights .story-shelf {display:flex;overflow:auto;scroll-snap-type:x proximity} #story-highlights .story-shelf a {flex:0 0 76%;scroll-snap-align:start} }
 </style>

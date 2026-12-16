@@ -10,6 +10,7 @@ import (
 	"github.com/Dzarlax-AI/evening-news/go-domain/credentialstore"
 	"github.com/Dzarlax-AI/evening-news/go-domain/storylibrary"
 	"github.com/Dzarlax-AI/evening-news/go-domain/storypilot"
+	"github.com/Dzarlax-AI/evening-news/go-domain/storyrouting"
 	"github.com/Dzarlax-AI/evening-news/go-domain/topicshadow"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -30,6 +31,26 @@ func runStoryPilot(ctx context.Context, pool *pgxpool.Pool, credentials *credent
 		}
 		return string(raw), nil
 	}
+	streamDone := make(chan struct{})
+	go func() {
+		defer close(streamDone)
+		storyrouting.Run(ctx, pool, guard.Check, func(c context.Context, id int64, claim, title, summary string) ([]float32, error) {
+			settings, err := readSemanticShadowSettings(get)
+			if err != nil {
+				return nil, err
+			}
+			var key string
+			if settings.qdrantKeyFile != "" {
+				key, err = readSemanticSecret(settings.qdrantKeyFile)
+				if err != nil {
+					return nil, err
+				}
+			}
+			return topicshadow.SavedVector(c, settings.url, settings.collection, key, topicshadow.IndexedArticle{ArticleID: id, Claim: claim, Title: title, Summary: summary})
+		})
+	}()
+	defer func() { <-streamDone }()
+
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

@@ -66,3 +66,21 @@ func libraryProposalsMigration() migration {
 		},
 	}
 }
+
+//go:embed sql/037.sql
+var storyEditionsSQL string
+
+func storyEditionsMigration() migration {
+	return migration{
+		ID:          "037_story_editions",
+		Description: "Create versioned story assignments and reader ratings",
+		Needed: func(ctx context.Context, tx pgx.Tx) (bool, error) {
+			var missing bool
+			err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='story_editions')`).Scan(&missing)
+			return missing, err
+		},
+		Apply: func(ctx context.Context, tx pgx.Tx) (map[string]any, error) {
+			return map[string]any{"story_editions": true}, schemaSQL(ctx, tx, storyEditionsSQL)
+		},
+	}
+}
