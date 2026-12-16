@@ -99,6 +99,29 @@
         </article>`;
     }
 
+    // Marks results that belong to a story with the same link the feed shows.
+    async function markStories(rows) {
+        if (!rows.length) return;
+        try {
+            const ids = rows.map(r => r.dataset.id).join(',');
+            const r = await fetch('/api/public/v2/stories/matches?ids=' + ids + (latin ? '&locale=sr-Latn' : ''));
+            if (!r.ok) return;
+            const { matches } = await r.json();
+            for (const row of rows) {
+                const story = matches && matches[row.dataset.id];
+                if (!row.isConnected || !Number.isSafeInteger(story) || story <= 0 || row.querySelector('.story-context')) continue;
+                const a = document.createElement('a');
+                a.className = 'story-context';
+                a.href = (latin ? '/sr' : '') + '/stories?edition=2&story_id=' + story;
+                a.innerHTML = '<span class="story-context-label">Сюжет</span><span class="story-context-title">Вся история</span><span class="story-context-arrow" aria-hidden="true">→</span>';
+                a.addEventListener('click', e => e.stopPropagation());
+                row.querySelector('.result-meta').before(a);
+            }
+        } catch (e) {
+            // Story links are optional; the results stay as they are.
+        }
+    }
+
     async function search(append) {
         if (!append) {
             query = input.value.trim();
@@ -125,7 +148,9 @@
             if (!response.ok) throw new Error(data.detail || response.status);
             if (id !== request) return;
             const html = data.articles.map(card).join('');
+            const before = append ? list.children.length : 0;
             if (append) list.insertAdjacentHTML('beforeend', html); else list.innerHTML = html;
+            markStories([...list.children].slice(before));
             offset += data.articles.length;
             const total = data.pagination ? data.pagination.total : offset;
             status.textContent = total ? 'Найдено: ' + total : '';
@@ -150,7 +175,7 @@
         if (row && typeof window.openArticleModal === 'function') window.openArticleModal(Number(row.dataset.id));
     }
     list.addEventListener('click', e => open(e.target));
-    list.addEventListener('keydown', e => { if (e.key === 'Enter') open(e.target); });
+    list.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.target.closest('a')) open(e.target); });
 
     async function loadCategories() {
         try {
