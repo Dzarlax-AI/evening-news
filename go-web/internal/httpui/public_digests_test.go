@@ -290,11 +290,22 @@ func (f monthCatalogFake) EditorialDigestCatalog(_ context.Context, _, month str
 	for _, d := range f.months[month] {
 		out.Issues = append(out.Issues, repositories.EditorialDigestIssue{Date: d})
 	}
+	for _, days := range f.months {
+		for _, d := range days {
+			if out.EarliestDate == "" || d < out.EarliestDate {
+				out.EarliestDate = d
+			}
+			if d > out.LatestDate {
+				out.LatestDate = d
+			}
+		}
+	}
 	return out, nil
 }
 
 func TestDigestNeighboursCrossMonthBoundaries(t *testing.T) {
 	h := testHandler(monthCatalogFake{fakeReader: &fakeReader{}, months: map[string][]string{
+		"2026-08": {"2026-08-31"},
 		"2026-10": {"2026-10-30", "2026-10-28"},
 		"2026-11": {"2026-11-12", "2026-11-03", "2026-11-01"},
 		"2026-12": {"2026-12-02"},
@@ -303,6 +314,9 @@ func TestDigestNeighboursCrossMonthBoundaries(t *testing.T) {
 		"2026-11-03": {"/digest/2026-11-01", "/digest/2026-11-12"},
 		"2026-11-01": {"/digest/2026-10-30", "/digest/2026-11-03"},
 		"2026-11-12": {"/digest/2026-11-03", "/digest/2026-12-02"},
+		// September has no issues: the switcher skips it in both directions.
+		"2026-10-28": {"/digest/2026-08-31", "/digest/2026-10-30"},
+		"2026-08-31": {"", "/digest/2026-10-28"},
 	} {
 		date, _ := time.Parse("2006-01-02", day)
 		var view EditorialDigestView

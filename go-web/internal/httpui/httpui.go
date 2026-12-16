@@ -522,15 +522,18 @@ func (h *Handler) digestNeighbours(ctx context.Context, locale string, date time
 		return
 	}
 	day := date.Format("2006-01-02")
-	month := func(t time.Time) []repositories.EditorialDigestIssue {
-		data, err := catalog.EditorialDigestCatalog(ctx, locale, t.Format("2006-01"), time.Now().UTC())
-		if err != nil {
-			return nil
-		}
-		return data.Issues
+	now := time.Now().UTC()
+	month := func(t time.Time) (repositories.EditorialDigestCatalog, bool) {
+		data, err := catalog.EditorialDigestCatalog(ctx, locale, t.Format("2006-01"), now)
+		return data, err == nil
+	}
+	first := time.Date(date.Year(), date.Month(), 1, 0, 0, 0, 0, time.UTC)
+	current, ok := month(first)
+	if !ok {
+		return
 	}
 	var prev, next string
-	for _, issue := range month(date) {
+	for _, issue := range current.Issues {
 		switch {
 		case issue.Date < day && (prev == "" || issue.Date > prev):
 			prev = issue.Date
@@ -538,18 +541,32 @@ func (h *Handler) digestNeighbours(ctx context.Context, locale string, date time
 			next = issue.Date
 		}
 	}
-	first := time.Date(date.Year(), date.Month(), 1, 0, 0, 0, 0, time.UTC)
-	if prev == "" {
-		for _, issue := range month(first.AddDate(0, -1, 0)) {
-			if issue.Date < day && issue.Date > prev {
-				prev = issue.Date
+	// Months without issues are skipped, within the catalog's first and last issue
+	// and at most two years away, so a gap in the archive does not end the switcher.
+	const maxMonths = 24
+	if earliest := current.EarliestDate; prev == "" && earliest != "" && earliest < day {
+		for i, m := 1, first.AddDate(0, -1, 0); i <= maxMonths && prev == "" && m.Format("2006-01") >= earliest[:7]; i, m = i+1, m.AddDate(0, -1, 0) {
+			data, ok := month(m)
+			if !ok {
+				break
+			}
+			for _, issue := range data.Issues {
+				if issue.Date < day && issue.Date > prev {
+					prev = issue.Date
+				}
 			}
 		}
 	}
-	if next == "" && first.AddDate(0, 1, 0).Before(time.Now().UTC()) {
-		for _, issue := range month(first.AddDate(0, 1, 0)) {
-			if issue.Date > day && (next == "" || issue.Date < next) {
-				next = issue.Date
+	if latest := current.LatestDate; next == "" && latest != "" && latest > day {
+		for i, m := 1, first.AddDate(0, 1, 0); i <= maxMonths && next == "" && m.Format("2006-01") <= latest[:7] && m.Before(now); i, m = i+1, m.AddDate(0, 1, 0) {
+			data, ok := month(m)
+			if !ok {
+				break
+			}
+			for _, issue := range data.Issues {
+				if issue.Date > day && (next == "" || issue.Date < next) {
+					next = issue.Date
+				}
 			}
 		}
 	}
@@ -641,7 +658,6 @@ func (h *Handler) digestPage(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			view := buildEditorialDigestView(date, edition)
-			h.digestNeighbours(ctx, locale, date, &view)
 			switches := map[string]string{locale: edition.ID}
 			target := "sr-Latn"
 			if locale == "sr-Latn" {
@@ -657,6 +673,8 @@ func (h *Handler) digestPage(w http.ResponseWriter, r *http.Request) {
 					switches[target] = id
 				}
 			}
+			// Optional: runs after the required reads, and a failure only hides the day links.
+			h.digestNeighbours(ctx, locale, date, &view)
 			switchURL := func(language string) string {
 				id := switches[language]
 				if id == "" {

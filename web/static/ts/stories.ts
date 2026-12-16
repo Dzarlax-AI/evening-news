@@ -208,7 +208,7 @@
               done=true;
             }finally{
               loading=false;more.classList.remove('is-loading');
-              if(done){more.remove();removeEventListener('scroll',onScroll)}
+              if(done){more.remove();removeEventListener('scroll',onScroll);removeEventListener('resize',onScroll);grows?.disconnect()}
               // Fast scrolling can leave the rail short; keep filling until it reaches the reader again.
               else onScroll();
             }
@@ -219,9 +219,15 @@
             queued=true;
             requestAnimationFrame(()=>{queued=false;void loadMore()});
           }
+          // The feed grows after the first check and the window can change height,
+          // so both re-run the same check as a scroll.
+          const feedList=el('#news-list');
+          const grows=!done&&feedList&&'ResizeObserver' in window?new ResizeObserver(onScroll):null;
           if(!done){
             addEventListener('scroll',onScroll,{passive:true});
+            addEventListener('resize',onScroll,{passive:true});
             wide.addEventListener('change',onScroll);
+            if(grows&&feedList)grows.observe(feedList);
             onScroll();
           }
         }
