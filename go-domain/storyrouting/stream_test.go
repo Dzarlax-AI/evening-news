@@ -45,9 +45,9 @@ func TestStreamRestoreAndResume(t *testing.T) {
  create table articles(id bigint,completed_processing_claim text,processing_state text,is_advertisement boolean);
  create table topic_shadow_inputs(article_id bigint,claim_token text,ready_at timestamptz,title text,summary text);
  create table story_pilot_inputs(article_id bigint,claim_token text,embedding real[]);
- insert into articles values(2,'a','completed',false),(3,'b','completed',false);
- insert into topic_shadow_inputs values(2,'a',now(),'second','second'),(3,'b',now(),'third','third');
- insert into story_pilot_inputs values(2,'a',array_fill(2::real,array[1536]))`)
+ insert into articles values(2,'a','completed',false),(3,'b','completed',false),(4,'c','completed',false);
+ insert into topic_shadow_inputs values(2,'a',now(),'second','second'),(3,'b',now(),'third','third'),(4,'c',now(),'fourth','fourth');
+ insert into story_pilot_inputs values(2,'a',array_fill(2::real,array[1536])),(4,'c',array_fill(3::real,array[1536]))`)
 	b, err := os.ReadFile("../migration/sql/037.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ func TestStreamRestoreAndResume(t *testing.T) {
 	exec(`insert into story_editions(revision,run_id,source_run,digest,active,streaming) values('demo',1,1,'fixture',true,true);
  insert into story_assignments values('demo',1,1,1,1,'standalone',now()-interval '2 days',true)`)
 	ready := false
-	for _, n := range []int{2, 3, 3} {
+	for _, n := range []int{2, 4, 4} {
 		var s stream
 		err = s.cycle(ctx, pool, func(context.Context) error { return nil }, func(_ context.Context, id int64, _, _, _ string) ([]float32, error) {
 			if id != 3 {

@@ -110,9 +110,10 @@ func (s *stream) cycle(ctx context.Context, pool *pgxpool.Pool, check func(conte
 	rows, err := pool.Query(ctx, `SELECT t.article_id,t.claim_token::text,t.ready_at,t.title,t.summary,p.embedding
  FROM topic_shadow_inputs t JOIN articles a ON a.id=t.article_id AND a.completed_processing_claim=t.claim_token
  LEFT JOIN story_pilot_inputs p ON p.article_id=t.article_id AND p.claim_token=t.claim_token
- WHERE t.ready_at>=$2 AND (t.ready_at,t.article_id)>($3,$4) AND a.processing_state='completed' AND a.is_advertisement IS NOT TRUE
+ WHERE (t.ready_at,t.article_id) > (SELECT ready_at,article_id FROM story_assignments
+ WHERE revision=$1 AND seq=$5) AND t.ready_at>=$2 AND (t.ready_at,t.article_id)>($3,$4) AND a.processing_state='completed' AND a.is_advertisement IS NOT TRUE
  AND NOT EXISTS(SELECT FROM story_assignments x WHERE x.revision=$1 AND x.article_id=t.article_id)
- ORDER BY t.ready_at,t.article_id LIMIT 50`, rev, end, s.cursor, s.cursorID)
+ ORDER BY t.ready_at,t.article_id LIMIT 50`, rev, end, s.cursor, s.cursorID, last)
 	if err != nil {
 		return err
 	}
@@ -128,17 +129,24 @@ func (s *stream) cycle(ctx context.Context, pool *pgxpool.Pool, check func(conte
 		return err
 	}
 	for _, x := range batch {
-		s.cursor, s.cursorID = x.At, x.ID
+
 		if len(x.Vec) == 0 {
 			x.Vec, err = lookup(ctx, x.ID, x.Claim, x.Title, x.Summary)
 			if err != nil {
 				log.Print("story vector unavailable")
-				continue
+				return nil
 			}
 			if len(x.Vec) == 0 {
+				// Hold the ordered prefix while indexing catches up. Once a newer
+				// assignment commits, older gaps stay in the ordinary feed.
+				if time.Since(x.At) < 30*time.Minute {
+					return nil
+				}
+				s.cursor, s.cursorID = x.At, x.ID
 				continue
 			}
 		}
+		s.cursor, s.cursorID = x.At, x.ID
 		text := []rune(x.Summary)
 		d := Document{ID: x.ID, Title: x.Title, Summary: string(text[:min(300, len(text))]), Seq: s.seq + 1, Vec: x.Vec, Day: int(x.At.Unix() / 86400)}
 		a, err := s.builder.Append(d)
