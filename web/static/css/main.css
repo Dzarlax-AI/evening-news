@@ -72,8 +72,16 @@
 }
 
 .nav-menu a:hover { color: var(--text); background: var(--surface-2); }
+/* The current section stays marked, so it is clear where you are and how to get back. */
+.nav-menu a[aria-current="page"] { color: var(--text); background: var(--surface-2); }
 
 .nav-brand a { white-space: nowrap; }
+/* Narrow phones keep room for the section links by shortening the brand. */
+.brand-short { display: none; }
+@media (max-width: 480px) {
+    .brand-full { display: none; }
+    .brand-short { display: inline; }
+}
 
 /* Header controls: icon button for the theme, compact RU/SR segment */
 .nav-icon-btn {
@@ -609,6 +617,8 @@ button[data-tooltip], .btn[data-tooltip], a[data-tooltip] { cursor: pointer; }
     .dashboard-sections { grid-template-columns: 1fr; }
     .stats-grid { grid-template-columns: repeat(2, 1fr); }
     .nav-hide-mobile { display: none; }
+    .nav-menu { gap: 2px; }
+    .nav-menu a { padding: 6px 8px; }
     .news-header { padding: 1.5rem 0; text-align: center; }
     .news-header h1 { font-size: 2rem; }
     .news-grid { gap: 1rem; margin: 1rem 0; }
