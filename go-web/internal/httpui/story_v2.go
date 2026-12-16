@@ -104,7 +104,8 @@ func (e *editionHandler) public(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	aid, sid := storyNumber(q.Get("article_id"), 0), storyNumber(q.Get("story_id"), 0)
 	limit, offset := storyNumber(q.Get("limit"), 0), storyNumber(q.Get("offset"), 0)
-	if !editionQuery(r, "locale", "date", "article_id", "story_id", "limit", "offset") || aid < 0 || sid < 0 || aid > 0 && sid > 0 || q.Has("story_id") && sid == 0 || q.Has("article_id") && aid == 0 || offset < 0 || offset > 1000000 || limit < 0 || limit > 100 || q.Has("limit") && limit == 0 || offset > 0 && limit == 0 || limit > 0 && (aid > 0 || sid > 0) {
+	top := q.Get("order") == "top"
+	if !editionQuery(r, "locale", "date", "article_id", "story_id", "limit", "offset", "order") || q.Has("order") && (!top || limit == 0) || aid < 0 || sid < 0 || aid > 0 && sid > 0 || q.Has("story_id") && sid == 0 || q.Has("article_id") && aid == 0 || offset < 0 || offset > 1000000 || limit < 0 || limit > 100 || q.Has("limit") && limit == 0 || offset > 0 && limit == 0 || limit > 0 && (aid > 0 || sid > 0) {
 		writeDigestAPIError(w, 400, "invalid_request")
 		return
 	}
@@ -116,7 +117,11 @@ func (e *editionHandler) public(w http.ResponseWriter, r *http.Request) {
 		writeDigestAPIError(w, 404, "edition_unavailable")
 		return
 	}
-	ctx, cancel := context.WithTimeout(repositories.WithPublicLocale(r.Context(), locale), 10*time.Second)
+	ctx := repositories.WithPublicLocale(r.Context(), locale)
+	if top {
+		ctx = repositories.WithTopStories(ctx)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	d, err := e.db.ReadEdition(ctx, q.Get("date"), aid, sid, limit, offset)
 	if err != nil {

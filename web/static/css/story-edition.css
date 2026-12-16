@@ -87,13 +87,16 @@
 .story-section-title { font: 600 1.4rem/1.2 var(--font-serif); margin: 0 0 18px; }
 .story-events { list-style: none; margin: 0 0 20px; padding: 0; position: relative; }
 .story-events::before { content: ""; position: absolute; left: 58px; top: 8px; bottom: 8px; width: 1px; background: var(--border-hover); }
-.story-day { position: relative; margin: 26px 0 12px; padding-left: 76px; font-size: 0.75rem; font-weight: 700;
-  letter-spacing: 0.6px; text-transform: uppercase; color: var(--text-tertiary); }
+.story-day { position: relative; margin: 26px 0 14px; padding-left: 76px; font: 600 1.05rem/1.3 var(--font-serif); color: var(--text); }
+.story-day::before { content: ""; position: absolute; left: 52px; top: 50%; width: 13px; height: 13px; margin-top: -6.5px; border-radius: 50%;
+  background: var(--text); box-shadow: 0 0 0 4px var(--bg, var(--surface)); }
 .story-day:first-child { margin-top: 0; }
 .story-event { position: relative; display: grid; grid-template-columns: 58px minmax(0, 1fr); column-gap: 18px; padding: 0 0 22px; }
 .story-event::before { content: ""; position: absolute; left: 52px; top: 6px; width: 9px; height: 9px; border-radius: 50%;
   background: var(--surface); border: 2px solid var(--text); }
-.story-event-time { grid-column: 1; grid-row: 1; padding-right: 14px; text-align: right; font-size: 0.8rem; font-variant-numeric: tabular-nums; color: var(--text-tertiary); line-height: 1.6; }
+.story-event-time { grid-column: 1; grid-row: 1 / span 2; padding-right: 14px; text-align: right; font-size: 0.8rem; font-variant-numeric: tabular-nums; color: var(--text-secondary); line-height: 1.6; }
+.story-event-time span { display: block; white-space: nowrap; }
+.story-event-time .story-event-date { font-size: 0.72rem; line-height: 1.3; color: var(--text-tertiary); }
 .story-event-title { grid-column: 2; font: 600 1.05rem/1.4 var(--font-serif); margin: 0 0 2px; }
 .story-event-title a { text-decoration: none; }
 .story-event-title a:hover { text-decoration: underline; }
@@ -139,8 +142,11 @@
   .story-intro { font-size: 1rem; }
   .story-events::before { left: 6px; }
   .story-day { padding-left: 24px; }
+  .story-day::before { left: 0; }
   .story-event { grid-template-columns: minmax(0, 1fr); padding-left: 24px; }
   .story-event::before { left: 0; }
-  .story-event-time { grid-column: 1; text-align: left; padding: 0; }
+  .story-event-time { grid-column: 1; grid-row: auto; text-align: left; padding: 0; }
+  .story-event-time span { display: inline; }
+  .story-event-time .story-event-date::after { content: " · "; }
   .story-event-title, .story-pub { grid-column: 1; }
 }
