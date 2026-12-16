@@ -95,10 +95,13 @@ source fingerprint. A missing fixture requires the explicit bootstrap input.
 The final accepted gate artifact is emitted only after the acceptance and
 recovery jobs pass; gates are reusable for the same catalog key.
 
-Manual core publication requires `workflow_dispatch` on exact `main` with
-`publish=true` and a successful gate for the candidate catalog. It publishes
-only newly built targets, preserves reused image revisions and digests, and
-does not rebuild accepted images. The publisher runs under a global
+Core publication runs on every push to `main`, and on `workflow_dispatch` on
+exact `main` with `publish=true`; either way it requires a successful gate for
+the candidate catalog. It publishes only newly built targets, preserves reused
+image revisions and digests, and does not rebuild accepted images. Images whose
+source fingerprint equals the published catalog are reused, not rebuilt. All
+`main` runs share one concurrency group, so consecutive merges plan and publish
+in order. Deployment stays manual (digest-pinned). The publisher runs under a global
 cross-SHA lock, re-resolves the baseline before pushing and before writing the
 final catalog, and has package-write permission only in its job. Extractor
 and browser builds have their own input fingerprints and separate manual

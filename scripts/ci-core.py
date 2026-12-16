@@ -165,15 +165,27 @@ def valid_reuse(bundle, impact, raw):
 
 
 def reconcile_fingerprints(impact, raw):
-    """A revised input graph must not reuse an older, differently hashed image."""
+    """Bind the image selection to the published catalog's source fingerprints.
+
+    A revised input graph must not reuse an older, differently hashed image.
+    Conversely, an image whose complete source fingerprint equals the published
+    one is reused rather than rebuilt and republished, even when a path-level
+    rule (for example an unclassified-input full fallback) selected it. Module
+    tests and the integration gate keep their own selection.
+    """
     if raw.get("schemaVersion") != 2:
         return impact
     selected = set(impact["targets"])
     for target in TARGETS:
-        if raw["images"][target]["sourceFingerprint"] != impact["source_fingerprints"][target] and target not in selected:
+        unchanged = raw["images"][target]["sourceFingerprint"] == impact["source_fingerprints"][target]
+        if not unchanged and target not in selected:
             selected.add(target)
             impact["integration_required"] = True
             impact.setdefault("reasons", {}).setdefault(target, []).append("baseline_catalog_fingerprint_changed")
+        elif unchanged and target in selected:
+            selected.discard(target)
+            impact["integration_required"] = True
+            impact.setdefault("reasons", {}).setdefault(target, []).append("baseline_catalog_fingerprint_unchanged")
     impact["targets"] = sorted(selected)
     return impact
 
