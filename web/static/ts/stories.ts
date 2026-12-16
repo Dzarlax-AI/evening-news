@@ -139,26 +139,25 @@
       }
       function image(src:string){
         const img=node('img');img.src=src;img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';
-        img.onerror=()=>img.parentElement?.classList.add('is-empty');
+        // A photo that fails to load leaves a text-only tile, as for a story without one.
+        img.onerror=()=>{const media=img.parentElement;media?.parentElement?.classList.add('no-media');media?.remove()};
         return img;
       }
       // One story tile, shared by the feed strip and the catalog grid.
       function tile(c:Story,cls:string){
         const a=anchor('',storyURL(c.id),'story-tile '+cls);
-        const media=node('div','','story-tile-media');
-        // Stories without a photo get a cover of their own: a colour fixed by the story id and
-        // the first letter of its title, so the same story looks the same everywhere.
-        media.style.setProperty('--cover-hue',String(c.id*47%360));
-        media.dataset.letter=(c.t.match(/[\p{L}\p{N}]/u)?.[0]||'').toUpperCase();
+        // Stories without a photo are shown as text only; no made-up cover.
         const photo=photoOf(c);
-        if(photo)media.append(image(photo));else media.classList.add('is-empty');
+        const media=photo?node('div','','story-tile-media'):null;
+        if(media&&photo)media.append(image(photo));else a.classList.add('no-media');
         const body=node('div','','story-tile-body');
         body.append(node('span',tr('Сюжет','Priča')+' · '+publications(c.events.length),'story-kicker'),node('h3',c.t,'story-tile-title'));
         const fact=c.status||c.events[c.events.length-1]?.f;
         if(fact&&fact!==c.t)body.append(node('p',fact,'story-tile-fact'));
         const when=updated(c);
         if(when)body.append(node('span',when,'story-tile-time'));
-        a.append(media,body);
+        if(media)a.append(media);
+        a.append(body);
         return a;
       }
       if(home){
