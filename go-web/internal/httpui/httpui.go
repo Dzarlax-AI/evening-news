@@ -765,7 +765,7 @@ func (h *Handler) loadTemplate(name string, adminPage bool, locale string) (*tem
 	}
 	path := filepath.Join(h.cfg.TemplatesDir, name)
 	base := filepath.Join(h.cfg.TemplatesDir, "base.html")
-	paths := []string{base, path}
+	paths := []string{base, filepath.Join(h.cfg.TemplatesDir, "public/fragments/site_header.html"), path}
 	if name == "public/article.html" {
 		paths = append(paths, filepath.Join(h.cfg.TemplatesDir, "public/fragments/article_reader.html"))
 	}

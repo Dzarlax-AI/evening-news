@@ -26,7 +26,7 @@ func staticRoot(t *testing.T) string {
 
 func writeStaticTree(t *testing.T, root, version string) {
 	t.Helper()
-	for _, asset := range []string{"css/dzarlax.css", "css/main.css", "css/editorial.css", "css/article-reader.css", "css/stories.css", "css/story-edition.css", "js/locale.js", "js/main.js", "js/stories.js", "js/article-reader.js"} {
+	for _, asset := range []string{"css/dzarlax.css", "css/main.css", "css/editorial.css", "css/article-reader.css", "css/story-edition.css", "js/locale.js", "js/main.js", "js/stories.js", "js/article-reader.js"} {
 		path := filepath.Join(root, filepath.FromSlash(asset))
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
@@ -60,7 +60,7 @@ func TestPublicPagesLinkHashedAssets(t *testing.T) {
 	h.Register(mux)
 	h.RegisterStoryReader(mux, f)
 
-	for _, page := range []string{"/", "/sr/", "/stories", "/stories?edition=2", "/sr/stories?edition=2"} {
+	for _, page := range []string{"/", "/sr/", "/stories?edition=2", "/sr/stories?edition=2"} {
 		refs := renderedStaticRefs(t, mux, page)
 		if len(refs) == 0 {
 			t.Fatalf("%s links no static assets", page)
