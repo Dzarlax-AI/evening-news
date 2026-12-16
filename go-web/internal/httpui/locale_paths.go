@@ -32,9 +32,19 @@ func isPublicPagePath(path string) bool {
 	return strings.HasPrefix(path, "/article/") || strings.HasPrefix(path, "/digest/")
 }
 
-// localizedPagePath gives the path a reading page has in locale.
+// isPublicPageEscaped classifies an escaped path (as in URL.EscapedPath) by its
+// decoded form, so /%73earch is the same page as /search.
+func isPublicPageEscaped(path string) bool {
+	if plain, err := url.PathUnescape(path); err == nil {
+		path = plain
+	}
+	return isPublicPagePath(path)
+}
+
+// localizedPagePath gives the path a reading page has in locale. path may be
+// escaped; its escaping is kept in the result.
 func localizedPagePath(locale, path string) string {
-	if locale != "sr-Latn" || !isPublicPagePath(path) {
+	if locale != "sr-Latn" || !isPublicPageEscaped(path) {
 		return path
 	}
 	return serbianPathPrefix + path
@@ -49,7 +59,7 @@ func localizedPageURL(locale, path string, query url.Values) string {
 			q[k] = append([]string(nil), v...)
 		}
 	}
-	if locale == "sr-Latn" && !isPublicPagePath(path) {
+	if locale == "sr-Latn" && !isPublicPageEscaped(path) {
 		q.Set("locale", locale)
 	}
 	out := localizedPagePath(locale, path)

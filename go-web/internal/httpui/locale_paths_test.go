@@ -2,6 +2,7 @@ package httpui
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -81,5 +82,19 @@ func TestSerbianPrefixServesSerbianPages(t *testing.T) {
 	}
 	if w := request(mux, "GET", "/stories?edition=2"); !strings.Contains(w.Body.String(), `<html lang="ru">`) {
 		t.Fatal("Russian stories lost their language")
+	}
+}
+
+func TestLegacySerbianRedirectWithEscapedPath(t *testing.T) {
+	h := redirectLegacySerbian(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	for in, want := range map[string]string{
+		"/%73earch?locale=sr-Latn": "/sr/%73earch",
+		"/search?locale=sr-Latn":   "/sr/search",
+	} {
+		rec := httptest.NewRecorder()
+		h(rec, httptest.NewRequest(http.MethodGet, in, nil))
+		if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != want {
+			t.Fatalf("%s: %d %q", in, rec.Code, rec.Header().Get("Location"))
+		}
 	}
 }

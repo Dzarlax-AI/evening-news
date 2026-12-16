@@ -342,12 +342,7 @@ document.addEventListener('DOMContentLoaded', function() {
   if (picker) {
     const label = document.getElementById('source-picker-label');
     picker.addEventListener('click', function(e) {
-      const item = e.target.closest('.sidebar-item');
-      if (!item) return;
-      const name = item.querySelector('span');
-      if (label && name) label.textContent = name.textContent;
-      picker.classList.toggle('is-filtered', !item.classList.contains('sidebar-item-all'));
-      picker.open = false;
+      if (e.target.closest('.sidebar-item')) picker.open = false;
     });
     document.addEventListener('click', function(e) { if (picker.open && !picker.contains(e.target)) picker.open = false; });
     document.addEventListener('keydown', function(e) { if (e.key === 'Escape' && picker.open) { picker.open = false; picker.querySelector('summary').focus(); } });
@@ -357,6 +352,29 @@ document.addEventListener('DOMContentLoaded', function() {
   populateCategoryChips();
   populateSourceChips();
 });
+
+// Chips and the source picker follow the feed's filter state (also after a reload).
+let feedFilterState = null;
+function applyFeedFilterState() {
+  if (!feedFilterState) return;
+  const cats = feedFilterState.categories;
+  document.querySelectorAll('.chip[data-category]').forEach(chip => {
+    const key = chip.getAttribute('data-category');
+    chip.classList.toggle('chip-active', cats.length ? cats.includes(key) : key === 'all');
+  });
+  const picker = document.getElementById('source-picker');
+  const label = document.getElementById('source-picker-label');
+  const list = document.getElementById('source-list');
+  if (!picker || !label || !list) return;
+  const active = [...list.querySelectorAll('.sidebar-item.active:not(.sidebar-item-all)')];
+  const filtered = feedFilterState.sources.length > 0 && active.length > 0;
+  const first = filtered ? active[0] : list.querySelector('.sidebar-item-all');
+  const name = first && first.querySelector('span');
+  if (name) label.textContent = name.textContent + (filtered && active.length > 1 ? ' +' + (active.length - 1) : '');
+  picker.classList.toggle('is-filtered', filtered);
+}
+
+document.addEventListener('feed-filters', function(e) { feedFilterState = e.detail; applyFeedFilterState(); });
 
 // Category filter function (for chips) — in-page, no redirect
 function filterByCategory(category) {
@@ -436,6 +454,7 @@ async function populateCategoryChips() {
 
       container.appendChild(chip);
     });
+    applyFeedFilterState();
   } catch (error) {
     console.error('Failed to load categories:', error);
   }

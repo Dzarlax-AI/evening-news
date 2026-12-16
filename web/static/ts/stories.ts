@@ -145,17 +145,19 @@
         return a;
       }
       if(home){
-        if(!ed.cards.length)return;
-        home.className='story-strip';
-        home.setAttribute('aria-labelledby','story-strip-title');
-        const head=node('div','','story-strip-head');
-        const title=node('h2',tr('Сюжеты дня','Priče dana'),'story-strip-title');title.id='story-strip-title';
-        const links=node('nav','','story-strip-links');links.setAttribute('aria-label',label);
-        links.append(anchor(following,url+'&following=1'),anchor(tr('Все сюжеты →','Sve priče →'),url,'is-primary'));
-        head.append(title,links);
-        const shelf=node('div','','story-shelf');shelf.append(...ed.cards.slice(0,3).map(c=>tile(c,'is-compact')));
-        home.replaceChildren(head,shelf);
-        home.hidden=false;
+        // The strip needs cards; article links below work without them.
+        if(ed.cards.length){
+          home.className='story-strip';
+          home.setAttribute('aria-labelledby','story-strip-title');
+          const head=node('div','','story-strip-head');
+          const title=node('h2',tr('Сюжеты дня','Priče dana'),'story-strip-title');title.id='story-strip-title';
+          const links=node('nav','','story-strip-links');links.setAttribute('aria-label',label);
+          links.append(anchor(following,url+'&following=1'),anchor(tr('Все сюжеты →','Sve priče →'),url,'is-primary'));
+          head.append(title,links);
+          const shelf=node('div','','story-shelf');shelf.append(...ed.cards.slice(0,3).map(c=>tile(c,'is-compact')));
+          home.replaceChildren(head,shelf);
+          home.hidden=false;
+        }
         const related=new Map<number,{id:number;t?:string}>();
         for(const c of ed.cards)for(const e of c.events)related.set(e.id,c);
         const news=el('#news-list');
@@ -196,7 +198,8 @@
         }
         attach();new MutationObserver(attach).observe(news,{childList:true});return;
       }
-      const key='follows.'+ed.run;
+      // Russian keeps its original key; other languages get their own list.
+      const key=(latin?'sr-Latn.':'')+'follows.'+ed.run;
       let follows:Record<string,string>={};
       try{const saved=JSON.parse(storage(key)||'{}');if(saved&&typeof saved==='object'&&!Array.isArray(saved))follows=saved}catch{}
       function subscription(c:Story){

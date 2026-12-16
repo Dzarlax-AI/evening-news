@@ -54,3 +54,40 @@ func TestOldEditionWireUnaffected(t *testing.T) {
 		t.Fatal("v2 shape")
 	}
 }
+
+func TestSerbianStoryWithoutTranslatedRoot(t *testing.T) {
+	rows := []repositories.EditionRow{
+		{ID: 101, Story: 101, Event: 101, Seq: 1, Day: "2026-12-16", Hour: "09:00"},
+		{ID: 102, Story: 101, Event: 101, Seq: 2, Day: "2026-12-16", Hour: "09:10"},
+		{ID: 103, Story: 101, Event: 101, Seq: 3, Day: "2026-12-16", Hour: "09:20"},
+		{ID: 104, Story: 101, Event: 104, Seq: 4, Day: "2026-12-16", Hour: "10:00"},
+	}
+	// The Serbian read has no translation of the root article 101.
+	pubs := map[int64]repositories.StoryPublication{102: {Title: "Drugi"}, 103: {Title: "Treći"}, 104: {Title: "Četvrti"}}
+	d := repositories.Edition{Day: "2026-12-16", Rows: rows}
+	out := buildReaderEdition(d, pubs, "sr-Latn", true)
+	if len(out.Cards) != 1 {
+		t.Fatalf("cards: %d", len(out.Cards))
+	}
+	c := out.Cards[0]
+	if c.ID != 101 || c.Title != "Drugi" || c.Status != "Četvrti" {
+		t.Fatalf("card: %+v", c.storyCard)
+	}
+	want := []struct {
+		id, event int64
+		kind      string
+	}{{102, 102, "development"}, {103, 102, "duplicate"}, {104, 104, "development"}}
+	if len(c.Events) != len(want) {
+		t.Fatalf("events: %+v", c.Events)
+	}
+	for i, w := range want {
+		e := c.Events[i]
+		if e.ID != w.id || e.EventID != w.event || e.Kind != w.kind {
+			t.Fatalf("event %d: %+v", i, e)
+		}
+	}
+	// Russian keeps requiring the root publication.
+	if ru := buildReaderEdition(d, pubs, "ru", true); len(ru.Cards) != 0 {
+		t.Fatal("russian card without its root")
+	}
+}

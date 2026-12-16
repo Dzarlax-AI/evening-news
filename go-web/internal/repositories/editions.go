@@ -32,11 +32,19 @@ func (p *Postgres) ReadEdition(ctx context.Context, day string, article, story, 
 		return d, err
 	}
 	defer tx.Rollback(ctx)
+	// Serbian readers page and count only translated publications, so totals,
+	// limits and offsets match the cards the handler returns. A translated
+	// publication may head a story whose root article has no translation.
+	visible, rooted := visibleAssignments, "bool_or(article_id=story_id)"
+	if isSerbian(ctx) {
+		visible += ` AND ` + serbianReady
+		rooted = "true"
+	}
 	err = tx.QueryRow(ctx, `SELECT revision,run_id,feedback FROM story_editions WHERE active AND published`).Scan(&d.Revision, &d.Run, &d.Feedback)
 	if err != nil {
 		return d, err
 	}
-	err = tx.QueryRow(ctx, `WITH visible AS (`+visibleAssignments+`) SELECT array_agg(DISTINCT day::text ORDER BY day::text DESC) FROM visible`, d.Revision).Scan(&d.Days)
+	err = tx.QueryRow(ctx, `WITH visible AS (`+visible+`) SELECT array_agg(DISTINCT day::text ORDER BY day::text DESC) FROM visible`, d.Revision).Scan(&d.Days)
 	if err != nil {
 		return d, err
 	}
@@ -47,18 +55,18 @@ func (p *Postgres) ReadEdition(ctx context.Context, day string, article, story, 
 		day = d.Days[0]
 	}
 	d.Day = day
-	err = tx.QueryRow(ctx, `WITH visible AS (`+visibleAssignments+`), groups AS (
+	err = tx.QueryRow(ctx, `WITH visible AS (`+visible+`), groups AS (
  SELECT story_id, max(seq) AS last FROM visible WHERE day<=$2::date GROUP BY story_id
- HAVING count(*)>=2 AND bool_or(article_id=story_id))
+ HAVING count(*)>=2 AND `+rooted+`)
  SELECT count(*) FROM groups`, d.Revision, day).Scan(&d.Total)
 	if err != nil {
 		return d, err
 	}
-	rows, err := tx.Query(ctx, `WITH visible AS (`+visibleAssignments+` AND s.ready_at < (($2::date+1)::timestamp AT TIME ZONE 'Europe/Belgrade')),
+	rows, err := tx.Query(ctx, `WITH visible AS (`+visible+` AND s.ready_at < (($2::date+1)::timestamp AT TIME ZONE 'Europe/Belgrade')),
  chosen AS (SELECT story_id,max(seq) AS last FROM visible GROUP BY story_id
  HAVING CASE WHEN $3::bigint>0 THEN bool_or(article_id=$3)
  WHEN $4::bigint>0 THEN story_id=$4
- WHEN $5::int>0 THEN count(*)>=2 AND bool_or(article_id=story_id)
+ WHEN $5::int>0 THEN count(*)>=2 AND `+rooted+`
  ELSE bool_or(day=$2::date) END
  ORDER BY last DESC LIMIT nullif($5,0) OFFSET $6)
  SELECT article_id,story_id,event_id,seq,day::text,to_char(ready_at AT TIME ZONE 'Europe/Belgrade','HH24:MI')

@@ -177,6 +177,7 @@
     const build=(id,mobile)=>{ const el=document.getElementById(id); if(!el) return; const entries=Object.entries(allCategories).filter(([n])=>n!=='all').sort((a,b)=>(b[1]||0)-(a[1]||0)); const allCount=allCategories.all||0; let html=''; if(mobile){ html+=`<div class="cat-sheet-item ${ (selectedCategories.length===0 && currentCategory==='all') ? 'active':'' }" onclick="selectSingleCategory('all'); closeCatSheet();"><span>Все</span><span class="count">${allCount}</span></div>`; } else { html+=`<div class="sidebar-item sidebar-item-all ${ (selectedCategories.length===0 && currentCategory==='all') ? 'active':'' }" onclick="selectSingleCategory('all')"><span>Все</span><span class="sidebar-count">${allCount}</span></div>`; }
       html+=entries.map(([name,count])=>{ const display=(categoryConfig[name]?.name)||(name.charAt(0).toUpperCase()+name.slice(1)); const active = selectedCategories.length>0? selectedCategories.includes(name) : (currentCategory===name); if(mobile){ return `<div class="cat-sheet-item ${active?'active':''}" onclick="selectSingleCategory('${name}'); closeCatSheet();"><span>${escapeHtml(display)}</span><span class="count">${count}</span></div>`; } return `<div class="sidebar-item ${active?'active':''}" onclick="selectSingleCategory('${name}')"><span>${escapeHtml(display)}</span><span class="sidebar-count">${count}</span></div>`; }).join(''); el.innerHTML=html; };
     build('cat-list', false); build('cat-list-mobile', true);
+    emitFilterState();
   }
   window.selectSingleCategory = function(name){
     selectedCategories=[];
@@ -193,6 +194,13 @@
     const build=(id,mobile)=>{ const el=document.getElementById(id); if(!el) return; const entries=Object.entries(allSources).sort((a,b)=>(b[1]||0)-(a[1]||0)); const totalCount=Object.values(allSources).reduce((sum,count)=>sum+(count||0),0); let html=''; if(mobile){ html+=`<div class="cat-sheet-item ${ (selectedSources.length===0 && currentSource==='all') ? 'active':'' }" onclick="selectSingleSource('all'); closeSourceSheet();"><span>Все источники</span><span class="count">${totalCount}</span></div>`; } else { html+=`<div class="sidebar-item sidebar-item-all ${ (selectedSources.length===0 && currentSource==='all') ? 'active':'' }" onclick="selectSingleSource('all')"><span>Все источники</span><span class="sidebar-count">${totalCount}</span></div>`; }
       html+=entries.map(([sourceId,count])=>{ const display=sourceNames[sourceId]||`Source ${sourceId}`; const active = selectedSources.length>0? selectedSources.includes(sourceId) : (currentSource===sourceId); if(mobile){ return `<div class="cat-sheet-item ${active?'active':''}" onclick="selectSingleSource('${sourceId}'); closeSourceSheet();"><span>${escapeHtml(display)}</span><span class="count">${count}</span></div>`; } return `<div class="sidebar-item ${active?'active':''}" onclick="selectSingleSource('${sourceId}')"><span>${escapeHtml(display)}</span><span class="sidebar-count">${count}</span></div>`; }).join(''); el.innerHTML=html; };
     build('source-list', false); build('source-list-mobile', true);
+    emitFilterState();
+  }
+  // The toolbar chips and source picker mirror this state, including one restored from the URL.
+  function emitFilterState(){
+    const categories = selectedCategories.length>0 ? selectedCategories.map(c=>c.toLowerCase()) : (currentCategory==='all' ? [] : [currentCategory]);
+    const sources = selectedSources.length>0 ? selectedSources.slice() : (currentSource==='all' ? [] : [currentSource]);
+    document.dispatchEvent(new CustomEvent('feed-filters', { detail: { categories, sources } }));
   }
   window.selectSingleSource = function(sourceId){
     selectedSources=[];

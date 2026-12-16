@@ -80,6 +80,15 @@ func TestEditionRoundTrip(t *testing.T) {
 	if matches, e = p.EditionMatches(sr, []int64{2}); e != nil || matches[2] != 1 {
 		t.Fatal("serbian link", matches, e)
 	}
+	if d, e := p.ReadEdition(sr, "", 0, 0, 30, 0); e != nil || d.Total != 1 || len(d.Rows) != 2 {
+		t.Fatal("serbian page", d, e)
+	}
+	// A single translated member is not a story, so it neither counts nor pages.
+	exec(`delete from article_localizations where article_id=1`)
+	if d, e := p.ReadEdition(sr, "", 0, 0, 30, 0); e != nil || d.Total != 0 || len(d.Rows) != 0 {
+		t.Fatal("serbian page with one translation", d, e)
+	}
+	exec(`insert into article_localizations values(1,'sr-Latn','completed','Prvi','Uvod')`)
 	vote := -1
 	v := Rating{Installation: "test", Story: 1, Article: 2, Vote: &vote, Platform: "web", Client: "2", Revision: "demo", Reason: "duplicate"}
 	for range 2 {
