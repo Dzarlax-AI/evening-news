@@ -241,7 +241,7 @@ func TestDigestSourcesGroupInHTMLOnly(t *testing.T) {
 		{Name: "Studenti", URL: "https://example.org/2"},
 		{Name: "Сербия ТГ", Title: "Third", URL: "https://example.org/3"},
 	}}
-	tpl, err := template.New("digest.html").Funcs(template.FuncMap{"paragraphs": func(s string) []string { return []string{s} }}).ParseFiles("../../templates/public/digest.html")
+	tpl, err := template.New("digest.html").Funcs(template.FuncMap{"paragraphs": func(s string) []string { return []string{s} }, "asset": func(string) string { return "" }}).ParseFiles("../../templates/public/digest.html")
 	if err != nil {
 		t.Fatal(err)
 	}

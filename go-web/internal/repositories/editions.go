@@ -62,15 +62,25 @@ func (p *Postgres) ReadEdition(ctx context.Context, day string, article, story, 
 	if err != nil {
 		return d, err
 	}
+	// Cards follow the latest update. The feed's top stories put the sharpest
+	// story first: most timeline entries (events, not every outlet's copy) in the
+	// 24 hours before the newest publication, then most entries overall, then the
+	// story that started earlier. A sliding window, not the calendar day, keeps
+	// big but quiet stories from taking the top right after midnight.
+	rank := "max(seq) DESC"
+	if topStories(ctx) && limit > 0 {
+		rank = "count(DISTINCT event_id) FILTER (WHERE ready_at>edge-interval '24 hours') DESC, count(DISTINCT event_id) DESC, min(seq), story_id"
+	}
 	rows, err := tx.Query(ctx, `WITH visible AS (`+visible+` AND s.ready_at < (($2::date+1)::timestamp AT TIME ZONE 'Europe/Belgrade')),
- chosen AS (SELECT story_id,max(seq) AS last FROM visible GROUP BY story_id
+ chosen AS (SELECT story_id,row_number() OVER (ORDER BY `+rank+`) AS rank
+ FROM visible CROSS JOIN (SELECT max(ready_at) AS edge FROM visible) newest GROUP BY story_id
  HAVING CASE WHEN $3::bigint>0 THEN bool_or(article_id=$3)
  WHEN $4::bigint>0 THEN story_id=$4
  WHEN $5::int>0 THEN count(*)>=2 AND `+rooted+`
  ELSE bool_or(day=$2::date) END
- ORDER BY last DESC LIMIT nullif($5,0) OFFSET $6)
+ ORDER BY rank LIMIT nullif($5,0) OFFSET $6)
  SELECT article_id,story_id,event_id,seq,day::text,to_char(ready_at AT TIME ZONE 'Europe/Belgrade','HH24:MI')
- FROM visible JOIN chosen USING(story_id) ORDER BY last DESC,seq LIMIT 15001`, d.Revision, day, article, story, limit, offset)
+ FROM visible JOIN chosen USING(story_id) ORDER BY rank,seq LIMIT 15001`, d.Revision, day, article, story, limit, offset)
 	if err != nil {
 		return d, err
 	}

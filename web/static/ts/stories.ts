@@ -86,6 +86,16 @@
     const publications=(n:number)=>plural(n,latin?['vest','vesti','vesti']:['публикация','публикации','публикаций']);
     const dayFormat=new Intl.DateTimeFormat(latin?'sr-Latn':'ru',{day:'numeric',month:'long',timeZone:'UTC'});
     const fullDayFormat=new Intl.DateTimeFormat(latin?'sr-Latn':'ru',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+    const shortDayFormat=new Intl.DateTimeFormat(latin?'sr-Latn':'ru',{day:'numeric',month:'short',timeZone:'UTC'});
+    const weekdayFormat=new Intl.DateTimeFormat(latin?'sr-Latn':'ru',{weekday:'long',timeZone:'UTC'});
+    // Timeline day heading: weekday and date, with the year only when it is not the current one.
+    function dayHeading(d:string){
+      const t=Date.parse(d+'T00:00:00Z');
+      if(Number.isNaN(t))return d;
+      const day=(d.slice(0,4)===String(new Date().getFullYear())?dayFormat:fullDayFormat).format(t);
+      const weekday=weekdayFormat.format(t);
+      return weekday.charAt(0).toUpperCase()+weekday.slice(1)+', '+day;
+    }
     function dayLabel(d:string,full=false){
       const t=Date.parse(d+'T00:00:00Z');
       return Number.isNaN(t)?d:(full?fullDayFormat:dayFormat).format(t);
@@ -101,6 +111,8 @@
     else if(home || !request.has('story_id')){
       request.set('limit',home?'3':String(pageSize));
       request.set('offset',home?'0':String(offset));
+      // The feed strip shows the day's biggest stories, not just the last updated.
+      if(home)request.set('order','top');
     }
     const abort=new AbortController();
     const timeout=setTimeout(()=>abort.abort(),15000);
@@ -293,7 +305,12 @@
         let lastDay='';
         for(const e of c.events as Event2[]){
           const a=pubs.get(e.id);if(!a)continue;
-          if(a.d!==lastDay){lastDay=a.d;list.append(node('li',dayLabel(a.d,true),'story-day'))}
+          if(a.d!==lastDay){
+            lastDay=a.d;
+            const day=node('li','','story-day');
+            const when=node('time',dayHeading(a.d));when.setAttribute('datetime',a.d);
+            day.append(when);list.append(day);
+          }
           const gid=a.d+':'+(e.event_id||e.id);
           let group=groups.get(gid);
           const href=prefix+'/article/'+a.id;
@@ -303,7 +320,10 @@
             const title=node('h3','','story-event-title');
             // The event headline links straight to its first article instead of repeating it below.
             title.append(e.f&&e.f!==a.t?node('span',e.f):anchor(a.t,href));
-            group.append(node('time',a.h,'story-event-time'),title);
+            // The gutter repeats the date, so a publication keeps its day when read on its own.
+            const when=node('time','','story-event-time');when.setAttribute('datetime',a.d+'T'+a.h);
+            when.append(node('span',shortDayFormat.format(Date.parse(a.d+'T00:00:00Z')).replace(/\.$/,''),'story-event-date'),node('span',a.h));
+            group.append(when,title);
             list.append(group);
           }
           const item=node('div','','story-pub');

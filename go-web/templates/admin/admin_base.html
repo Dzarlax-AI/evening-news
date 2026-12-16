@@ -13,12 +13,12 @@
         } catch (_) {}
     })();
     </script>
-    <link href="/static/css/dzarlax.css" rel="stylesheet">
-    <link href="/static/css/main.css" rel="stylesheet">
-    <link href="{{adminCSS}}" rel="stylesheet">
-    <script src="/static/js/admin-csrf.js"></script>
-    <script src="/static/js/locale.js"></script>
-    <script src="{{adminMainJS}}" defer></script>
+    <link href="{{asset "css/dzarlax.css"}}" rel="stylesheet">
+    <link href="{{asset "css/main.css"}}" rel="stylesheet">
+    <link href="{{asset "css/admin.css"}}" rel="stylesheet">
+    <script src="{{asset "js/admin-csrf.js"}}"></script>
+    <script src="{{asset "js/locale.js"}}"></script>
+    <script src="{{asset "js/main.js"}}" defer></script>
     {{template "admin-extra-css" .}}
 </head>
 <body class="admin-body">

@@ -15,6 +15,17 @@ func WithPublicLocale(ctx context.Context, locale string) context.Context {
 
 func isSerbian(ctx context.Context) bool { return ctx.Value(publicLocaleKey{}) == "sr-Latn" }
 
+type topStoriesKey struct{}
+
+// WithTopStories asks ReadEdition to rank a limited page by importance (timeline
+// entries over the last 24 hours, then entries overall, then the earlier story)
+// instead of by latest update.
+func WithTopStories(ctx context.Context) context.Context {
+	return context.WithValue(ctx, topStoriesKey{}, true)
+}
+
+func topStories(ctx context.Context) bool { return ctx.Value(topStoriesKey{}) == true }
+
 // LocalizedPublicReader indicates that locale context is honored for public reads.
 type LocalizedPublicReader interface{ SupportsPublicLocale(string) bool }
 
