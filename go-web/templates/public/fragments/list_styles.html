@@ -333,14 +333,13 @@
 .story-shelf > .story-tile:nth-child(n+4) { display: none; }
 
 /* Wide screens: the feed keeps a readable column and the day's stories move to a
-   sticky rail on the right. 1152px matches the navbar's content width. */
+   rail on the right that scrolls with the page. 1152px matches the navbar's content width. */
 @media (min-width: 1280px) {
     .news-layout { max-width: 1152px; }
     .news-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; column-gap: 28px; align-items: start; }
     .news-main > * { grid-column: 1; }
     .news-main > .filters-sticky { grid-column: 1 / -1; }
-    .news-main > #story-highlights { grid-column: 2; grid-row: 2 / span 3; position: sticky; top: calc(var(--navbar-height) + 16px);
-        max-height: calc(100vh - var(--navbar-height) - 32px); overflow-y: auto; scrollbar-width: thin; }
+    .news-main > #story-highlights { grid-column: 2; grid-row: 2; }
     #story-highlights .story-strip-head { flex-wrap: wrap; row-gap: 6px; }
     #story-highlights .story-shelf { grid-template-columns: minmax(0, 1fr); gap: 0; }
     #story-highlights .story-shelf > .story-tile:nth-child(n+4) { display: grid; }

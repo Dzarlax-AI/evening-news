@@ -170,15 +170,22 @@
           const shelf=node('div','','story-shelf');shelf.append(...ed.cards.slice(0,5).map(c=>tile(c,'is-compact')));
           home.replaceChildren(head,shelf);
           home.hidden=false;
-          // On wide screens the strip is a side rail that keeps loading stories as it is scrolled, like the feed.
+          // On wide screens the strip is a side rail that keeps loading stories as the page scrolls,
+          // like the feed. It never runs ahead of the feed, so it does not hold back the feed's own loading.
           const rail=home,wide=matchMedia('(min-width: 1280px)');
           const shown=new Set(ed.cards.map(c=>c.id));
           const more=node('div','','story-rail-more');more.setAttribute('aria-hidden','true');
           home.append(more);
           let next=ed.cards.length,loading=false,done=ed.cards.length<5||next>=ed.total;
           const railPage=10;
+          function wanted(){
+            if(loading||done||!wide.matches)return false;
+            const end=rail.getBoundingClientRect().bottom;
+            const feed=el('#news-list')?.getBoundingClientRect().bottom??Infinity;
+            return end<innerHeight+800&&end<feed;
+          }
           async function loadMore(){
-            if(loading||done||!wide.matches)return;
+            if(!wanted())return;
             loading=true;more.classList.add('is-loading');
             try{
               const q=new URLSearchParams({locale,limit:String(railPage),offset:String(next),order:'top'});
@@ -198,14 +205,21 @@
               done=true;
             }finally{
               loading=false;more.classList.remove('is-loading');
-              if(done)more.remove();
-              else if(more.getBoundingClientRect().top<rail.getBoundingClientRect().bottom+200)void loadMore();
+              if(done){more.remove();removeEventListener('scroll',onScroll)}
+              // Fast scrolling can leave the rail short; keep filling until it reaches the reader again.
+              else onScroll();
             }
           }
-          if(!done&&'IntersectionObserver' in window){
-            const watch=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))void loadMore()},{root:rail,rootMargin:'0px 0px 300px 0px'});
-            watch.observe(more);
-            wide.addEventListener('change',()=>{watch.unobserve(more);if(!done)watch.observe(more)});
+          let queued=false;
+          function onScroll(){
+            if(queued)return;
+            queued=true;
+            requestAnimationFrame(()=>{queued=false;void loadMore()});
+          }
+          if(!done){
+            addEventListener('scroll',onScroll,{passive:true});
+            wide.addEventListener('change',onScroll);
+            onScroll();
           }
         }
         const related=new Map<number,{id:number;t?:string}>();
