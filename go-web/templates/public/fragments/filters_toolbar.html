@@ -39,6 +39,15 @@
     </div>
 
     <div class="toolbar-group">
+      <details class="source-picker" id="source-picker">
+        <summary class="qt-btn source-picker-toggle"><span id="source-picker-label">Все источники</span><svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></summary>
+        <div class="source-picker-panel" role="group" aria-label="Источники">
+          <div class="sidebar-list" id="source-list"></div>
+        </div>
+      </details>
+    </div>
+
+    <div class="toolbar-group toolbar-end">
       <button class="qt-btn" id="qt-hide-ads-desktop" onclick="toggleHideAds(!window.hideAds)" aria-pressed="true" title="Показать рекламные публикации">
         <span class="btn-label">Без рекламы</span>
       </button>
@@ -328,6 +337,22 @@ document.addEventListener('DOMContentLoaded', function() {
     hideAdsChip.setAttribute('aria-pressed', window.hideAds ? 'true' : 'false');
   }
 
+  // Source picker: close after a choice, on outside click and on Escape; mirror the choice in the label.
+  const picker = document.getElementById('source-picker');
+  if (picker) {
+    const label = document.getElementById('source-picker-label');
+    picker.addEventListener('click', function(e) {
+      const item = e.target.closest('.sidebar-item');
+      if (!item) return;
+      const name = item.querySelector('span');
+      if (label && name) label.textContent = name.textContent;
+      picker.classList.toggle('is-filtered', !item.classList.contains('sidebar-item-all'));
+      picker.open = false;
+    });
+    document.addEventListener('click', function(e) { if (picker.open && !picker.contains(e.target)) picker.open = false; });
+    document.addEventListener('keydown', function(e) { if (e.key === 'Escape' && picker.open) { picker.open = false; picker.querySelector('summary').focus(); } });
+  }
+
   // Initialize category and source chips
   populateCategoryChips();
   populateSourceChips();
@@ -573,10 +598,27 @@ async function populateSourceChips() {
 
 /* Breakpoints */
 @media (min-width: 993px) {
-    .filters-mobile-stack { display: none; }
+    .filters-mobile-stack { padding: 12px 0 2px; }
     .segmented-control-row { display: none; }
-    .filters-desktop-inline { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+    .filters-desktop-inline { display: flex; align-items: center; gap: 10px; padding: 8px 0 10px; }
+    .filters-desktop-inline .toolbar-end { margin-left: auto; }
 }
+
+/* Sources dropdown */
+.source-picker { position: relative; }
+.source-picker > summary { list-style: none; color: var(--text-secondary); }
+.source-picker > summary::-webkit-details-marker { display: none; }
+.source-picker > summary svg { transition: transform var(--transition); }
+.source-picker[open] > summary svg { transform: rotate(180deg); }
+.source-picker.is-filtered > summary { color: var(--text); border-color: var(--text-tertiary); }
+.source-picker-panel {
+    position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 280px;
+    max-height: min(420px, 70vh); overflow-y: auto; padding: 6px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow-lg);
+}
+.source-picker-panel .sidebar-item { border-radius: var(--radius-sm); padding: 8px 10px; }
+.source-picker-panel .sidebar-item.active { border-left: 0; padding-left: 10px; background: var(--surface-2); }
 @media (max-width: 768px) {
     .filters-sticky { padding: 0 !important; margin: 0 !important; width: 100% !important; }
     .filters-mobile-stack { padding: 6px 0 !important; width: 100% !important; }
