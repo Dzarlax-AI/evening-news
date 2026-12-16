@@ -109,7 +109,8 @@
     if(!home && Number.isSafeInteger(id)&&id>0)request.set('story_id',String(id));
     if(byDay)request.set('date',date);
     else if(home || !request.has('story_id')){
-      request.set('limit',home?'3':String(pageSize));
+      // Five cards: narrow screens show three in a row, wide screens list all five in the side rail.
+      request.set('limit',home?'5':String(pageSize));
       request.set('offset',home?'0':String(offset));
       // The feed strip shows the day's biggest stories, not just the last updated.
       if(home)request.set('order','top');
@@ -166,9 +167,46 @@
           const links=node('nav','','story-strip-links');links.setAttribute('aria-label',label);
           links.append(anchor(following,url+'&following=1'),anchor(tr('Все сюжеты →','Sve priče →'),url,'is-primary'));
           head.append(title,links);
-          const shelf=node('div','','story-shelf');shelf.append(...ed.cards.slice(0,3).map(c=>tile(c,'is-compact')));
+          const shelf=node('div','','story-shelf');shelf.append(...ed.cards.slice(0,5).map(c=>tile(c,'is-compact')));
           home.replaceChildren(head,shelf);
           home.hidden=false;
+          // On wide screens the strip is a side rail that keeps loading stories as it is scrolled, like the feed.
+          const rail=home,wide=matchMedia('(min-width: 1280px)');
+          const shown=new Set(ed.cards.map(c=>c.id));
+          const more=node('div','','story-rail-more');more.setAttribute('aria-hidden','true');
+          home.append(more);
+          let next=ed.cards.length,loading=false,done=ed.cards.length<5||next>=ed.total;
+          const railPage=10;
+          async function loadMore(){
+            if(loading||done||!wide.matches)return;
+            loading=true;more.classList.add('is-loading');
+            try{
+              const q=new URLSearchParams({locale,limit:String(railPage),offset:String(next),order:'top'});
+              const r=await fetch(api+'?'+q,{cache:'no-store'});
+              if(!r.ok)throw Error();
+              const page:Edition2=await r.json();
+              if(!Array.isArray(page.cards)||!Array.isArray(page.items))throw Error();
+              for(const x of page.items)pubs.set(x.id,x);
+              // A newer edition can reorder stories between pages, so a story already shown is skipped.
+              const fresh=page.cards.filter(c=>!shown.has(c.id));
+              for(const c of fresh)shown.add(c.id);
+              shelf.append(...fresh.map(c=>tile(c,'is-compact')));
+              next+=page.cards.length;
+              done=page.cards.length<railPage||next>=page.total;
+            }catch{
+              // A failed page stops the rail quietly; the feed and the stories page still work.
+              done=true;
+            }finally{
+              loading=false;more.classList.remove('is-loading');
+              if(done)more.remove();
+              else if(more.getBoundingClientRect().top<rail.getBoundingClientRect().bottom+200)void loadMore();
+            }
+          }
+          if(!done&&'IntersectionObserver' in window){
+            const watch=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))void loadMore()},{root:rail,rootMargin:'0px 0px 300px 0px'});
+            watch.observe(more);
+            wide.addEventListener('change',()=>{watch.unobserve(more);if(!done)watch.observe(more)});
+          }
         }
         const related=new Map<number,{id:number;t?:string}>();
         for(const c of ed.cards)for(const e of c.events)related.set(e.id,c);
