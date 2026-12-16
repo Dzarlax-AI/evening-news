@@ -165,6 +165,20 @@ func (ed *storyEdition) project(pub map[int64]repositories.StoryPublication) {
 }
 
 func (h *Handler) storyPage(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("edition") == "2" {
+		// The versioned reader lives inside the site's shared layout.
+		title := "Сюжеты"
+		if locale, _ := requestLocale(r); locale == "sr-Latn" {
+			title = "Priče"
+		}
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		h.renderPage(w, r, "public/stories_v2.html", map[string]any{
+			"Title": title, "Page": "stories",
+			"StoryCSS": h.assetURL("css/story-edition.css"), "StoryJS": h.assetURL("js/stories.js"),
+			"Placeholders": []int{1, 2, 3, 4},
+		})
+		return
+	}
 	data, err := os.ReadFile(filepath.Join(h.cfg.TemplatesDir, "public", "stories.html"))
 	if err != nil {
 		http.NotFound(w, r)

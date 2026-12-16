@@ -156,9 +156,15 @@ func (p *Postgres) EditionMatches(ctx context.Context, ids []int64) (map[int64]i
 	if err := p.pool.QueryRow(ctx, "SELECT revision FROM story_editions WHERE published AND active").Scan(&rev); err != nil {
 		return nil, err
 	}
+	// A Serbian link needs the article and at least one other member translated,
+	// otherwise the story would not show it (see StoryPublications).
+	readable := publishedStories
+	if isSerbian(ctx) {
+		readable += ` AND ` + serbianReady
+	}
 	rows, err := p.pool.Query(ctx, `SELECT s.article_id,s.story_id FROM story_assignments s JOIN articles a ON a.id=s.article_id
- WHERE s.revision=$1 AND NOT EXISTS(SELECT FROM story_exclusions h WHERE h.revision=s.revision AND h.story_id=s.story_id) AND s.article_id=ANY($2) AND `+publishedStories+`
- AND EXISTS(SELECT FROM story_assignments x JOIN articles a ON a.id=x.article_id WHERE x.revision=$1 AND x.story_id=s.story_id AND x.article_id<>s.article_id AND `+publishedStories+`)
+ WHERE s.revision=$1 AND NOT EXISTS(SELECT FROM story_exclusions h WHERE h.revision=s.revision AND h.story_id=s.story_id) AND s.article_id=ANY($2) AND `+readable+`
+ AND EXISTS(SELECT FROM story_assignments x JOIN articles a ON a.id=x.article_id WHERE x.revision=$1 AND x.story_id=s.story_id AND x.article_id<>s.article_id AND `+readable+`)
  AND EXISTS(SELECT FROM articles a WHERE a.id=s.story_id AND `+publishedStories+`)`, rev, ids)
 	if err != nil {
 		return nil, err

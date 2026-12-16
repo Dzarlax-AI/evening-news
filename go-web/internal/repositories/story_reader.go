@@ -18,8 +18,16 @@ func (p *Postgres) StoryPublications(ctx context.Context, ids []int64) (map[int6
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := p.pool.Query(ctx, `SELECT a.id,coalesce(a.title,''),coalesce(a.summary,''),coalesce(s.name,''),
- coalesce((select c.display_name from article_categories ac join categories c on c.id=ac.category_id where ac.article_id=a.id order by ac.id limit 1),'Другое'),
+	// Serbian readers get completed translations only; untranslated publications are left out.
+	title, summary, category, fallback := "a.title", "a.summary", "c.display_name", "'Другое'"
+	if isSerbian(ctx) {
+		title = `(SELECT l.title FROM article_localizations l WHERE l.article_id=a.id AND l.locale='sr-Latn' AND l.status='completed')`
+		summary = `(SELECT l.summary FROM article_localizations l WHERE l.article_id=a.id AND l.locale='sr-Latn' AND l.status='completed')`
+		category = `(SELECT cl.display_name FROM category_localizations cl WHERE cl.category_id=c.id AND cl.locale='sr-Latn')`
+		fallback = "'Ostale teme'"
+	}
+	rows, err := p.pool.Query(ctx, `SELECT a.id,coalesce(`+title+`,''),coalesce(`+summary+`,''),coalesce(s.name,''),
+ coalesce((select `+category+` from article_categories ac join categories c on c.id=ac.category_id where ac.article_id=a.id order by ac.id limit 1),`+fallback+`),
  coalesce(s.source_type,''),coalesce(a.url,''),`+displayedMedia+`,`+p.mediaEvidenceExpression()+`
  FROM articles a LEFT JOIN sources s ON s.id=a.source_id
  WHERE a.id=ANY($1::bigint[]) AND `+published(false)+` AND a.is_advertisement IS NOT TRUE`, ids)

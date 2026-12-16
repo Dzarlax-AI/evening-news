@@ -108,11 +108,15 @@ func (e *editionHandler) public(w http.ResponseWriter, r *http.Request) {
 		writeDigestAPIError(w, 400, "invalid_request")
 		return
 	}
-	if q.Get("locale") != "" && q.Get("locale") != "ru" {
+	locale := q.Get("locale")
+	if locale == "" {
+		locale = "ru"
+	}
+	if locale != "ru" && locale != "sr-Latn" {
 		writeDigestAPIError(w, 404, "edition_unavailable")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(repositories.WithPublicLocale(r.Context(), locale), 10*time.Second)
 	defer cancel()
 	d, err := e.db.ReadEdition(ctx, q.Get("date"), aid, sid, limit, offset)
 	if err != nil {
@@ -142,11 +146,14 @@ func (e *editionHandler) public(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, root := range order {
 		rows := groups[root]
-		multi := len(rows) > 1 && rows[0].ID == root
+		// Serbian stories may lack a translated root article: the first translated
+		// publication then heads the card, and the story keeps its ID.
+		multi := len(rows) > 1 && (rows[0].ID == root || locale != "ru")
 		if !multi && (limit > 0 || aid > 0 || sid > 0) {
 			continue
 		}
-		c := readerCard{storyCard: storyCard{ID: root, Date: d.Day, Title: pubs[root].Title, Intro: pubs[root].Summary, Status: pubs[rows[len(rows)-1].ID].Title, Keys: []int64{}}}
+		head := pubs[rows[0].ID]
+		c := readerCard{storyCard: storyCard{ID: root, Date: d.Day, Title: head.Title, Intro: head.Summary, Status: pubs[rows[len(rows)-1].ID].Title, Keys: []int64{}}}
 		for _, x := range rows {
 			if !multi && x.Day != d.Day {
 				continue
@@ -252,9 +259,13 @@ func (e *editionHandler) admin(w http.ResponseWriter, r *http.Request) {
 func (e *editionHandler) matches(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	ids := []int64{}
-	if !editionQuery(r, "ids") {
+	locale := r.URL.Query().Get("locale")
+	if !editionQuery(r, "ids", "locale") || locale != "" && locale != "ru" && locale != "sr-Latn" {
 		writeDigestAPIError(w, 400, "invalid_request")
 		return
+	}
+	if locale == "" {
+		locale = "ru"
 	}
 	for _, s := range strings.Split(r.URL.Query().Get("ids"), ",") {
 		n := storyNumber(s, 0)
@@ -264,7 +275,7 @@ func (e *editionHandler) matches(w http.ResponseWriter, r *http.Request) {
 		}
 		ids = append(ids, n)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(repositories.WithPublicLocale(r.Context(), locale), 4*time.Second)
 	defer cancel()
 	data, err := e.db.EditionMatches(ctx, ids)
 	if err != nil {
