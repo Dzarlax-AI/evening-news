@@ -298,40 +298,61 @@
         text.append(actions);head.append(text);
         const timeline=node('section','','story-timeline');timeline.setAttribute('aria-labelledby','story-timeline-title');
         const th=node('h2',tr('Хронология','Hronologija'),'story-section-title');th.id='story-timeline-title';
-        timeline.append(th);
-        const list=node('ol','','story-events');
-        // Groups are per day, so a later publication of the same event sits under its own date.
-        const groups=new Map<string,HTMLElement>();
-        let lastDay='';
-        for(const e of c.events as Event2[]){
-          const a=pubs.get(e.id);if(!a)continue;
-          if(a.d!==lastDay){
-            lastDay=a.d;
-            const day=node('li','','story-day');
-            const when=node('time',dayHeading(a.d));when.setAttribute('datetime',a.d);
-            day.append(when);list.append(day);
+        // Newest first by default, so the latest development is on top; the reader's choice is remembered.
+        let newest=true;
+        try{newest=localStorage.getItem('story-timeline-order')!=='oldest'}catch{}
+        const order=node('div','','story-order');order.setAttribute('role','group');order.setAttribute('aria-label',tr('Порядок хронологии','Redosled hronologije'));
+        const byNewest=button(tr('Сначала новые','Prvo novije'),()=>setOrder(true),'story-order-btn');
+        const byOldest=button(tr('Сначала старые','Prvo starije'),()=>setOrder(false),'story-order-btn');
+        order.append(byNewest,byOldest);
+        const timelineHead=node('div','','story-timeline-head');timelineHead.append(th,order);
+        timeline.append(timelineHead);
+        const story=c;
+        function buildList(){
+          const ordered=newest?[...story.events as Event2[]].reverse():story.events as Event2[];
+          const list=node('ol','','story-events');
+          // Groups are per day, so a later publication of the same event sits under its own date.
+          const groups=new Map<string,HTMLElement>();
+          let lastDay='';
+          for(const e of ordered){
+            const a=pubs.get(e.id);if(!a)continue;
+            if(a.d!==lastDay){
+              lastDay=a.d;
+              const day=node('li','','story-day');
+              const when=node('time',dayHeading(a.d));when.setAttribute('datetime',a.d);
+              day.append(when);list.append(day);
+            }
+            const gid=a.d+':'+(e.event_id||e.id);
+            let group=groups.get(gid);
+            const href=prefix+'/article/'+a.id;
+            const fresh=!group;
+            if(!group){
+              group=node('li','','story-event');groups.set(gid,group);
+              const title=node('h3','','story-event-title');
+              // The event headline links straight to its first article instead of repeating it below.
+              title.append(e.f&&e.f!==a.t?node('span',e.f):anchor(a.t,href));
+              // The gutter repeats the date, so a publication keeps its day when read on its own.
+              const when=node('time','','story-event-time');when.setAttribute('datetime',a.d+'T'+a.h);
+              when.append(node('span',shortDayFormat.format(Date.parse(a.d+'T00:00:00Z')).replace(/\.$/,''),'story-event-date'),node('span',a.h));
+              group.append(when,title);
+              list.append(group);
+            }
+            const item=node('div','','story-pub');
+            const repeated=fresh&&(!e.f||e.f===a.t);
+            if(!repeated)item.append(anchor(a.t,href,'story-pub-title'));
+            item.append(node('span',a.src+(fresh?'':' · '+a.h),'story-pub-meta'),rating(story,a.id));
+            group.append(item);
           }
-          const gid=a.d+':'+(e.event_id||e.id);
-          let group=groups.get(gid);
-          const href=prefix+'/article/'+a.id;
-          const fresh=!group;
-          if(!group){
-            group=node('li','','story-event');groups.set(gid,group);
-            const title=node('h3','','story-event-title');
-            // The event headline links straight to its first article instead of repeating it below.
-            title.append(e.f&&e.f!==a.t?node('span',e.f):anchor(a.t,href));
-            // The gutter repeats the date, so a publication keeps its day when read on its own.
-            const when=node('time','','story-event-time');when.setAttribute('datetime',a.d+'T'+a.h);
-            when.append(node('span',shortDayFormat.format(Date.parse(a.d+'T00:00:00Z')).replace(/\.$/,''),'story-event-date'),node('span',a.h));
-            group.append(when,title);
-            list.append(group);
-          }
-          const item=node('div','','story-pub');
-          const repeated=fresh&&(!e.f||e.f===a.t);
-          if(!repeated)item.append(anchor(a.t,href,'story-pub-title'));
-          item.append(node('span',a.src+(fresh?'':' · '+a.h),'story-pub-meta'),rating(c,a.id));
-          group.append(item);
+          return list;
         }
+        let list=buildList();
+        function setOrder(next:boolean){
+          newest=next;
+          try{localStorage.setItem('story-timeline-order',next?'newest':'oldest')}catch{}
+          byNewest.setAttribute('aria-pressed',String(next));byOldest.setAttribute('aria-pressed',String(!next));
+          const fresh=buildList();list.replaceWith(fresh);list=fresh;
+        }
+        byNewest.setAttribute('aria-pressed',String(newest));byOldest.setAttribute('aria-pressed',String(!newest));
         timeline.append(list,node('p',tr('Автоматическая подборка. Возможны ошибки.','Automatski izbor. Moguće su greške.'),'story-note'));
         parts.push(back,head,timeline);
       }else if(view==='following'){
