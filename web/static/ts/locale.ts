@@ -128,7 +128,7 @@ interface Window {
   window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const raw = input instanceof Request ? input.url : String(input);
     const url = new URL(raw, window.location.href);
-    if (url.origin === location.origin && url.pathname.startsWith('/api/public/')) {
+    if (url.origin === location.origin && url.pathname.startsWith('/api/public/') && !url.pathname.startsWith('/api/public/v2/stories')) {
       url.searchParams.set('locale', locale);
       input = input instanceof Request ? new Request(url, input) : url.toString();
     }

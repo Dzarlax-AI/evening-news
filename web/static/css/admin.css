@@ -479,3 +479,16 @@ body.admin-body {
 .proposal-columns section { min-width: 0; }
 .proposal-columns ol { padding-inline-start: 1.4rem; }
 .proposal-columns li { margin-block: .8rem; }
+.edition-panel[hidden],.edition-panel [hidden]{display:none!important}
+.edition-panel .topics-filter{align-items:end}
+.edition-panel .topics-filter label,.edition-panel .admin-input{min-width:0;max-width:100%}
+.edition-panel .topics-filter label{display:grid;gap:6px}
+.edition-dates{width:100%;order:5}
+.edition-dates summary,.topic-modes summary{cursor:pointer;padding:.65rem}
+.edition-dates[open] label{display:inline-grid;gap:6px;margin:0 1rem .5rem 0}
+.edition-dates small{display:block}
+.edition-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr));gap:1rem}
+.edition-stats .card,.edition-highlight{padding:1rem}
+.edition-panel h3{margin:1rem 0}
+.edition-highlight{background:var(--surface-2);border-left:3px solid var(--accent)}
+.edition-panel .topics-list,.edition-panel .topic-row{min-width:0;overflow-wrap:anywhere}

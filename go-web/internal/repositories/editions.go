@@ -1,0 +1,176 @@
+package repositories
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/jackc/pgx/v5"
+	"net/url"
+	"strings"
+)
+
+type EditionRow struct {
+	ID, Story, Event, Seq int64
+	Day, Hour             string
+}
+type Edition struct {
+	Revision, Day string
+	Run           int64
+	Feedback      bool
+	Days          []string
+	Rows          []EditionRow
+	Total         int
+}
+
+const visibleAssignments = `SELECT s.*, (s.ready_at AT TIME ZONE 'Europe/Belgrade')::date AS day
+ FROM story_assignments s JOIN articles a ON a.id=s.article_id
+ WHERE s.revision=$1 AND NOT EXISTS(SELECT FROM story_exclusions h WHERE h.revision=s.revision AND h.story_id=s.story_id) AND ` + publishedStories + ` AND nullif(trim(a.title),'') IS NOT NULL`
+const publishedStories = `a.processing_state='completed' AND a.is_advertisement IS NOT TRUE`
+
+func (p *Postgres) ReadEdition(ctx context.Context, day string, article, story, limit, offset int64) (d Edition, err error) {
+	tx, err := p.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return d, err
+	}
+	defer tx.Rollback(ctx)
+	err = tx.QueryRow(ctx, `SELECT revision,run_id,feedback FROM story_editions WHERE active AND published`).Scan(&d.Revision, &d.Run, &d.Feedback)
+	if err != nil {
+		return d, err
+	}
+	err = tx.QueryRow(ctx, `WITH visible AS (`+visibleAssignments+`) SELECT array_agg(DISTINCT day::text ORDER BY day::text DESC) FROM visible`, d.Revision).Scan(&d.Days)
+	if err != nil {
+		return d, err
+	}
+	if len(d.Days) == 0 {
+		return d, pgx.ErrNoRows
+	}
+	if day == "" {
+		day = d.Days[0]
+	}
+	d.Day = day
+	err = tx.QueryRow(ctx, `WITH visible AS (`+visibleAssignments+`), groups AS (
+ SELECT story_id, max(seq) AS last FROM visible WHERE day<=$2::date GROUP BY story_id
+ HAVING count(*)>=2 AND bool_or(article_id=story_id))
+ SELECT count(*) FROM groups`, d.Revision, day).Scan(&d.Total)
+	if err != nil {
+		return d, err
+	}
+	rows, err := tx.Query(ctx, `WITH visible AS (`+visibleAssignments+` AND s.ready_at < (($2::date+1)::timestamp AT TIME ZONE 'Europe/Belgrade')),
+ chosen AS (SELECT story_id,max(seq) AS last FROM visible GROUP BY story_id
+ HAVING CASE WHEN $3::bigint>0 THEN bool_or(article_id=$3)
+ WHEN $4::bigint>0 THEN story_id=$4
+ WHEN $5::int>0 THEN count(*)>=2 AND bool_or(article_id=story_id)
+ ELSE bool_or(day=$2::date) END
+ ORDER BY last DESC LIMIT nullif($5,0) OFFSET $6)
+ SELECT article_id,story_id,event_id,seq,day::text,to_char(ready_at AT TIME ZONE 'Europe/Belgrade','HH24:MI')
+ FROM visible JOIN chosen USING(story_id) ORDER BY last DESC,seq LIMIT 15001`, d.Revision, day, article, story, limit, offset)
+	if err != nil {
+		return d, err
+	}
+	d.Rows, err = pgx.CollectRows(rows, pgx.RowToStructByPos[EditionRow])
+	if err != nil {
+		return d, err
+	}
+	if len(d.Rows) > 15000 || (len(d.Rows) == 0 && limit == 0) {
+		return d, pgx.ErrNoRows
+	}
+	return d, tx.Commit(ctx)
+}
+
+type Rating struct {
+	Installation string `json:"installation"`
+	Platform     string `json:"platform"`
+	Client       string `json:"client_version"`
+	Revision     string `json:"revision"`
+	Story        int64  `json:"story_id"`
+	Article      int64  `json:"article_id"`
+	Vote         *int   `json:"vote"`
+	Reason       string `json:"reason"`
+}
+
+func (p *Postgres) RateEdition(ctx context.Context, v Rating) error {
+	var ok bool
+	err := p.pool.QueryRow(ctx, `WITH members AS (`+visibleAssignments+` AND s.story_id=$2),
+ target AS (SELECT e.revision,sha256(convert_to(lower($4::text)||':'||$1||':'||$2::text,'UTF8')) AS token
+ FROM story_editions e WHERE revision=$1 AND active AND published AND feedback
+ AND (SELECT count(*) FROM members)>=2 AND EXISTS(SELECT FROM members WHERE article_id=$2)
+ AND ($3::bigint=0 OR EXISTS(SELECT FROM members WHERE article_id=$3))),
+ removed AS (DELETE FROM story_ratings r USING target t WHERE $5::smallint=0 AND r.revision=t.revision AND r.story_id=$2 AND r.article_id=$3 AND r.installation=t.token),
+ saved AS (INSERT INTO story_ratings(revision,story_id,article_id,event_id,installation,platform,client_version,vote,reason)
+ SELECT revision,$2,$3,(SELECT event_id FROM members WHERE article_id=$3),token,$6,$7,$5,$8 FROM target WHERE $5<>0
+ ON CONFLICT(revision,story_id,article_id,installation) DO UPDATE SET
+ vote=excluded.vote,reason=excluded.reason,platform=excluded.platform,client_version=excluded.client_version,updated_at=now()
+ WHERE (story_ratings.vote,story_ratings.reason) IS DISTINCT FROM (excluded.vote,excluded.reason))
+ SELECT EXISTS(SELECT FROM target)`, v.Revision, v.Story, v.Article, v.Installation, *v.Vote, v.Platform, v.Client, v.Reason).Scan(&ok)
+	if err == nil && !ok {
+		return pgx.ErrNoRows
+	}
+	return err
+}
+
+const ratingsCTE = `WITH ratings AS (
+ SELECT revision,story_id,article_id,platform,vote,reason,(updated_at AT TIME ZONE 'Europe/Belgrade')::date AS day,1::bigint AS n FROM story_ratings
+ UNION ALL SELECT revision,story_id,article_id,platform,vote,reason,day,n FROM story_rating_history)`
+const ratingsReport = ratingsCTE + `, picked AS (
+ SELECT * FROM ratings WHERE ($1='' OR revision=$1) AND ($2='' OR platform=$2) AND day BETWEEN coalesce(nullif($3,'')::date,'-infinity') AND coalesce(nullif($4,'')::date,'infinity')),
+ issues AS (SELECT story_id,article_id,revision,reason,sum(n) AS count FROM picked WHERE vote=-1 GROUP BY 1,2,3,4 ORDER BY count DESC,story_id,article_id LIMIT 100)
+ SELECT jsonb_build_object(
+ 'articles',jsonb_build_object('yes',coalesce(sum(n) FILTER(WHERE article_id>0 AND vote=1),0),'no',coalesce(sum(n) FILTER(WHERE article_id>0 AND vote=-1),0)),
+ 'stories',jsonb_build_object('yes',coalesce(sum(n) FILTER(WHERE article_id=0 AND vote=1),0),'no',coalesce(sum(n) FILTER(WHERE article_id=0 AND vote=-1),0)),
+ 'revisions',ARRAY(SELECT revision FROM story_editions ORDER BY created_at DESC),
+ 'reasons',coalesce((SELECT jsonb_object_agg(reason,total) FROM (SELECT reason,sum(n) total FROM picked WHERE vote=-1 GROUP BY reason) sub),'{}'),
+ 'complaints',coalesce((SELECT jsonb_agg(to_jsonb(i)||jsonb_build_object('title',coalesce(a.title,'')) ORDER BY i.count DESC) FROM issues i LEFT JOIN articles a ON a.id=coalesce(nullif(i.article_id,0),i.story_id)),'[]')) FROM picked`
+
+const adminCTE = ratingsCTE + `, edition AS (SELECT revision FROM story_editions WHERE CASE WHEN $1='' THEN active ELSE revision=$1 END),
+ votes AS (SELECT story_id,article_id,sum(n) AS n FROM ratings JOIN edition USING(revision) WHERE vote=-1 AND day<=coalesce(nullif($2,'')::date,'infinity') GROUP BY 1,2),
+ base AS (SELECT s.*,coalesce(a.title,'') AS title,(ready_at AT TIME ZONE 'Europe/Belgrade')::date AS day
+ FROM story_assignments s JOIN edition USING(revision) LEFT JOIN articles a ON a.id=s.article_id
+ WHERE ready_at<((coalesce(nullif($2,'')::date,'infinity')+1)::timestamp AT TIME ZONE 'Europe/Belgrade'))`
+const detailReport = adminCTE + `
+ SELECT jsonb_build_object('revision',revision,'id',story_id,'title',(array_agg(title ORDER BY seq))[1],'excluded',EXISTS(SELECT FROM story_exclusions h WHERE h.revision=base.revision AND h.story_id=base.story_id),
+ 'items',jsonb_agg(jsonb_build_object('id',article_id,'title',title,'day',day,'event_id',event_id,'reason',reason,'approx',approximate,'complaints',coalesce(n,0)) ORDER BY seq))
+ FROM base LEFT JOIN votes USING(story_id,article_id) WHERE story_id=$3 GROUP BY revision,story_id`
+const listReport = adminCTE + `, groups AS (
+ SELECT story_id AS id,(array_agg(title ORDER BY seq))[1] AS title,max(day) AS day,count(*) AS articles,count(DISTINCT event_id) AS events
+ FROM base GROUP BY story_id HAVING (count(*)=1)=($3='standalone') AND bool_or(strpos(lower(title),lower($4))>0)
+ AND bool_or(day BETWEEN coalesce(nullif($5,'')::date,'-infinity') AND coalesce(nullif($6,'')::date,'infinity'))),
+ page AS (SELECT g.*,coalesce(v.total,0) AS complaints FROM groups g LEFT JOIN (SELECT story_id,sum(n) total FROM votes GROUP BY 1) v ON g.id=v.story_id
+ ORDER BY CASE WHEN $7='size' THEN articles WHEN $7='complaints' THEN coalesce(v.total,0) END DESC,day DESC,id DESC LIMIT 30 OFFSET $8)
+ SELECT jsonb_build_object('revision',revision,'total',(SELECT count(*) FROM groups),'stories',coalesce((SELECT jsonb_agg(page) FROM page),'[]')) FROM edition`
+
+func (p *Postgres) EditionReport(ctx context.Context, q url.Values, id, off int64, ratings bool) (json.RawMessage, error) {
+	var out json.RawMessage
+	var err error
+	rev, asOf := q.Get("revision"), q.Get("as_of")
+	switch {
+	case ratings:
+		err = p.pool.QueryRow(ctx, ratingsReport, rev, q.Get("platform"), q.Get("from"), q.Get("to")).Scan(&out)
+	case id > 0:
+		err = p.pool.QueryRow(ctx, detailReport, rev, asOf, id).Scan(&out)
+	default:
+		err = p.pool.QueryRow(ctx, listReport, rev, asOf, q.Get("group"), strings.TrimSpace(q.Get("q")), q.Get("from"), q.Get("to"), q.Get("sort"), off).Scan(&out)
+	}
+	return out, err
+}
+func (p *Postgres) EditionMatches(ctx context.Context, ids []int64) (map[int64]int64, error) {
+	var rev string
+	if err := p.pool.QueryRow(ctx, "SELECT revision FROM story_editions WHERE published AND active").Scan(&rev); err != nil {
+		return nil, err
+	}
+	rows, err := p.pool.Query(ctx, `SELECT s.article_id,s.story_id FROM story_assignments s JOIN articles a ON a.id=s.article_id
+ WHERE s.revision=$1 AND NOT EXISTS(SELECT FROM story_exclusions h WHERE h.revision=s.revision AND h.story_id=s.story_id) AND s.article_id=ANY($2) AND `+publishedStories+`
+ AND EXISTS(SELECT FROM story_assignments x JOIN articles a ON a.id=x.article_id WHERE x.revision=$1 AND x.story_id=s.story_id AND x.article_id<>s.article_id AND `+publishedStories+`)
+ AND EXISTS(SELECT FROM articles a WHERE a.id=s.story_id AND `+publishedStories+`)`, rev, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int64{}
+	for rows.Next() {
+		var a, b int64
+		if err = rows.Scan(&a, &b); err != nil {
+			return nil, err
+		}
+		out[a] = b
+	}
+	return out, rows.Err()
+}

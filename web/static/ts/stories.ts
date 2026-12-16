@@ -31,6 +31,229 @@
     items: Pub[];
     links: { left: number; right: number; reason: string }[];
   };
+  const home = document.getElementById('story-highlights');
+  if (home || new URLSearchParams(location.search).get('edition') === '2') {
+    void editionReader(home);
+    return;
+  }
+  // Isolated v2 UI. Legacy URLs, browser storage and the feed work independently.
+  async function editionReader(home: HTMLElement | null) {
+    type Edition2 = Omit<Edition, 'version'> & {version:string; revision:string; feedback:boolean; total:number};
+    const params = new URLSearchParams(location.search);
+    const latin = home ? document.documentElement.lang==='sr-Latn' : params.get('locale')==='sr-Latn';
+    const tr = (ru:string,sr:string)=>latin?sr:ru;
+    const locale = latin?'sr-Latn':'ru';
+    const root = home || el('#notice');
+    const url = '/stories?edition=2&locale='+locale;
+    const label = tr('Сюжеты','Priče');
+    const following = tr('Подписки','Praćenje');
+    const id = Number(params.get('story_id'));
+    const date = params.get('date') || '';
+    const byDay = !home && date!=='' && /^\d{4}-\d\d-\d\d$/.test(date);
+    const offset = Math.max(0, Number(params.get('offset')) || 0);
+    const daySuffix = byDay?'&date='+date:'';
+    const api = '/api/public/v2/stories';
+    const names:Record<string,string> = {
+      wrong_story:tr('Другая история','Druga priča'), wrong_event:tr('Другое событие','Drugi događaj'),
+      duplicate:tr('Повтор','Ponavljanje'), missing:tr('Не хватает новости','Nedostaje vest'),
+      unhelpful:tr('Сюжет не помог','Priča nije korisna')
+    };
+    function node<K extends keyof HTMLElementTagNameMap>(k:K,t='',cls=''){
+      const x=document.createElement(k);x.textContent=t;x.className=cls;return x;
+    }
+    function anchor(t:string,href:string){
+      const x=node('a',t); x.href=href;return x;
+    }
+    function button(t:string,action:()=>void){
+      const x=node('button',t);x.type='button';x.onclick=action;return x;
+    }
+    function storage(k:string){
+      try{return localStorage.getItem('en.v2.'+k)}catch{return null}
+    }
+    function persist(k:string,v:string){
+      try{localStorage.setItem('en.v2.'+k,v);return true}catch{return false}
+    }
+    if(!home){
+      document.documentElement.lang=locale;
+      document.title=label+' · Evening News';
+      const theme=button('◐',()=>{
+        const dark=document.documentElement.classList.toggle('night');
+        try{localStorage.setItem('theme',dark?'dark':'light')}catch{}
+      });
+      theme.className='round';theme.setAttribute('aria-label',tr('Сменить тему','Promeni temu'));
+      try{document.documentElement.classList.toggle('night',(localStorage.getItem('theme')|| (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))==='dark')}catch{}
+      const brand=anchor('Evening News','/?locale='+locale);brand.className='brand';
+      const mast=el('.mast');mast.classList.add('v2-head');mast.replaceChildren(brand);
+      const lang=node('div','','push flex');
+      for(const l of ['ru','sr-Latn']){
+        const target=new URL(location.href);target.searchParams.set('locale',l);
+        const a=anchor(l==='ru'?'RU':'SR',target.href);
+        if(l===locale)a.setAttribute('aria-current','true');
+        lang.append(a);
+      }
+      mast.append(lang,theme);
+      root.className='v2-reader';root.removeAttribute('role');
+      root.textContent=tr('Загрузка сюжетов…','Učitavanje priča…');
+    }
+    const request=new URLSearchParams({locale:'ru'});
+    if(!home && Number.isSafeInteger(id)&&id>0)request.set('story_id',String(id));
+    if(byDay)request.set('date',date);
+    else if(home || !request.has('story_id')){
+      request.set('limit',home?'3':'30');
+      request.set('offset',home?'0':String(offset));
+    }
+    const abort=new AbortController();
+    const timeout=setTimeout(()=>abort.abort(),15000);
+    try{
+      const res=await fetch(api+'?'+request,{cache:'no-store',signal:abort.signal});
+      if(!res.ok)throw Error();
+      const ed:Edition2=await res.json();
+      if(ed.version!=='2'||!ed.revision||!Number.isSafeInteger(ed.run)||!Array.isArray(ed.cards)||!Array.isArray(ed.items))throw Error();
+      const pubs=new Map(ed.items.map(x=>[x.id,x]));
+      const storyURL=(n:number)=>url+'&story_id='+n+daySuffix;
+      const nav=node('nav','','v2-nav');
+      nav.append(anchor(label,url),anchor(following,url+'&following=1'));
+      if(latin)nav.append(node('small','Tekstovi na ruskom'));
+      function cover(c:Story){
+        const a=anchor('',storyURL(c.id));
+        const photo=c.events.slice().reverse().map(e=>pubs.get(e.id)?.photo).find(p=>p?.startsWith('https://'));
+        if(photo){
+          const img=node('img');img.src=photo;img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';img.onerror=()=>img.remove();a.append(img)
+        }
+        a.append(node('span',c.t),node('small',tr('Публикаций','Vesti')+' · '+c.events.length+' →'));return a;
+      }
+      if(home){
+        if(!ed.cards.length)return;
+        const shelf=node('div','','story-shelf');shelf.append(...ed.cards.slice(0,3).map(cover));
+        home.replaceChildren(nav,shelf);home.hidden=false;
+        const related=new Map<number,{id:number;t?:string}>();
+        for(const c of ed.cards)for(const e of c.events)related.set(e.id,c);
+        const news=el('#news-list');
+        function decorate(article:HTMLElement,c:{id:number;t?:string}){
+          if(article.querySelector('.story-context'))return;
+          const a=anchor(tr('Весь сюжет','Cela priča')+(c.t?' · '+c.t:'')+' →',storyURL(c.id));
+          a.className='story-context';a.onclick=e=>e.stopPropagation();
+          article.querySelector('.news-list-content')?.append(a);
+        }
+        async function batch(rows:HTMLElement[]){
+          const ids=rows.map(x=>x.dataset.publicationId).join(',');
+          const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),10000);
+          try{
+            const r=await fetch(api+'/matches?ids='+ids,{cache:'no-store',signal:ctl.signal});
+            if(!r.ok)return;
+            const {matches}=await r.json();
+            for(const row of rows){
+              const id=matches?.[row.dataset.publicationId!];
+              if(row.isConnected&&Number.isSafeInteger(id)&&id>0)decorate(row,{id});
+            }
+          }catch{
+            // Optional links never interrupt the normal feed.
+          }finally{clearTimeout(timer)}
+        }
+        function attach(){
+          const pending:HTMLElement[]=[];
+          news.querySelectorAll<HTMLElement>('[data-publication-id]:not([data-story-checked])').forEach(article=>{
+            const id=Number(article.dataset.publicationId);
+            if(!Number.isSafeInteger(id)||id<=0)return;
+            article.dataset.storyChecked='1';
+            const c=related.get(id);
+            if(c)decorate(article,c);else pending.push(article);
+          });
+          while(pending.length)void batch(pending.splice(0,50))
+        }
+        attach();new MutationObserver(attach).observe(news,{childList:true});return;
+      }
+      root.replaceChildren(nav);
+      const day=node('select','','date');day.setAttribute('aria-label',tr('На дату','Datum'));
+      day.add(new Option(tr('Все даты','Svi datumi'),''));
+      for(const d of [...ed.days].sort().reverse())day.add(new Option(d,d));
+      day.value=byDay?date:'';day.onchange=()=>location.assign(url+(day.value?'&date='+day.value:''));nav.append(day);
+      const key='follows.'+ed.run;
+      let follows:Record<string,string>={};
+      try{const saved=JSON.parse(storage(key)||'{}');if(saved&&typeof saved==='object'&&!Array.isArray(saved))follows=saved}catch{}
+      function subscription(c:Story){
+        const box=node('div','','v2-tools');
+        const action=button('',()=>{
+          if(follows[c.id])delete follows[c.id];else follows[c.id]=c.t;
+          const ok=persist(key,JSON.stringify(follows));refresh();
+          status.textContent=ok?tr('Сохранено в этом браузере','Sačuvano u ovom pregledaču'):tr('Только до закрытия страницы','Samo do zatvaranja stranice')
+        });
+        const status=node('small');status.setAttribute('role','status');
+        function refresh(){action.textContent=follows[c.id]?tr('✓ В подписках','✓ Pratim'):tr('+ Подписаться','+ Prati');action.setAttribute('aria-pressed',String(!!follows[c.id]))}
+        refresh();box.append(action,status);return box
+      }
+      function rating(c:Story,article:number){
+        const box=node('div','','v2-tools');
+        if(!ed.feedback){box.hidden=true;return box}
+        const key='vote.'+ed.revision+'.'+c.id+'.'+article;
+        const status=node('small');status.setAttribute('role','status');
+        const why=node('select','','date');why.setAttribute('aria-label',tr('Причина','Razlog'));
+        why.add(new Option(tr('Причина необязательна','Razlog nije obavezan'),''));
+        for(const k of article?['wrong_story','wrong_event','duplicate']:['missing','unhelpful'])why.add(new Option(names[k],k));
+        const yes=button(tr('Да','Da'),()=>send(1)),no=button(tr('Нет','Ne'),()=>{why.hidden=submit.hidden=false;why.focus()});
+        const undo=button(tr('Убрать оценку','Ukloni ocenu'),()=>send(0)),submit=button(tr('Отправить','Pošalji'),()=>send(-1));
+        function reflect(value:number){
+          yes.setAttribute('aria-pressed',String(value===1));no.setAttribute('aria-pressed',String(value===-1));
+          undo.hidden=!value;why.hidden=submit.hidden=true;
+        }
+        reflect(Number(storage(key)));
+        box.append(node('span',article?tr('Статья относится к сюжету?','Da li vest pripada priči?'):tr('Полезен ли сюжет?','Da li je priča korisna?')),yes,no,undo,why,submit,status);
+        async function send(vote:number){
+          let installation=storage('installation');
+          if(!installation){
+            if(!crypto.randomUUID||!persist('installation',crypto.randomUUID())||!(installation=storage('installation'))){
+              status.textContent=tr('Для оценки разрешите хранение данных в браузере.','Omogućite skladištenje u pregledaču.');return
+            }
+          }
+          const controls=[yes,no,undo,why,submit];controls.forEach(b=>b.disabled=true);
+          status.textContent=tr('Сохранение…','Čuvanje…');
+          const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),12000);
+          try{
+            const r=await fetch(api+'/feedback',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',signal:ctl.signal,
+              body:JSON.stringify({installation,platform:'web',client_version:'2',revision:ed.revision,story_id:c.id,article_id:article,vote,reason:vote===-1?why.value:''})});
+            if(r.status!==204)throw Error();
+            reflect(vote);persist(key,String(vote));status.textContent=vote?tr('Спасибо!','Hvala!'):tr('Оценка удалена','Ocena uklonjena');
+          }catch{status.textContent=tr('Сохранение не подтверждено. Повторите попытку.','Čuvanje nije potvrđeno. Pokušajte ponovo.')}
+          finally{clearTimeout(timer);controls.forEach(b=>b.disabled=false)}
+        }
+        return box
+      }
+      if(request.has('story_id')){
+        const c=ed.cards.find(x=>x.id===id);if(!c)throw Error();
+        root.append(node('h1',c.t),subscription(c),node('p',c.intro),node('p',c.status),rating(c,0),node('h2',tr('Хронология','Hronologija')));
+        const groups=new Map<number,HTMLElement>();
+        for(const e of c.events as (Evt & {event_id?:number})[]){
+          const a=pubs.get(e.id);if(!a)continue;
+          const gid=e.event_id||e.id;
+          let group=groups.get(gid);
+          if(!group){
+            group=node('section','','v2-event');groups.set(gid,group);
+            group.append(node('h3',e.f||a.t));root.append(group)
+          }
+          group.append(node('small',a.d+' · '+a.h+' · '+a.src),anchor((e.f===a.t?tr('Открыть статью','Otvori vest'):a.t)+' ↗','/article/'+a.id+'?locale=ru'),rating(c,a.id))
+        }
+        root.append(node('small',tr('Автоматическая подборка. Возможны ошибки.','Automatski izbor. Moguće su greške.')));
+      }else if(params.has('following')){
+        root.append(node('h1',following));
+        const saved=Object.entries(follows).filter(([id,t])=>/^\d+$/.test(id)&&typeof t==='string');
+        if(!saved.length)root.append(node('p',tr('Подпишитесь на сюжет, чтобы увидеть его здесь.','Pratite priču da biste je videli ovde.')));
+        for(const [i,title] of saved)root.append(anchor(title+' →',storyURL(Number(i))))
+      }else{
+        root.append(node('h1',label));
+        if(!ed.cards.length)root.append(node('p',tr('Нет сюжетов за этот день','Nema priča za ovaj datum')));
+        const grid=node('div','','v2-grid');root.append(grid)
+        for(const c of ed.cards){
+          const card=node('article');card.append(cover(c),node('p',c.status),subscription(c));grid.append(card);
+        }
+        if(!byDay){
+          if(offset)root.append(anchor(tr('← Назад','← Nazad'),url+'&offset='+Math.max(0,offset-30)));
+          if(offset+30<ed.total)root.append(anchor(tr('Далее →','Dalje →'),url+'&offset='+(offset+30)))
+        }
+      }
+    }catch{
+      if(!home)root.replaceChildren(node('h1',tr('Сюжеты временно недоступны','Priče trenutno nisu dostupne')),anchor(tr('К новостям','Vesti'),'/?locale='+locale),button(tr('Повторить','Pokušaj ponovo'),()=>location.reload()))
+    }finally{clearTimeout(timeout)}
+  }
   let data: Edition;
   const params = new URLSearchParams(location.search);
   const locale = params.get('locale') || 'ru';

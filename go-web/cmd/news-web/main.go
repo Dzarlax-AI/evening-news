@@ -100,6 +100,7 @@ func run() error {
 		EditorialDigestStatus:     db.EditorialDigestStatus,
 	})
 	ui.RegisterStoryReader(mux, privateOps)
+	ui.RegisterStoryEditions(mux, authService, db, cfg.TrustedProxyCIDRs)
 	httpui.RegisterBackend(mux, authService, privateOps, cfg.TrustedProxyCIDRs)
 	httpui.RegisterRelated(mux, httpui.RelatedConfig{
 		Reader:            db,
