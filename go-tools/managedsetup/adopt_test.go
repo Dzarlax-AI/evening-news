@@ -147,7 +147,7 @@ func TestNativeBrowserComposeOverrideRoundTripsWithoutDatabaseAccess(t *testing.
 	additional := filepath.Join(dir, "native.yml")
 	baseYAML := `services:
   postgres:
-    image: postgres:17
+    image: postgres:18
   executor:
     image: fixture/executor
     environment:

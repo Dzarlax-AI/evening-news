@@ -17,7 +17,7 @@ func TestDatabaseReadinessRequiresTCPAndAuthenticatedExecutorQuery(t *testing.T)
 			}
 			return "", nil
 		}
-		if !strings.Contains(joined, "--entrypoint /usr/libexec/postgresql17/psql executor") || !strings.Contains(joined, "SELECT 1") || !strings.Contains(joined, "@postgres:5432/gate_db") || !strings.Contains(joined, "connect_timeout=2") {
+		if !strings.Contains(joined, "--entrypoint /usr/libexec/postgresql18/psql executor") || !strings.Contains(joined, "SELECT 1") || !strings.Contains(joined, "@postgres:5432/gate_db") || !strings.Contains(joined, "connect_timeout=2") {
 			t.Fatal("executor network query missing")
 		}
 		return "1", nil

@@ -37,7 +37,7 @@ func databaseReady(run func([]byte, ...string) (string, error)) bool {
 	if _, err := run(nil, "exec", "-T", "postgres", "pg_isready", "-h", "127.0.0.1", "-U", "gate_user", "-d", "gate_db"); err != nil {
 		return false
 	}
-	result, err := run(nil, "run", "--rm", "--no-deps", "--entrypoint", "/usr/libexec/postgresql17/psql", "executor", "-X", "-w", "-qAt", "-c", "SELECT 1", "postgres://gate_user:fixture-only-password@postgres:5432/gate_db?sslmode=disable&connect_timeout=2")
+	result, err := run(nil, "run", "--rm", "--no-deps", "--entrypoint", "/usr/libexec/postgresql18/psql", "executor", "-X", "-w", "-qAt", "-c", "SELECT 1", "postgres://gate_user:fixture-only-password@postgres:5432/gate_db?sslmode=disable&connect_timeout=2")
 	return err == nil && result == "1"
 }
 
@@ -1398,7 +1398,7 @@ func prepare(g *gate) error {
 	}
 	major := os.Getenv("NEWS_FIXTURE_PG_MAJOR")
 	if major == "" {
-		major = "17"
+		major = "18"
 	}
 	if major != "17" && major != "18" {
 		return errors.New("fixture postgres version invalid")
