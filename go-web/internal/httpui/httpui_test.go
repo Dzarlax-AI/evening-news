@@ -360,7 +360,7 @@ func TestPublicPagesRedirectsAndHealth(t *testing.T) {
 		t.Fatalf("root page incomplete: %d body=%s", w.Code, w.Body.String())
 	}
 	w = request(mux, "GET", "/search")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `id="searchQuery"`) || !strings.Contains(w.Body.String(), `id="pagination"`) || !strings.Contains(w.Body.String(), `id="modalTitle"`) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `id="searchQuery"`) || !strings.Contains(w.Body.String(), `id="loadMore"`) || !strings.Contains(w.Body.String(), `id="modalTitle"`) {
 		t.Fatalf("search page incomplete: %d", w.Code)
 	}
 	w = request(mux, "GET", "/health/")
