@@ -20,7 +20,6 @@ Paths below are relative to `go-tools/` unless a repository-root path is explici
 | Immutable registry tag guard | `cmd/check-ghcr-tag-absent`, `registryguard`: repository scopes, authenticated absence, redirects and fail-closed errors |
 | Selective core image publication | `cmd/core-image-release`, `corerelease`: schema-v2 full catalog, per-image revisions and fingerprints, exact mixed-image receipt, selected-target publishing, fresh baseline resolution and registry reconciliation |
 | Core runtime inventory | `cmd/check-core-image-inventory`: rejects Python/pip and retired helpers in application images |
-| Extraction replay parity | `cmd/compare-extraction-replays`, `replaycheck`: frozen reports, changed fingerprints, missing cycles and content/media mismatch |
 | Extractor comparison and smoke | `extractorcompare`, `extractorsmoke`: bounded requests, authentication, private URL denial, anchors and safe reports |
 | Incident bundles | `incidentbundle`, `incidentfilter`: bounded/redacted logs, cursor handling and command construction; collecting evidence is not automatic remediation |
 | Schedule export/import | `schedulerbridge`: revision drift, active leases, private output and rollback inventory |

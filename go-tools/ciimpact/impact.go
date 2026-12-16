@@ -21,19 +21,14 @@ import (
 
 var Modules = []string{"go", "go-background", "go-domain", "go-editorial", "go-execution", "go-ingestion", "go-processing", "go-scheduler", "go-tools", "go-web", "go-worker"}
 var Targets = []string{"background", "executor", "web"}
-var CheckNames = []string{"prototype", "web_api", "scheduler", "ingestion", "processing", "extractor", "browser", "recovery"}
+var CheckNames = []string{"extractor", "browser", "recovery"}
 
 const prefix = "github.com/Dzarlax-AI/evening-news/"
 
 // Exact paths and directory prefixes mirror the dedicated workflow triggers.
 var workflowInputs = map[string][]string{
-	"prototype":  {"go/", "go-tools/replaycheck/", "go-tools/cmd/compare-extraction-replays/", "docs/extraction-review-decisions.json", "docs/extraction-golden-cases.json", "tests/fixtures/go-parity/", ".github/workflows/go-prototype.yml"},
-	"web_api":    {"go-web/", "go-domain/", "go-tools/", "web/", "tests/fixtures/web-contract-v1/", "tests/fixtures/go-web/", "tests/fixtures/go-ingestion/", "tests/fixtures/go-source-manager/", "tests/fixtures/go-scheduler/", ".github/workflows/web-api.yml"},
-	"scheduler":  {"go-scheduler/", "go-tools/", "go-worker/", "go-processing/", "web/", "tests/", "docker/", ".github/workflows/go-scheduler.yml"},
-	"ingestion":  {"go-ingestion/", "go-domain/", "go-processing/", "go/", "go-worker/", "web/", "docker/Dockerfile", "docker/Dockerfile.extractor", "deploy/news-ingestion/", "tests/fixtures/go-ingestion/", ".github/workflows/go-article-ingestion.yml"},
-	"processing": {"go-processing/", "go-domain/", "tests/", "deploy/news-processing/", ".github/workflows/go-article-processing.yml"},
-	"extractor":  {"go/", "go-tools/", "go-processing/", "go-web/templates/public/fragments/feed_core.html", "tests/fixtures/", "scripts/shadow_cdp_relay.py", "scripts/shadow_x11_client.sh", "deploy/news-extractor/", "docker/Dockerfile.extractor", "deploy/compose/extractor-test.yml", ".github/workflows/extractor-service.yml"},
-	"browser":    {"deploy/news-extractor/browser/", "deploy/news-extractor/compose.shared-browser.yml", "deploy/news-extractor/compose.native.yml", "docker/Dockerfile.browser", "scripts/launch_shadow_cloak.py", "scripts/shadow_cdp_relay.py", "scripts/shadow_x11_client.sh", "go-tools/browsercontract/", "go-tools/go.mod", "go-tools/go.sum", ".github/workflows/shared-browser.yml"},
+	"extractor": {"go/", "go-tools/", "go-processing/", "go-web/templates/public/fragments/feed_core.html", "tests/fixtures/", "scripts/shadow_cdp_relay.py", "scripts/shadow_x11_client.sh", "deploy/news-extractor/", "docker/Dockerfile.extractor", "deploy/compose/extractor-test.yml", ".github/workflows/extractor-service.yml"},
+	"browser":   {"deploy/news-extractor/browser/", "deploy/news-extractor/compose.shared-browser.yml", "deploy/news-extractor/compose.native.yml", "docker/Dockerfile.browser", "scripts/launch_shadow_cloak.py", "scripts/shadow_cdp_relay.py", "scripts/shadow_x11_client.sh", "go-tools/browsercontract/", "go-tools/go.mod", "go-tools/go.sum", ".github/workflows/shared-browser.yml"},
 }
 
 // Direct cross-module file reads; other shared test fixtures fail closed.
@@ -46,7 +41,6 @@ var sharedInputs = map[string][]string{
 	"go-background/cmd/news-background/runtime_config.go": {"go-tools"},
 	"go/runtimefile/lookup.go":                            {"go-tools"},
 	"docs/managed-settings-recovery.md":                   {"go-domain"},
-	"docs/extraction-golden-cases.json":                   {"go-tools"},
 }
 
 // Go sources that tests parse as data rather than import: file -> test
@@ -486,10 +480,6 @@ func planChanges(root, base, head string, recipes map[string][]string) (Plan, er
 		if f == "" {
 			continue
 		}
-		if strings.HasPrefix(f, "docker-compose") && strings.HasSuffix(f, ".yml") {
-			p.Checks["processing"] = true
-			reason("check:processing", f)
-		}
 		for check, patterns := range workflowInputs {
 			if matchesAny(f, patterns) {
 				p.Checks[check] = true
@@ -571,7 +561,6 @@ func planChanges(root, base, head string, recipes map[string][]string) (Plan, er
 			reason("docs", f)
 		} else if strings.HasPrefix(f, "web/") {
 			addWhole("go-web")
-			p.Checks["web_api"] = true
 		} else if imageRecipe(f) {
 			// Image recipes only shape images: the selected targets are rebuilt
 			// and gated below, while module unit tests do not read them.
@@ -585,9 +574,6 @@ func planChanges(root, base, head string, recipes map[string][]string) (Plan, er
 			} else if !browserImageInput(f) {
 				full("unclaimed image recipe: " + f)
 			}
-		} else if componentWorkflow(f) {
-			// A component workflow only drives its own check, selected above.
-			reason("component workflow", f)
 		} else if strings.HasPrefix(f, ".github/") || strings.HasPrefix(f, "docker/") {
 			full("CI/build configuration: " + f)
 		} else {
@@ -635,18 +621,8 @@ func planChanges(root, base, head string, recipes map[string][]string) (Plan, er
 	p.Targets = sorted(targets)
 	p.FixtureTargets = sorted(fixtures)
 	for _, m := range p.Modules {
-		switch m {
-		case "go":
-			p.Checks["prototype"] = true
+		if m == "go" {
 			p.Checks["extractor"] = true
-		case "go-web":
-			p.Checks["web_api"] = true
-		case "go-scheduler":
-			p.Checks["scheduler"] = true
-		case "go-ingestion":
-			p.Checks["ingestion"] = true
-		case "go-processing":
-			p.Checks["processing"] = true
 		}
 	}
 	if len(p.Targets) > 0 || len(p.FixtureTargets) > 0 {
@@ -668,20 +644,4 @@ func planChanges(root, base, head string, recipes map[string][]string) (Plan, er
 // imageRecipe reports files that only define how images are built.
 func imageRecipe(f string) bool {
 	return f == "docker/Dockerfile" || f == "docker/Dockerfile.extractor" || f == "docker/Dockerfile.browser" || f == "docker-bake.hcl" || f == ".dockerignore"
-}
-
-// componentWorkflow reports a workflow file that is an input of exactly the
-// component check it drives (see workflowInputs).
-func componentWorkflow(f string) bool {
-	if !strings.HasPrefix(f, ".github/workflows/") {
-		return false
-	}
-	for _, patterns := range workflowInputs {
-		for _, pattern := range patterns {
-			if pattern == f {
-				return true
-			}
-		}
-	}
-	return false
 }

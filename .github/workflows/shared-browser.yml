@@ -14,6 +14,7 @@ on:
       - 'go-tools/browsercontract/**'
       - '.github/workflows/shared-browser.yml'
   push:
+    branches: [main]
     paths:
       - '.dockerignore'
       - 'deploy/news-extractor/browser/**'

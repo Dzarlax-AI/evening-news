@@ -115,7 +115,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.26.10'
+          go-version-file: go-domain/go.mod
           cache: false
       - name: Build isolated installer tests
         working-directory: go-domain

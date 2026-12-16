@@ -48,7 +48,11 @@ PostgreSQL 18, the production server major. `go-domain`, `go` and `go-web` each
 get their own job; the remaining selected modules share one job per Go version
 (`test_groups` in `scripts/ci-core.py`), so every module still runs with its own
 declared Go version. The web module also builds TypeScript assets
-required by its tests. Selected core image targets receive ARM64 cross-build
+required by its tests. When selected, the standalone `news-ingestion` and
+`news-processing` binaries are cross-compiled for Linux amd64/arm64 and the
+scheduler for Linux amd64 and macOS arm64. These checks replace the former
+per-service workflows (`web-api`, `go-article-ingestion`,
+`go-article-processing`, `go-scheduler`), whose tests duplicated this matrix. Selected core image targets receive ARM64 cross-build
 checks. The candidate image build starts in parallel with module tests;
 publication still requires the core checks, and a run whose tests fail never
 yields a reusable candidate or gate.
