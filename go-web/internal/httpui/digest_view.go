@@ -133,7 +133,7 @@ func buildEditorialDigestView(date time.Time, edition *repositories.EditorialDig
 	if edition.Locale == "sr-Latn" {
 		view.DateLabel = date.Format("02.01.2006.")
 	}
-	view.IssueURL = fmt.Sprintf("/digest/%s?locale=%s&edition=%s", date.Format("2006-01-02"), url.QueryEscape(edition.Locale), url.QueryEscape(edition.ID))
+	view.IssueURL = localizedPageURL(edition.Locale, "/digest/"+date.Format("2006-01-02"), url.Values{"edition": {edition.ID}})
 	articles := make(map[string]repositories.EditorialDigestArticle, len(edition.Snapshot.Articles))
 	for _, article := range edition.Snapshot.Articles {
 		if validArticleID(article.ID) {
@@ -215,11 +215,11 @@ func buildEditorialDigestView(date time.Time, edition *repositories.EditorialDig
 		view.BriefLabel = fmt.Sprintf("Kratke vesti: %d", view.BriefCount)
 		view.ArticleLabel = fmt.Sprintf("Članci: %d", view.ArticleCount)
 		for i := range view.Main {
-			view.Main[i].ArticleURL += "?locale=sr-Latn"
+			view.Main[i].ArticleURL = localizedPagePath("sr-Latn", view.Main[i].ArticleURL)
 		}
 		for i := range view.BriefGroups {
 			for j := range view.BriefGroups[i].Stories {
-				view.BriefGroups[i].Stories[j].ArticleURL += "?locale=sr-Latn"
+				view.BriefGroups[i].Stories[j].ArticleURL = localizedPagePath("sr-Latn", view.BriefGroups[i].Stories[j].ArticleURL)
 			}
 		}
 	}

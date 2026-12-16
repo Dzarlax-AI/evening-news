@@ -66,7 +66,7 @@ interface Window {
   const isSerbianLocale = (): boolean => document.documentElement.lang === 'sr-Latn';
   const safeInternalArticleURL = (value: unknown): string => {
     if (typeof value !== 'string') return '';
-    return /^\/article\/\d+(?:\?locale=sr-Latn)?$/.test(value) ? value : '';
+    return /^(?:\/sr)?\/article\/\d+$/.test(value) ? value : '';
   };
   const formatRelatedDate = (raw?: string): string => {
     if (!raw) return '';

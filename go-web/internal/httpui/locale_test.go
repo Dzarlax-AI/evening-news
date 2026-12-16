@@ -45,7 +45,7 @@ func TestSourceTranslationDoesNotChangeRenderedUserData(t *testing.T) {
 	reader := &localizedFakeReader{&fakeReader{article: map[string]any{"title": "Категории", "summary": "Новости", "is_advertisement": false}}}
 	mux := http.NewServeMux()
 	testHandler(reader).Register(mux)
-	w := request(mux, "GET", "/article/1?locale=sr-Latn")
+	w := request(mux, "GET", "/sr/article/1")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Категории") {
 		t.Fatalf("user data changed: status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -55,14 +55,14 @@ func TestLocalizedETagAndCanonical(t *testing.T) {
 	mux := http.NewServeMux()
 	testHandler(reader).Register(mux)
 	ru := request(mux, "GET", "/search?q=cloud&locale=ru")
-	sr := request(mux, "GET", "/search?q=cloud&locale=sr-Latn")
+	sr := request(mux, "GET", "/sr/search?q=cloud")
 	if ru.Header().Get("ETag") == "" || sr.Header().Get("ETag") == "" || ru.Header().Get("ETag") == sr.Header().Get("ETag") {
 		t.Fatal("locale variants share an ETag")
 	}
 	if !strings.Contains(sr.Body.String(), `hreflang="sr-Latn"`) || !strings.Contains(sr.Body.String(), `rel="canonical"`) {
 		t.Fatal("locale metadata missing")
 	}
-	r := httptest.NewRequest("GET", "/search?q=cloud&locale=sr-Latn", nil)
+	r := httptest.NewRequest("GET", "/sr/search?q=cloud", nil)
 	r.Header.Set("If-None-Match", sr.Header().Get("ETag"))
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)

@@ -154,7 +154,18 @@ interface Window {
       }});
     });
   };
-  window.localizedURL = (raw: string): string => { const url = new URL(raw, location.href); if (url.origin === location.origin) url.searchParams.set('locale', locale); return url.toString(); };
+  // Public reading pages carry Serbian in the path (/sr/...); other pages keep ?locale=.
+  const publicPage = /^\/(?:$|list$|search$|stories$|article\/|digest\/)/;
+  const unprefixed = (path: string): string => path.startsWith('/sr/') ? path.slice(3) : path;
+  const localize = (url: URL, target: string): URL => {
+    if (url.origin !== location.origin) return url;
+    const path = unprefixed(url.pathname);
+    if (!publicPage.test(path)) { url.searchParams.set('locale', target); return url; }
+    url.searchParams.delete('locale');
+    url.pathname = target === 'sr-Latn' ? '/sr' + path : path;
+    return url;
+  };
+  window.localizedURL = (raw: string): string => localize(new URL(raw, location.href), locale).toString();
   let dirty = false;
   const markEdited = (event: Event): void => { const el = event.target; if (el instanceof Element && el.matches('input:not([type=hidden]):not([type=button]):not([type=submit]), textarea, select') && !el.closest('[data-language-switch]')) dirty = true; };
   document.addEventListener('input', markEdited, true);
@@ -163,8 +174,15 @@ interface Window {
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
     if (!link) return;
     const url = new URL(link.href, location.href);
-    if (url.origin !== location.origin || !/^\/(?:$|list$|search$|article\/|digest\/|admin(?:\/|$)|setup$|login$)/.test(url.pathname)) return;
-    if (!url.searchParams.has('locale')) { url.searchParams.set('locale', locale); link.href = url.toString(); }
+    if (url.origin !== location.origin) return;
+    const explicit = url.searchParams.get('locale');
+    if (publicPage.test(url.pathname)) {
+      // A bare reading link follows the current language; an explicit ?locale= picks one.
+      const target = explicit === 'ru' || explicit === 'sr-Latn' ? explicit : explicit === null ? locale : '';
+      if (target) link.href = localize(url, target).toString();
+    } else if (/^\/(?:admin(?:\/|$)|setup$|login$)/.test(url.pathname) && explicit === null) {
+      url.searchParams.set('locale', locale); link.href = url.toString();
+    }
   }, true);
   document.addEventListener('DOMContentLoaded', () => {
     const themeToggle = document.querySelector<HTMLButtonElement>('#admin-theme-toggle');
@@ -206,7 +224,7 @@ interface Window {
           const target = value === 'ru' ? host.dataset.localeRu : host.dataset.localeSr;
           if (!target) { alert(locale === 'ru' ? 'Выпуск на выбранном языке недоступен.' : 'Izdanje na izabranom jeziku nije dostupno.'); return; }
           url = new URL(target, location.href);
-        } else { url.searchParams.set('locale', value); }
+        } else { url = localize(url, value); }
         document.cookie = 'news_locale=' + encodeURIComponent(value) + '; Path=/; SameSite=Lax; Max-Age=31536000' + (location.protocol === 'https:' ? '; Secure' : '');
         location.assign(url.toString());
       });

@@ -40,11 +40,12 @@
   async function editionReader(home: HTMLElement | null) {
     type Edition2 = Omit<Edition, 'version'> & {version:string; revision:string; feedback:boolean; total:number};
     const params = new URLSearchParams(location.search);
-    const latin = home ? document.documentElement.lang==='sr-Latn' : params.get('locale')==='sr-Latn';
+    const latin = document.documentElement.lang==='sr-Latn';
     const tr = (ru:string,sr:string)=>latin?sr:ru;
     const locale = latin?'sr-Latn':'ru';
     const root = home || el('#notice');
-    const url = '/stories?edition=2&locale='+locale;
+    const prefix = latin?'/sr':'';
+    const url = prefix+'/stories?edition=2';
     const label = tr('Сюжеты','Priče');
     const following = tr('Подписки','Praćenje');
     const id = Number(params.get('story_id'));
@@ -82,11 +83,11 @@
       });
       theme.className='round';theme.setAttribute('aria-label',tr('Сменить тему','Promeni temu'));
       try{document.documentElement.classList.toggle('night',(localStorage.getItem('theme')|| (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))==='dark')}catch{}
-      const brand=anchor('Evening News','/?locale='+locale);brand.className='brand';
+      const brand=anchor('Evening News',prefix+'/');brand.className='brand';
       const mast=el('.mast');mast.classList.add('v2-head');mast.replaceChildren(brand);
       const lang=node('div','','push flex');
       for(const l of ['ru','sr-Latn']){
-        const target=new URL(location.href);target.searchParams.set('locale',l);
+        const target=new URL(location.href);target.searchParams.delete('locale');target.pathname=(l==='ru'?'':'/sr')+'/stories';
         const a=anchor(l==='ru'?'RU':'SR',target.href);
         if(l===locale)a.setAttribute('aria-current','true');
         lang.append(a);
@@ -251,12 +252,12 @@
         }
       }
     }catch{
-      if(!home)root.replaceChildren(node('h1',tr('Сюжеты временно недоступны','Priče trenutno nisu dostupne')),anchor(tr('К новостям','Vesti'),'/?locale='+locale),button(tr('Повторить','Pokušaj ponovo'),()=>location.reload()))
+      if(!home)root.replaceChildren(node('h1',tr('Сюжеты временно недоступны','Priče trenutno nisu dostupne')),anchor(tr('К новостям','Vesti'),prefix+'/'),button(tr('Повторить','Pokušaj ponovo'),()=>location.reload()))
     }finally{clearTimeout(timeout)}
   }
   let data: Edition;
   const params = new URLSearchParams(location.search);
-  const locale = params.get('locale') || 'ru';
+  const locale = document.documentElement.lang === 'sr-Latn' ? 'sr-Latn' : 'ru';
   const layout = el('.layout'),
     notice = el('#notice');
   const resetButton = el<HTMLButtonElement>('[data-go=reset]');
@@ -1202,7 +1203,7 @@
       '</h1><p>' +
       action +
       '<a href="' +
-      (sr ? '/?locale=sr-Latn' : '/') +
+      (sr ? '/sr/' : '/') +
       '">' +
       feed +
       '</a></p>';
@@ -1297,7 +1298,7 @@
   if (locale === 'sr-Latn') {
     document.documentElement.lang = 'sr-Latn';
     document.title = 'Priče · Evening News';
-    el<HTMLAnchorElement>('.brand').href = '/?locale=sr-Latn';
+    el<HTMLAnchorElement>('.brand').href = '/sr/';
     el('.mast .cap').textContent = 'Priče';
     el('.mast .wide').textContent = 'Vreme u Beogradu';
     el('[data-go=info]').hidden = true;

@@ -2,7 +2,7 @@
 {{define "content"}}
 <div class="editorial-page digest-page">
   <div class="editorial-shell">
-    <a class="editorial-back" href="/{{if eq .Locale "sr-Latn"}}?locale=sr-Latn{{end}}">← {{if eq $.Locale "sr-Latn"}}Na vesti{{else}}К ленте{{end}}</a>
+    <a class="editorial-back" href="{{.LocalePrefix}}/">← {{if eq $.Locale "sr-Latn"}}Na vesti{{else}}К ленте{{end}}</a>
     {{if .Editorial}}
     <header class="editorial-masthead">
       <p class="editorial-eyebrow">{{if eq $.Locale "sr-Latn"}}Večernji pregled{{else}}Вечерний обзор{{end}} · {{.Editorial.DateLabel}}</p>
