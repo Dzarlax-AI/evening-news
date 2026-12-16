@@ -228,10 +228,10 @@ func TestEditorialDigestUsesPinnedImmutableEditionAndSourceLinks(t *testing.T) {
 	if strings.Contains(body, "Повтор главной темы") || strings.Contains(body, `href="javascript:alert(1)"`) || strings.Contains(body, "user:pass@two.example") {
 		t.Fatalf("duplicate or unsafe source was rendered: %s", body)
 	}
-	if !strings.Contains(body, `href="/article/1"`) || !strings.Contains(body, `href="https://one.example/story"`) || !strings.Contains(body, "Ссылка на этот выпуск") {
+	if !strings.Contains(body, `href="/article/1"`) || !strings.Contains(body, `href="https://one.example/story"`) || !strings.Contains(body, `data-share-url="/digest/2026-10-26?edition=`) {
 		t.Fatalf("internal headline/source links or permalink are missing: %s", body)
 	}
-	if !strings.Contains(body, "Главное за день") || !strings.Contains(body, "Ещё коротко") || !strings.Contains(body, "Замороженный вывод") || !strings.Contains(body, "26 октября 2026") {
+	if !strings.Contains(body, "Главное за 26 октября 2026") || !strings.Contains(body, "Ещё коротко") || !strings.Contains(body, "Замороженный вывод") || !strings.Contains(body, "26 октября 2026") {
 		t.Fatalf("editorial hierarchy or frozen content missing: %s", body)
 	}
 	if base.digestCalls != 0 {

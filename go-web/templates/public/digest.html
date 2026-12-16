@@ -1,58 +1,54 @@
-{{define "extra-head"}}<link rel="stylesheet" href="{{asset "css/editorial.css"}}">{{end}}
+{{define "extra-head"}}<link rel="stylesheet" href="{{asset "css/editorial.css"}}"><link rel="stylesheet" href="{{asset "css/article-reader.css"}}"><link rel="stylesheet" href="{{asset "css/digest.css"}}">{{end}}
 {{define "content"}}
 <div class="editorial-page digest-page">
   <div class="editorial-shell">
-    <a class="editorial-back" href="{{.LocalePrefix}}/">← {{if eq $.Locale "sr-Latn"}}Na vesti{{else}}К ленте{{end}}</a>
     {{if .Editorial}}
-    <header class="editorial-masthead">
-      <p class="editorial-eyebrow">{{if eq $.Locale "sr-Latn"}}Večernji pregled{{else}}Вечерний обзор{{end}} · {{.Editorial.DateLabel}}</p>
-      <h1>{{if eq $.Locale "sr-Latn"}}Najvažnije danas{{else}}Главное за день{{end}}</h1>
-      <p class="editorial-deck">{{if eq $.Locale "sr-Latn"}}Ključni događaji i kratak pregled ostalih vesti.{{else}}Ключевые события и коротко о том, что ещё произошло.{{end}}</p>
-      <div class="editorial-stats" aria-label="{{if eq $.Locale "sr-Latn"}}Sadržaj izdanja{{else}}Состав выпуска{{end}}">
-        <span>{{.Editorial.MainLabel}}</span>
-        <span>{{.Editorial.BriefLabel}}</span>
-        <span>{{.Editorial.ArticleLabel}}</span>
-      </div>
-      <a class="editorial-permalink" href="{{.Editorial.IssueURL}}">{{if eq $.Locale "sr-Latn"}}Link do ovog izdanja{{else}}Ссылка на этот выпуск{{end}}</a>
+    <header class="digest-head">
+      <nav class="digest-days" aria-label="{{if eq $.Locale "sr-Latn"}}Izdanja po danima{{else}}Выпуски по дням{{end}}">
+        {{if .Editorial.PrevURL}}<a class="digest-day" href="{{.Editorial.PrevURL}}" rel="prev">‹ {{.Editorial.PrevLabel}}</a>{{else}}<span></span>{{end}}
+        <span class="digest-eyebrow">{{if eq $.Locale "sr-Latn"}}Večernji pregled{{else}}Вечерний обзор{{end}}</span>
+        {{if .Editorial.NextURL}}<a class="digest-day" href="{{.Editorial.NextURL}}" rel="next">{{.Editorial.NextLabel}} ›</a>{{else}}<span></span>{{end}}
+      </nav>
+      <h1 class="digest-title">{{if eq $.Locale "sr-Latn"}}Najvažnije za{{else}}Главное за{{end}} {{.Editorial.DateLabel}}</h1>
+      <p class="digest-meta">{{.Editorial.MainLabel}} · {{.Editorial.BriefLabel}} · {{.Editorial.ArticleLabel}}</p>
+      <div class="reader-actions"><button type="button" class="reader-action" data-share-url="{{.Editorial.IssueURL}}">{{if eq $.Locale "sr-Latn"}}Podeli{{else}}Поделиться{{end}}</button></div>
     </header>
-    <div class="editorial-layout">
-      <div class="editorial-content">
-        {{if .Editorial.Main}}
-        <section class="editorial-section editorial-main-stories" id="main" aria-labelledby="main-heading">
-          <div class="editorial-section-heading"><p class="editorial-section-label">01</p><h2 id="main-heading">{{if eq $.Locale "sr-Latn"}}Glavne priče{{else}}Главное{{end}}</h2></div>
-          {{range .Editorial.Main}}
-          <article class="editorial-story editorial-story-main">
-            <h3><a href="{{.ArticleURL}}">{{.Title}}</a></h3>
-            {{if .Summary}}<p class="editorial-story-summary">{{.Summary}}</p>{{end}}
-            {{if .Sources}}<div class="editorial-sources"><span>{{if eq $.Locale "sr-Latn"}}Prema izvorima:{{else}}По материалам:{{end}}</span> {{template "digest-source-links" .SourceGroups}}</div>{{end}}
-          </article>
-          {{end}}
-        </section>
-        {{end}}
-        {{if .Editorial.BriefGroups}}
-        <section class="editorial-section editorial-briefs" id="briefs" aria-labelledby="briefs-heading">
-          <div class="editorial-section-heading"><p class="editorial-section-label">02</p><h2 id="briefs-heading">{{if eq $.Locale "sr-Latn"}}Ukratko{{else}}Ещё коротко{{end}}</h2></div>
-          {{range .Editorial.BriefGroups}}
-          <section class="editorial-brief-group" id="{{.ID}}" aria-labelledby="heading-{{.ID}}">
-            <h3 id="heading-{{.ID}}">{{.Name}}</h3>
-            <ul class="editorial-brief-list">
-              {{range .Stories}}<li class="editorial-brief">
-                <h4><a href="{{.ArticleURL}}">{{.Title}}</a></h4>
-                {{if .Summary}}<p>{{.Summary}}</p>{{end}}
-                {{if .Sources}}<div class="editorial-sources"><span>{{if eq $.Locale "sr-Latn"}}Izvor:{{else}}Источник:{{end}}</span> {{template "digest-source-links" .SourceGroups}}</div>{{end}}
-              </li>{{end}}
-            </ul>
-          </section>
-          {{end}}
-        </section>
+    <nav class="digest-toc" aria-label="{{if eq $.Locale "sr-Latn"}}Sadržaj izdanja{{else}}Содержание выпуска{{end}}">
+      {{if .Editorial.Main}}<a href="#main">{{if eq $.Locale "sr-Latn"}}Glavne priče{{else}}Главное{{end}} <span>{{.Editorial.MainCount}}</span></a>{{end}}
+      {{range .Editorial.BriefGroups}}<a href="#{{.ID}}">{{.Name}} <span>{{len .Stories}}</span></a>{{end}}
+    </nav>
+    {{if .Editorial.Main}}
+    <section class="digest-section" id="main" aria-labelledby="main-heading">
+      <h2 class="digest-section-title" id="main-heading">{{if eq $.Locale "sr-Latn"}}Glavne priče{{else}}Главное{{end}}</h2>
+      <div class="digest-main">
+        {{range .Editorial.Main}}
+        <article class="digest-story">
+          {{if .Category}}<p class="digest-category">{{.Category}}</p>{{end}}
+          <h3><a href="{{.ArticleURL}}">{{.Title}}</a></h3>
+          {{if .Summary}}<p class="digest-summary">{{.Summary}}</p>{{end}}
+          {{if .Sources}}<div class="editorial-sources"><span>{{if eq $.Locale "sr-Latn"}}Izvori:{{else}}Источники:{{end}}</span> {{template "digest-source-links" .SourceGroups}}</div>{{end}}
+        </article>
         {{end}}
       </div>
-      <aside class="editorial-contents" aria-label="{{if eq $.Locale "sr-Latn"}}Sadržaj izdanja{{else}}Содержание выпуска{{end}}">
-        <p class="editorial-contents-title">{{if eq $.Locale "sr-Latn"}}U ovom izdanju{{else}}В этом выпуске{{end}}</p>
-        {{if .Editorial.Main}}<a href="#main">{{if eq $.Locale "sr-Latn"}}Glavne priče{{else}}Главное{{end}} <span>{{.Editorial.MainCount}}</span></a>{{end}}
-        {{if .Editorial.BriefGroups}}<a href="#briefs">{{if eq $.Locale "sr-Latn"}}Ukratko{{else}}Ещё коротко{{end}} <span>{{.Editorial.BriefCount}}</span></a>{{range .Editorial.BriefGroups}}<a class="editorial-contents-sub" href="#{{.ID}}">{{.Name}}</a>{{end}}{{end}}
-      </aside>
-    </div>
+    </section>
+    {{end}}
+    {{if .Editorial.BriefGroups}}
+    <section class="digest-section" id="briefs" aria-labelledby="briefs-heading">
+      <h2 class="digest-section-title" id="briefs-heading">{{if eq $.Locale "sr-Latn"}}Ukratko{{else}}Ещё коротко{{end}}</h2>
+      {{range .Editorial.BriefGroups}}
+      <section class="digest-group" id="{{.ID}}" aria-labelledby="heading-{{.ID}}">
+        <h3 class="digest-group-title" id="heading-{{.ID}}">{{.Name}}</h3>
+        <ul class="digest-briefs">
+          {{range .Stories}}<li class="digest-brief">
+            <h4><a href="{{.ArticleURL}}">{{.Title}}</a></h4>
+            {{if .Summary}}<p>{{.Summary}}</p>{{end}}
+            {{if .Sources}}<div class="editorial-sources">{{template "digest-source-links" .SourceGroups}}</div>{{end}}
+          </li>{{end}}
+        </ul>
+      </section>
+      {{end}}
+    </section>
+    {{end}}
     {{else}}
     <header class="editorial-masthead">
       <p class="editorial-eyebrow">Ежедневный обзор · {{.Legacy.DateLabel}}</p>
@@ -72,6 +68,28 @@
   </div>
 </div>
 {{end}}
+{{define "page-scripts"}}<script>
+// Share the issue: the system sheet on phones, a copied link elsewhere.
+document.addEventListener('click', async function (e) {
+  const button = e.target.closest('[data-share-url]');
+  if (!button) return;
+  const url = new URL(button.dataset.shareUrl, location.href).href;
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try { await navigator.share({ title: document.title, url }); } catch (err) {}
+    return;
+  }
+  const label = button.dataset.label || button.textContent;
+  button.dataset.label = label;
+  try {
+    await navigator.clipboard.writeText(url);
+    button.textContent = {{if eq .Locale "sr-Latn"}}'Link je kopiran'{{else}}'Ссылка скопирована'{{end}};
+    button.classList.add('is-done');
+    setTimeout(function () { button.textContent = label; button.classList.remove('is-done'); }, 2000);
+  } catch (err) {
+    window.prompt('', url);
+  }
+});
+</script>{{end}}
 {{template "base" .}}
 
 {{define "digest-source-links"}}

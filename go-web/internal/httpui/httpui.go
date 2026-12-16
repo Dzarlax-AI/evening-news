@@ -513,6 +513,61 @@ func (h *Handler) feedPage(w http.ResponseWriter, r *http.Request, title, name s
 	}
 	h.renderPage(w, r, name, map[string]any{"Title": title, "Page": "feed", "FeedFragments": content})
 }
+
+// digestNeighbours fills the previous and next issue links from the catalog,
+// looking into the adjacent month at a month boundary. Failures only hide them.
+func (h *Handler) digestNeighbours(ctx context.Context, locale string, date time.Time, view *EditorialDigestView) {
+	catalog, ok := h.cfg.Reader.(repositories.PublicDigestCatalogReader)
+	if !ok || catalog == nil {
+		return
+	}
+	day := date.Format("2006-01-02")
+	month := func(t time.Time) []repositories.EditorialDigestIssue {
+		data, err := catalog.EditorialDigestCatalog(ctx, locale, t.Format("2006-01"), time.Now().UTC())
+		if err != nil {
+			return nil
+		}
+		return data.Issues
+	}
+	var prev, next string
+	for _, issue := range month(date) {
+		switch {
+		case issue.Date < day && (prev == "" || issue.Date > prev):
+			prev = issue.Date
+		case issue.Date > day && (next == "" || issue.Date < next):
+			next = issue.Date
+		}
+	}
+	first := time.Date(date.Year(), date.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if prev == "" {
+		for _, issue := range month(first.AddDate(0, -1, 0)) {
+			if issue.Date < day && issue.Date > prev {
+				prev = issue.Date
+			}
+		}
+	}
+	if next == "" && first.AddDate(0, 1, 0).Before(time.Now().UTC()) {
+		for _, issue := range month(first.AddDate(0, 1, 0)) {
+			if issue.Date > day && (next == "" || issue.Date < next) {
+				next = issue.Date
+			}
+		}
+	}
+	link := func(d string) (string, string) {
+		t, err := time.Parse("2006-01-02", d)
+		if err != nil {
+			return "", ""
+		}
+		return localizedPagePath(locale, "/digest/"+d), shortDateLabel(t, locale)
+	}
+	if prev != "" {
+		view.PrevURL, view.PrevLabel = link(prev)
+	}
+	if next != "" {
+		view.NextURL, view.NextLabel = link(next)
+	}
+}
+
 // latestDigest sends the header's "digest" link to the newest issue in the
 // page's language.
 func (h *Handler) latestDigest(w http.ResponseWriter, r *http.Request) {
@@ -586,6 +641,7 @@ func (h *Handler) digestPage(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			view := buildEditorialDigestView(date, edition)
+			h.digestNeighbours(ctx, locale, date, &view)
 			switches := map[string]string{locale: edition.ID}
 			target := "sr-Latn"
 			if locale == "sr-Latn" {

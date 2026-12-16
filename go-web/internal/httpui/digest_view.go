@@ -22,6 +22,9 @@ type EditorialDigestView struct {
 	MainLabel    string
 	BriefLabel   string
 	ArticleLabel string
+	// Neighbouring issues for the day switcher; empty when there is none.
+	PrevURL, PrevLabel string
+	NextURL, NextLabel string
 }
 
 type DigestStoryView struct {
@@ -131,7 +134,7 @@ type ArticleView struct {
 func buildEditorialDigestView(date time.Time, edition *repositories.EditorialDigestEdition) EditorialDigestView {
 	view := EditorialDigestView{DateLabel: russianDateLabel(date), EditionID: edition.ID}
 	if edition.Locale == "sr-Latn" {
-		view.DateLabel = date.Format("02.01.2006.")
+		view.DateLabel = serbianDateLabel(date, true)
 	}
 	view.IssueURL = localizedPageURL(edition.Locale, "/digest/"+date.Format("2006-01-02"), url.Values{"edition": {edition.ID}})
 	articles := make(map[string]repositories.EditorialDigestArticle, len(edition.Snapshot.Articles))
@@ -332,6 +335,23 @@ func buildLegacyDigestView(page repositories.DigestPage) LegacyDigestView {
 func russianDateLabel(date time.Time) string {
 	months := [...]string{"января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"}
 	return fmt.Sprintf("%d %s %d", date.Day(), months[date.Month()-1], date.Year())
+}
+
+func serbianDateLabel(date time.Time, year bool) string {
+	months := [...]string{"januar", "februar", "mart", "april", "maj", "jun", "jul", "avgust", "septembar", "oktobar", "novembar", "decembar"}
+	if !year {
+		return fmt.Sprintf("%d. %s", date.Day(), months[date.Month()-1])
+	}
+	return fmt.Sprintf("%d. %s %d.", date.Day(), months[date.Month()-1], date.Year())
+}
+
+// shortDateLabel is a day and month without the year, for the day switcher.
+func shortDateLabel(date time.Time, locale string) string {
+	if locale == "sr-Latn" {
+		return serbianDateLabel(date, false)
+	}
+	months := [...]string{"января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"}
+	return fmt.Sprintf("%d %s", date.Day(), months[date.Month()-1])
 }
 
 func russianCount(count int, one, few, many string) string {

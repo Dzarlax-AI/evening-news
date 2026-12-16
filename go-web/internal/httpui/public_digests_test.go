@@ -279,3 +279,41 @@ func TestLatestDigestRedirectsToNewestIssue(t *testing.T) {
 		t.Errorf("no issues: status %d, want 404", w.Code)
 	}
 }
+
+type monthCatalogFake struct {
+	*fakeReader
+	months map[string][]string
+}
+
+func (f monthCatalogFake) EditorialDigestCatalog(_ context.Context, _, month string, _ time.Time) (repositories.EditorialDigestCatalog, error) {
+	out := repositories.EditorialDigestCatalog{Month: month}
+	for _, d := range f.months[month] {
+		out.Issues = append(out.Issues, repositories.EditorialDigestIssue{Date: d})
+	}
+	return out, nil
+}
+
+func TestDigestNeighboursCrossMonthBoundaries(t *testing.T) {
+	h := testHandler(monthCatalogFake{fakeReader: &fakeReader{}, months: map[string][]string{
+		"2026-10": {"2026-10-30", "2026-10-28"},
+		"2026-11": {"2026-11-12", "2026-11-03", "2026-11-01"},
+		"2026-12": {"2026-12-02"},
+	}})
+	for day, want := range map[string][2]string{
+		"2026-11-03": {"/digest/2026-11-01", "/digest/2026-11-12"},
+		"2026-11-01": {"/digest/2026-10-30", "/digest/2026-11-03"},
+		"2026-11-12": {"/digest/2026-11-03", "/digest/2026-12-02"},
+	} {
+		date, _ := time.Parse("2006-01-02", day)
+		var view EditorialDigestView
+		h.digestNeighbours(context.Background(), "ru", date, &view)
+		if view.PrevURL != want[0] || view.NextURL != want[1] {
+			t.Errorf("%s: prev %q next %q, want %q %q", day, view.PrevURL, view.NextURL, want[0], want[1])
+		}
+	}
+	var view EditorialDigestView
+	h.digestNeighbours(context.Background(), "sr-Latn", time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC), &view)
+	if view.PrevURL != "/sr/digest/2026-11-01" || view.PrevLabel != "1. novembar" {
+		t.Errorf("serbian prev %q %q", view.PrevURL, view.PrevLabel)
+	}
+}
