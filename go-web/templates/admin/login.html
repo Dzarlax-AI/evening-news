@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Вход — Evening News</title>
-<link rel="stylesheet" href="/static/css/dzarlax.css">
-<link rel="stylesheet" href="/static/css/main.css">
-<link rel="stylesheet" href="/static/css/onboarding.css">
-<script src="/static/js/locale.js"></script>
+<link rel="stylesheet" href="{{asset "css/dzarlax.css"}}">
+<link rel="stylesheet" href="{{asset "css/main.css"}}">
+<link rel="stylesheet" href="{{asset "css/onboarding.css"}}">
+<script src="{{asset "js/locale.js"}}"></script>
 </head>
 <body class="login">
 <header class="setup-header"><a class="setup-brand" href="/">Evening News<span>ВАША НОВОСТНАЯ ЛЕНТА</span></a><span data-language-switch></span><a class="back-link" href="/">На сайт <span aria-hidden="true">↗</span></a></header>
@@ -15,5 +15,5 @@
 <div class="setup-card login-card"><form id="login-form"><label>Имя администратора<input name="username" autocomplete="username" required></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required></label><button class="button-primary">Войти <span aria-hidden="true">→</span></button></form><p id="message" class="notice" role="status" aria-live="polite"></p></div>
 </main>
 <footer class="setup-site-footer">Evening News <span>·</span> Ваша установка, ваши настройки</footer>
-<script src="/static/js/onboarding.js" defer></script>
+<script src="{{asset "js/onboarding.js"}}" defer></script>
 </body></html>

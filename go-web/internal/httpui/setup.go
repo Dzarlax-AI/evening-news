@@ -112,7 +112,7 @@ func serveLocalizedSetup(w http.ResponseWriter, r *http.Request, path string) {
 	}
 	source := translateUISource(string(b), locale)
 	source = strings.Replace(source, `lang="ru"`, `lang="`+locale+`"`, 1)
-	source = strings.Replace(source, `<script src="/static/js/onboarding.js" defer></script>`, `<script src="/static/js/onboarding.js?locale=`+locale+`" defer></script>`, 1)
+	source = staticAssets.expand(source, locale)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(source))
 }

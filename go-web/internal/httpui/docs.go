@@ -37,9 +37,9 @@ type docsOperation struct {
 }
 type docsSchema struct{ Name, Definition string }
 
-var docsTemplate = template.Must(template.New("docs").Parse(`<!doctype html>
+var docsTemplate = template.Must(template.New("docs").Funcs(template.FuncMap{"asset": func(asset string) string { return staticAssets.URL(asset, "") }}).Parse(`<!doctype html>
 <html lang="{{.Locale}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} API</title><link rel="stylesheet" href="/static/css/dzarlax.css"><style>
+<title>{{.Title}} API</title><link rel="stylesheet" href="{{asset "css/dzarlax.css"}}"><style>
 :root{color-scheme:light dark;--bg:#fcfaf7;--fg:#18181b;--muted:#666;--line:#dedbd6;--accent:#285c78;--panel:#fff}
 @media(prefers-color-scheme:dark){:root{--bg:#171717;--fg:#eee;--muted:#aaa;--line:#444;--accent:#9bcbe1;--panel:#222}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
@@ -49,7 +49,7 @@ h1,h2,h3{font-family:Georgia,serif;line-height:1.2}h1{font-size:2.2rem;margin:0 
 .route{font-size:1.05rem;overflow-wrap:anywhere}.method{display:inline-block;min-width:4.6em;margin-right:10px;padding:2px 7px;border-radius:4px;background:var(--accent);color:var(--bg);font:bold .75rem/1.6 system-ui;text-align:center}
 details{margin-top:12px}summary{cursor:pointer;color:var(--accent)}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:12px;font-size:.84rem}
 @media(max-width:600px){main{padding:20px 14px 48px}h1{font-size:1.8rem}}
-</style><script src="/static/js/locale.js"></script></head><body><main><header><h1>{{.Title}} API</h1><p class="meta">{{.VersionLabel}} {{.Version}}</p><p lang="en">{{.Description}}</p><nav class="actions"><a href="#operations">{{.OperationsLabel}}</a><a href="#schemas">{{.SchemasLabel}}</a><a href="/openapi.json">OpenAPI JSON</a><span data-language-switch></span></nav></header>
+</style><script src="{{asset "js/locale.js"}}"></script></head><body><main><header><h1>{{.Title}} API</h1><p class="meta">{{.VersionLabel}} {{.Version}}</p><p lang="en">{{.Description}}</p><nav class="actions"><a href="#operations">{{.OperationsLabel}}</a><a href="#schemas">{{.SchemasLabel}}</a><a href="/openapi.json">OpenAPI JSON</a><span data-language-switch></span></nav></header>
 <section id="operations"><h2>{{.OperationsLabel}}</h2>{{range .Operations}}<article class="operation"><div class="route"><span class="method">{{.Method}}</span><code>{{.Path}}</code></div><p lang="en">{{if .Summary}}{{.Summary}}{{else}}<span class="muted">{{.OperationID}}</span>{{end}}</p><details><summary>{{$.DetailsLabel}}</summary><pre>{{.Details}}</pre></details></article>{{end}}</section>
 <section id="schemas"><h2>{{.DataSchemasLabel}}</h2>{{range .Schemas}}<details class="operation"><summary><code>{{.Name}}</code></summary><pre>{{.Definition}}</pre></details>{{end}}</section>
 </main></body></html>`))
