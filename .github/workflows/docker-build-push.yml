@@ -242,10 +242,19 @@ jobs:
       candidate_run_id: ${{ steps.prepare.outputs.candidate_run_id }}
       candidate_artifact: ${{ steps.prepare.outputs.candidate_artifact }}
       catalog_key: ${{ steps.prepare.outputs.catalog_key }}
+      gate_found: ${{ steps.find-gate.outputs.found }}
+      gate_run_id: ${{ steps.find-gate.outputs.gate_run_id }}
     env:
       NEWS_CI_TOOLS: /tmp/news-ci-tools
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       HEAD_SHA: ${{ needs.impact.outputs.head_sha }}
+      IS_PR: ${{ github.event_name == 'pull_request' }}
+      # BuildKit layer cache, one GitHub Actions cache scope per image. Only
+      # runs on main (merge pushes and dispatches, i.e. reviewed code) write
+      # it; pull requests only read. GitHub lets a run on main read only caches
+      # written from main, so a published candidate can only reuse layers that
+      # reviewed code produced. See docs/core-image-build-and-release.md.
+      NEWS_CI_BUILD_CACHE: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'readwrite' || 'read' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -257,6 +266,9 @@ jobs:
           go-version-file: go-tools/go.mod
           cache-dependency-path: go-tools/go.sum
       - uses: docker/setup-buildx-action@v3
+      # Exposes the Actions cache endpoint and token to the bake run that
+      # ci-core.py starts from a plain run step.
+      - uses: crazy-max/ghaction-github-runtime@v3
       - uses: docker/login-action@v3
         if: github.event_name != 'pull_request'
         with:
@@ -287,45 +299,20 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  gate-reuse:
-    needs: [impact, candidate]
-    if: ${{ !cancelled() && needs.impact.result == 'success' && needs.candidate.result == 'success' }}
-    runs-on: ubuntu-latest
-    outputs:
-      found: ${{ steps.find.outputs.found }}
-      gate_run_id: ${{ steps.find.outputs.gate_run_id }}
-      gate_artifact: ${{ steps.find.outputs.gate_artifact }}
-    env:
-      NEWS_CI_TOOLS: /tmp/news-ci-tools
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      HEAD_SHA: ${{ needs.impact.outputs.head_sha }}
-      CATALOG_KEY: ${{ needs.candidate.outputs.catalog_key }}
-      IS_PR: ${{ github.event_name == 'pull_request' }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.HEAD_SHA }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go-tools/go.mod
-          cache-dependency-path: go-tools/go.sum
-      - name: Build artifact verifier
-        working-directory: go-tools
-        run: |
-          mkdir -p "$NEWS_CI_TOOLS"
-          go build -o "$NEWS_CI_TOOLS/ci-artifacts" ./cmd/ci-artifacts
-      - id: find
+      # This lookup used to be its own job; running it here saves a runner
+      # start on the critical path. Same lookup, same exact-catalog binding.
+      - id: find-gate
         name: Locate an already successful gate for this exact catalog
+        env:
+          CATALOG_KEY: ${{ steps.prepare.outputs.catalog_key }}
         run: |
           flags=()
           if [ "$IS_PR" = true ]; then flags+=(--pr); fi
           python3 scripts/ci-core.py lookup-gate --root "$GITHUB_WORKSPACE" --head "$HEAD_SHA" --key "$CATALOG_KEY" "${flags[@]}"
 
   full-integration:
-    needs: [impact, candidate, gate-reuse]
-    if: ${{ !cancelled() && needs.impact.result == 'success' && needs.candidate.result == 'success' && needs.gate-reuse.result == 'success' && needs.gate-reuse.outputs.found != 'true' && (inputs.publish || inputs.full_integration || needs.impact.outputs.integration_required == 'true') }}
+    needs: [impact, candidate]
+    if: ${{ !cancelled() && needs.impact.result == 'success' && needs.candidate.result == 'success' && needs.candidate.outputs.gate_found != 'true' && (inputs.publish || inputs.full_integration || needs.impact.outputs.integration_required == 'true') }}
     uses: ./.github/workflows/core-integration.yml
     permissions:
       contents: read
@@ -340,8 +327,8 @@ jobs:
       bootstrap_fixture: ${{ inputs.bootstrap_fixture || false }}
 
   publish-reviewed-main:
-    needs: [impact, core-checks, candidate, gate-reuse, full-integration]
-    if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) && github.ref == 'refs/heads/main' && needs.impact.result == 'success' && needs.core-checks.result == 'success' && needs.candidate.result == 'success' && needs.impact.outputs.targets != '[]' && (needs.gate-reuse.outputs.found == 'true' || needs.full-integration.result == 'success') }}
+    needs: [impact, core-checks, candidate, full-integration]
+    if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) && github.ref == 'refs/heads/main' && needs.impact.result == 'success' && needs.core-checks.result == 'success' && needs.candidate.result == 'success' && needs.impact.outputs.targets != '[]' && (needs.candidate.outputs.gate_found == 'true' || needs.full-integration.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -360,7 +347,7 @@ jobs:
       CANDIDATE_RUN_ID: ${{ needs.candidate.outputs.candidate_run_id }}
       CANDIDATE_NAME: ${{ needs.candidate.outputs.candidate_artifact }}
       CATALOG_KEY: ${{ needs.candidate.outputs.catalog_key }}
-      GATE_RUN_ID: ${{ needs.gate-reuse.outputs.gate_run_id || needs.full-integration.outputs.gate_run_id }}
+      GATE_RUN_ID: ${{ needs.candidate.outputs.gate_run_id || needs.full-integration.outputs.gate_run_id }}
     steps:
       - uses: actions/checkout@v4
         with:
