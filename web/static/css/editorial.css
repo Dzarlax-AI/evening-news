@@ -5,10 +5,6 @@
   padding: clamp(1.25rem, 4vw, 3rem) 1.25rem 5rem;
 }
 
-/* This stylesheet is loaded only by editorial pages. Keep the shared navbar
-   legible there in both themes, including its dark-mode secondary links. */
-.navbar .nav-menu a { color: var(--text); }
-
 .editorial-shell {
   width: min(100%, 72rem);
   margin-inline: auto;

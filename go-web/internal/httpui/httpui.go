@@ -77,6 +77,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /list", redirectLegacySerbian(h.localizedPublicAPI(h.listPage)))
 	mux.HandleFunc("GET /search", redirectLegacySerbian(h.localizedPublicAPI(h.searchPage)))
 	mux.HandleFunc("GET /digest/{date}", redirectLegacySerbian(h.digestPage))
+	mux.HandleFunc("GET /digest", redirectLegacySerbian(h.latestDigest))
 	mux.HandleFunc("GET /article/{articleID}", redirectLegacySerbian(h.localizedPublicAPI(h.articlePage)))
 	for _, path := range []string{"/news", "/feed", "/cards"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusMovedPermanently) })
@@ -512,6 +513,102 @@ func (h *Handler) feedPage(w http.ResponseWriter, r *http.Request, title, name s
 	}
 	h.renderPage(w, r, name, map[string]any{"Title": title, "Page": "feed", "FeedFragments": content})
 }
+
+// digestNeighbours fills the previous and next issue links from the catalog,
+// looking into the adjacent month at a month boundary. Failures only hide them.
+func (h *Handler) digestNeighbours(ctx context.Context, locale string, date time.Time, view *EditorialDigestView) {
+	catalog, ok := h.cfg.Reader.(repositories.PublicDigestCatalogReader)
+	if !ok || catalog == nil {
+		return
+	}
+	day := date.Format("2006-01-02")
+	now := time.Now().UTC()
+	month := func(t time.Time) (repositories.EditorialDigestCatalog, bool) {
+		data, err := catalog.EditorialDigestCatalog(ctx, locale, t.Format("2006-01"), now)
+		return data, err == nil
+	}
+	first := time.Date(date.Year(), date.Month(), 1, 0, 0, 0, 0, time.UTC)
+	current, ok := month(first)
+	if !ok {
+		return
+	}
+	var prev, next string
+	for _, issue := range current.Issues {
+		switch {
+		case issue.Date < day && (prev == "" || issue.Date > prev):
+			prev = issue.Date
+		case issue.Date > day && (next == "" || issue.Date < next):
+			next = issue.Date
+		}
+	}
+	// Months without issues are skipped, within the catalog's first and last issue
+	// and at most two years away, so a gap in the archive does not end the switcher.
+	const maxMonths = 24
+	if earliest := current.EarliestDate; prev == "" && earliest != "" && earliest < day {
+		for i, m := 1, first.AddDate(0, -1, 0); i <= maxMonths && prev == "" && m.Format("2006-01") >= earliest[:7]; i, m = i+1, m.AddDate(0, -1, 0) {
+			data, ok := month(m)
+			if !ok {
+				break
+			}
+			for _, issue := range data.Issues {
+				if issue.Date < day && issue.Date > prev {
+					prev = issue.Date
+				}
+			}
+		}
+	}
+	if latest := current.LatestDate; next == "" && latest != "" && latest > day {
+		for i, m := 1, first.AddDate(0, 1, 0); i <= maxMonths && next == "" && m.Format("2006-01") <= latest[:7] && m.Before(now); i, m = i+1, m.AddDate(0, 1, 0) {
+			data, ok := month(m)
+			if !ok {
+				break
+			}
+			for _, issue := range data.Issues {
+				if issue.Date > day && (next == "" || issue.Date < next) {
+					next = issue.Date
+				}
+			}
+		}
+	}
+	link := func(d string) (string, string) {
+		t, err := time.Parse("2006-01-02", d)
+		if err != nil {
+			return "", ""
+		}
+		return localizedPagePath(locale, "/digest/"+d), shortDateLabel(t, locale)
+	}
+	if prev != "" {
+		view.PrevURL, view.PrevLabel = link(prev)
+	}
+	if next != "" {
+		view.NextURL, view.NextLabel = link(next)
+	}
+}
+
+// latestDigest sends the header's "digest" link to the newest issue in the
+// page's language.
+func (h *Handler) latestDigest(w http.ResponseWriter, r *http.Request) {
+	locale, valid := requestLocale(r)
+	catalog, ok := h.cfg.Reader.(repositories.PublicDigestCatalogReader)
+	if !valid || !ok || catalog == nil {
+		writePublicPageProblem(w, r, http.StatusNotFound, "Digest not found")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	data, err := catalog.EditorialDigestCatalog(ctx, locale, "", time.Now().UTC())
+	if err != nil {
+		writePublicPageProblem(w, r, http.StatusServiceUnavailable, "Public data unavailable")
+		return
+	}
+	if data.LatestDate == "" {
+		writePublicPageProblem(w, r, http.StatusNotFound, "Digest not found")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, localizedPagePath(locale, "/digest/"+data.LatestDate), http.StatusFound)
+}
+
 func (h *Handler) digestPage(w http.ResponseWriter, r *http.Request) {
 	date, err := time.Parse("2006-01-02", r.PathValue("date"))
 	if err != nil {
@@ -576,6 +673,8 @@ func (h *Handler) digestPage(w http.ResponseWriter, r *http.Request) {
 					switches[target] = id
 				}
 			}
+			// Optional: runs after the required reads, and a failure only hides the day links.
+			h.digestNeighbours(ctx, locale, date, &view)
 			switchURL := func(language string) string {
 				id := switches[language]
 				if id == "" {
@@ -765,7 +864,7 @@ func (h *Handler) loadTemplate(name string, adminPage bool, locale string) (*tem
 	}
 	path := filepath.Join(h.cfg.TemplatesDir, name)
 	base := filepath.Join(h.cfg.TemplatesDir, "base.html")
-	paths := []string{base, path}
+	paths := []string{base, filepath.Join(h.cfg.TemplatesDir, "public/fragments/site_header.html"), path}
 	if name == "public/article.html" {
 		paths = append(paths, filepath.Join(h.cfg.TemplatesDir, "public/fragments/article_reader.html"))
 	}

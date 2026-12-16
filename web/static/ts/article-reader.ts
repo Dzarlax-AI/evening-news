@@ -43,6 +43,7 @@ interface Window {
   navigateGallery(direction: number): void;
   toggleFullscreen(): void;
   toggleContentSpoiler(): void;
+  localizedURL(raw: string): string;
 }
 (() => {
   const el = (id: string): HTMLElement => document.getElementById(id)!;
@@ -364,6 +365,11 @@ interface Window {
       if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && navigate(event.key === 'ArrowLeft' ? -1 : 1)) event.preventDefault();
     });
     fallback = safeURL(root().dataset.fallbackImage);
+    localizeDate();
+    root().addEventListener('click', event => {
+      const button = (event.target as Element).closest<HTMLButtonElement>('[data-share-article]');
+      if (button) void share(button);
+    });
     el('galleryThumbnails').addEventListener('click', event => {
       const button = (event.target as Element).closest<HTMLButtonElement>('button[data-image-index]');
       if (button) select(Number(button.dataset.imageIndex));
@@ -398,10 +404,12 @@ interface Window {
     el('modalCategory').style.removeProperty('background');
     el('modalCategory').style.removeProperty('color');
     el('modalDate').removeAttribute('datetime');
-    ['galleryImages', 'galleryThumbnails', 'articleMediaLinks', 'readerSourceLink', 'modalCategory', 'modalContent', 'modalFinalCategories', 'originalCategoriesList', 'modalAdReasoningText', 'modalAdMarkersList'].forEach(id => el(id).replaceChildren());
+    ['galleryImages', 'galleryThumbnails', 'articleMediaLinks', 'readerSourceLink', 'modalCategory', 'readerMoreCategories', 'modalContent', 'modalFinalCategories', 'originalCategoriesList', 'modalAdReasoningText', 'modalAdMarkersList'].forEach(id => el(id).replaceChildren());
     fallback = '';
     fallbackAttempted = false;
     failedImages = new Set<string>();
+    // Until the next article renders, share the address the modal has put in the bar.
+    delete root().dataset.articleId;
   };
   const categoryColors = (value: unknown): [string, string] => {
     const color = typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#6c757d';
@@ -424,6 +432,43 @@ interface Window {
       container.append(span);
     });
   };
+  // Dates are shown in the reader's own time zone and language.
+  const formatDate = (date: Date): string => date.toLocaleString(isSerbianLocale() ? 'sr-Latn' : 'ru-RU', {
+    day: 'numeric', month: 'long', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', hour: '2-digit', minute: '2-digit',
+  });
+  const localizeDate = (): void => {
+    const time = document.getElementById('modalDate') as HTMLTimeElement | null;
+    const date = time?.dateTime ? new Date(time.dateTime) : null;
+    if (time && date && !isNaN(date.valueOf())) time.textContent = formatDate(date);
+  };
+  const articleURL = (): string => {
+    const id = Number(root()?.dataset.articleId || 0);
+    return id > 0 ? window.localizedURL('/article/' + id) : location.href;
+  };
+  // Phones get the system share sheet; elsewhere the link is copied.
+  const share = async (button: HTMLButtonElement): Promise<void> => {
+    const url = articleURL();
+    const title = el('modalTitle').textContent || document.title;
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      try {
+        await navigator.share({title, url});
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return; // the reader closed the sheet
+      }
+    }
+    const label = button.dataset.label || button.textContent || '';
+    button.dataset.label = label;
+    try {
+      await navigator.clipboard.writeText(url);
+      button.textContent = isSerbianLocale() ? 'Link je kopiran' : 'Ссылка скопирована';
+    } catch {
+      window.prompt(isSerbianLocale() ? 'Link do vesti' : 'Ссылка на новость', url);
+      return;
+    }
+    button.classList.add('is-done');
+    setTimeout(() => { button.textContent = label; button.classList.remove('is-done'); }, 2000);
+  };
   const render = (article: ReaderArticle): void => {
     init();
     reset();
@@ -436,10 +481,24 @@ interface Window {
     const [background, text] = categoryColors(firstCategory?.color);
     category.style.background = background;
     category.style.color = text;
+    // Every other category gets its own badge next to the first one.
+    const more = el('readerMoreCategories');
+    more.replaceChildren();
+    categories.filter(c => c !== firstCategory && c && typeof c === 'object').forEach(c => {
+      const name = typeof c.display_name === 'string' && c.display_name ? c.display_name : c.name;
+      if (typeof name !== 'string' || !name) return;
+      const badge = document.createElement('span');
+      const [bg, fg] = categoryColors(c.color);
+      badge.className = 'modal-category';
+      badge.style.background = bg;
+      badge.style.color = fg;
+      badge.textContent = name;
+      more.append(badge);
+    });
     renderCategories('modalFinalCategories', categories, false);
-    el('modalFinalCategories').style.display = categories.length ? 'flex' : 'none';
     renderCategories('originalCategoriesList', aiCategories, true);
-    el('modalOriginalCategories').style.display = aiCategories.length ? '' : 'none';
+    el('modalOriginalCategories').style.display = categories.length || aiCategories.length ? '' : 'none';
+    if (article.id) root().dataset.articleId = String(article.id);
     el('modalAdBadge').style.display = article.is_advertisement ? '' : 'none';
     el('modalAdReasoningText').textContent = article.ad_reasoning || '';
     el('modalAdReasoning').style.display = article.is_advertisement && article.ad_reasoning ? '' : 'none';
@@ -453,7 +512,7 @@ interface Window {
     const pad = (n: number): string => String(n).padStart(2, '0');
     const dateElement = el('modalDate') as HTMLTimeElement;
     dateElement.dateTime = date && !isNaN(date.valueOf()) ? date.toISOString().replace('.000Z', 'Z') : rawDate;
-    dateElement.textContent = date && !isNaN(date.valueOf()) ? `${pad(date.getUTCDate())}.${pad(date.getUTCMonth() + 1)}.${date.getUTCFullYear()}, ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC` : '';
+    dateElement.textContent = date && !isNaN(date.valueOf()) ? formatDate(date) : '';
     const summary = el('modalSummary');
     summary.replaceChildren();
     summary.style.display = article.summary ? '' : 'none';
@@ -475,6 +534,7 @@ interface Window {
       link.href = sourceURL;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
+      link.className = 'reader-action';
       link.textContent = document.documentElement.lang === 'sr-Latn' ? 'Otvori original' : 'Открыть оригинал';
       el('readerSourceLink').append(link);
     }

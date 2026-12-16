@@ -35,3 +35,21 @@ func TestPublicStoryEdition(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyStoriesPageRedirectsToCurrentReader(t *testing.T) {
+	f := storyFake{&fakeReader{}}
+	m := http.NewServeMux()
+	h := testHandler(&localizedStoryFake{storyFake: f})
+	h.Register(m)
+	h.RegisterStoryReader(m, f)
+	for path, want := range map[string]string{
+		"/stories":               "/stories?edition=2",
+		"/stories?story_id=7":    "/stories?edition=2&story_id=7",
+		"/sr/stories?story_id=7": "/sr/stories?edition=2&story_id=7",
+	} {
+		w := request(m, "GET", path)
+		if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != want {
+			t.Errorf("%s: status %d location %q, want 301 %q", path, w.Code, w.Header().Get("Location"), want)
+		}
+	}
+}

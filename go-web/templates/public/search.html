@@ -1,344 +1,207 @@
 {{define "content"}}
 <div class="search-page">
-    <!-- Search Header -->
-    <div class="search-header">
-        <div class="search-container">
-            <h1>🔍 Поиск новостей</h1>
-            <p>Найдите нужную информацию среди тысяч статей</p>
+    <h1 class="search-title">Поиск новостей</h1>
+    <form class="search-form" id="searchForm" role="search" novalidate>
+        <div class="search-box">
+            <svg class="search-box-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <input type="search" id="searchQuery" class="search-input" placeholder="Что вы ищете?" aria-label="Поиск новостей" autocomplete="off" enterkeyhint="search">
+            <button type="submit" class="search-submit" id="searchButton">Найти</button>
         </div>
-    </div>
-
-    <div class="search-container">
-        <!-- Search Form -->
-        <div class="search-main">
-            <form class="search-form" id="searchForm">
-                <div class="search-input-group">
-                    <input
-                        type="text"
-                        id="searchQuery"
-                        class="search-input"
-                        placeholder="Поиск по заголовкам, описанию и содержимому статей..."
-                        required
-                        minlength="2"
-                    >
-                </div>
-
-                <div class="search-filters">
-                    <div class="filter-group">
-                        <label for="categoryFilter">Категория</label>
-                        <select id="categoryFilter" class="filter-select">
-                            <option value="">Все категории</option>
-                            <option value="business">Бизнес</option>
-                            <option value="tech">Технологии</option>
-                            <option value="science">Наука</option>
-                            <option value="serbia">Сербия</option>
-                            <option value="other">Прочее</option>
-                        </select>
-                    </div>
-
-                    <div class="filter-group">
-                        <label for="timeFilter">Период</label>
-                        <select id="timeFilter" class="filter-select">
-                            <option value="">Все время</option>
-                            <option value="24">Последние 24 часа</option>
-                            <option value="72">Последние 3 дня</option>
-                            <option value="168">Последняя неделя</option>
-                            <option value="720">Последний месяц</option>
-                        </select>
-                    </div>
-
-                    <div class="filter-group">
-                        <label for="hideAdsFilter">Реклама</label>
-                        <select id="hideAdsFilter" class="filter-select">
-                            <option value="true">Скрыть рекламу</option>
-                            <option value="false">Показать все</option>
-                        </select>
-                    </div>
-                </div>
-
-                <button type="submit" class="search-button" id="searchButton">
-                    <span class="search-icon">🔍</span>
-                    <span class="search-text">Найти</span>
-                </button>
-            </form>
-        </div>
-
-        <!-- Search Results -->
-        <div id="searchResults" class="search-results" style="display: none;">
-            <div class="results-header">
-                <div class="results-info">
-                    <span id="resultsCount">0</span> <span id="resultsNoun">результатов для</span> "<span class="results-query" id="resultsQuery"></span>"
-                </div>
-                <div class="sort-options">
-                    <button class="sort-btn active" data-sort="relevance">По релевантности</button>
-                    <button class="sort-btn" data-sort="date">По дате</button>
-                    <button class="sort-btn" data-sort="title">По названию</button>
-                </div>
-            </div>
-
-            <div id="resultsList"></div>
-
-            <div id="pagination" class="pagination" style="display: none;">
-                <button id="prevPage" onclick="goToPrevPage()">‹ Предыдущая</button>
-                <span id="pageInfo">Страница 1</span>
-                <button id="nextPage" onclick="goToNextPage()">Следующая ›</button>
+        <div class="search-options">
+            <select id="categoryFilter" class="search-select" aria-label="Категория">
+                <option value="">Все категории</option>
+            </select>
+            <label class="search-toggle"><input type="checkbox" id="hideAdsFilter" checked><span>Без рекламы</span></label>
+            <div class="search-sort" role="group" aria-label="Сортировка">
+                <button type="button" class="search-sort-btn" data-sort="relevance" aria-pressed="true">По релевантности</button>
+                <button type="button" class="search-sort-btn" data-sort="date" aria-pressed="false">По дате</button>
             </div>
         </div>
+    </form>
 
-        <!-- Loading State -->
-        <div id="loading" class="loading" style="display: none;">
-            <div class="loading-spinner"></div>
-            <div>Поиск в базе новостей...</div>
-        </div>
+    <p id="searchStatus" class="search-status" aria-live="polite"></p>
 
-        <!-- No Results -->
-        <div id="noResults" class="no-results" style="display: none;">
-            <div class="no-results-icon">🔍</div>
-            <h3>Ничего не найдено</h3>
-            <p>Попробуйте изменить запрос или настройки фильтров</p>
-        </div>
+    <div id="searchEmpty" class="search-empty" hidden>
+        <h2>Ничего не найдено</h2>
+        <p>Попробуйте изменить запрос или настройки фильтров</p>
     </div>
+
+    <div id="resultsList" class="results-list"></div>
+    <button type="button" id="loadMore" class="search-more" hidden>Показать ещё</button>
 </div>
-
-<!-- Include Article Modal -->
 {{end}}
 {{define "page-scripts"}}{{.FeedFragments.Modal}}{{.FeedFragments.Core}}<script>
-let currentPage = 0;
-let currentLimit = 20;
-let currentSort = 'relevance';
-let lastSearchParams = {};
+(function () {
+    const pageSize = 20;
+    const latin = document.documentElement.lang === 'sr-Latn';
+    const form = document.getElementById('searchForm');
+    const input = document.getElementById('searchQuery');
+    const category = document.getElementById('categoryFilter');
+    const hideAds = document.getElementById('hideAdsFilter');
+    const button = document.getElementById('searchButton');
+    const status = document.getElementById('searchStatus');
+    const empty = document.getElementById('searchEmpty');
+    const list = document.getElementById('resultsList');
+    const more = document.getElementById('loadMore');
+    const sortButtons = [...document.querySelectorAll('.search-sort-btn')];
+    let sort = 'relevance';
+    let offset = 0;
+    let query = '';
+    let request = 0;
 
-// Search form submission
-document.getElementById('searchForm').addEventListener('submit', function(e) {
-    e.preventDefault();
-    currentPage = 0;
-    performSearch();
-});
-
-// Sort buttons
-document.querySelectorAll('.sort-btn').forEach(btn => {
-    btn.addEventListener('click', function() {
-        document.querySelectorAll('.sort-btn').forEach(b => b.classList.remove('active'));
-        this.classList.add('active');
-        currentSort = this.dataset.sort;
-        currentPage = 0;
-        performSearch();
-    });
-});
-
-async function performSearch() {
-    const query = document.getElementById('searchQuery').value.trim();
-    if (query.length < 2) {
-        alert('Поисковый запрос должен содержать минимум 2 символа');
-        return;
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text == null ? '' : String(text);
+        // innerHTML leaves quotes as they are; they must not end an attribute.
+        return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function light(hex) {
+        const n = parseInt(hex.slice(1), 16);
+        return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 150;
+    }
+    function photoOf(a) {
+        const url = a.primary_image || (a.images && a.images[0] && a.images[0].url) || a.image_url || '';
+        return /^https:\/\//.test(url) ? url.replace(/&#0?38;|&amp;/g, '&') : '';
+    }
+    function dateOf(a) {
+        if (!a.published_at) return '';
+        const d = new Date(a.published_at);
+        return isNaN(d) ? '' : d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+    }
+    function setSort(next) {
+        sort = next;
+        sortButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sort === sort)));
+    }
+    // Keeps the current search in the address, so it survives a reload and can be shared.
+    function syncURL() {
+        // An open article owns the address; the search address comes back when it closes.
+        if (history.state && history.state.articleModal) return;
+        const p = new URLSearchParams();
+        if (query) p.set('q', query);
+        if (category.value) p.set('category', category.value);
+        if (sort !== 'relevance') p.set('sort', sort);
+        if (!hideAds.checked) p.set('ads', 'on');
+        history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : ''));
     }
 
-    // Update search button state
-    const searchButton = document.getElementById('searchButton');
-    const searchIcon = searchButton.querySelector('.search-icon');
-    const searchText = searchButton.querySelector('.search-text');
-
-    searchButton.disabled = true;
-    searchIcon.textContent = '⏳';
-    searchText.textContent = 'Поиск...';
-
-    // Show loading
-    document.getElementById('loading').style.display = 'block';
-    document.getElementById('searchResults').style.display = 'none';
-    document.getElementById('noResults').style.display = 'none';
-
-    // Build search parameters
-    const params = new URLSearchParams({
-        q: query,
-        limit: currentLimit,
-        offset: currentPage * currentLimit,
-        sort: currentSort
-    });
-
-    const category = document.getElementById('categoryFilter').value;
-    if (category) params.append('category', category);
-
-    const timeFilter = document.getElementById('timeFilter').value;
-    if (timeFilter) params.append('since_hours', timeFilter);
-
-    const hideAds = document.getElementById('hideAdsFilter').value;
-    params.append('hide_ads', hideAds);
-
-    lastSearchParams = Object.fromEntries(params);
-
-    try {
-        const response = await fetch(`/api/public/search?${params}`);
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(data.detail || 'Search failed');
-        }
-
-        displayResults(data);
-
-    } catch (error) {
-        console.error('Search error:', error);
-        document.getElementById('loading').style.display = 'none';
-        alert('Ошибка поиска: ' + window.presentError(error));
-    } finally {
-        // Reset search button state
-        const searchButton = document.getElementById('searchButton');
-        const searchIcon = searchButton.querySelector('.search-icon');
-        const searchText = searchButton.querySelector('.search-text');
-
-        searchButton.disabled = false;
-        searchIcon.textContent = '🔍';
-        searchText.textContent = 'Найти';
-    }
-}
-
-function displayResults(data) {
-    document.getElementById('loading').style.display = 'none';
-
-    if (data.articles.length === 0) {
-        document.getElementById('noResults').style.display = 'block';
-        return;
-    }
-
-    // Update results info
-    document.getElementById('resultsCount').textContent = data.pagination.total;
-    if (document.documentElement.lang === 'sr-Latn') document.getElementById('resultsNoun').textContent = window.serbianCountForm(data.pagination.total, 'rezultat za', 'rezultata za', 'rezultata za');
-    document.getElementById('resultsQuery').textContent = data.query;
-
-    // Generate results HTML
-    const resultsList = document.getElementById('resultsList');
-    resultsList.innerHTML = data.articles.map(article => {
-        // Format categories
-        const categoriesHtml = article.categories && article.categories.length > 0
-            ? `<div class="result-categories">
-                ${article.categories.slice(0, 3).map(cat =>
-                    `<span class="category-badge category-${escapeHtml(cat.name)}">${escapeHtml(cat.display_name || cat.name)}</span>`
-                ).join('')}
-                ${article.categories.length > 3 ?
-                    `<span class="category-badge category-more">+${article.categories.length - 3}</span>` : ''
-                }
-               </div>`
-            : '';
-
-        return `
-        <div class="search-result" onclick="openArticle(${article.id})">
-            <div class="result-title">${escapeHtml(article.title)}</div>
-            ${categoriesHtml}
-            <div class="result-summary">${escapeHtml(article.summary || 'Нет описания')}</div>
-            <div class="result-meta">
-                <div class="result-source">${escapeHtml(article.source_name)}</div>
-                <div class="result-meta-right">
-                    <span class="result-relevance">Релевантность: ${article.relevance_score}%</span>
-                    <span class="result-date">${article.published_at ? new Date(article.published_at).toLocaleDateString('ru-RU') : ''}</span>
-                </div>
+    function card(a) {
+        const photo = photoOf(a);
+        const badges = (a.categories || []).slice(0, 3).map(c => {
+            const color = /^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : '#757575';
+            return `<span class="category-badge" style="background:${color};color:${light(color) ? '#000' : '#fff'}">${escapeHtml(c.display_name || c.name)}</span>`;
+        }).join('');
+        const meta = [escapeHtml(a.source_name), escapeHtml(dateOf(a))].filter(Boolean).join(' · ');
+        return `<article class="result" data-id="${Number(a.id)}" tabindex="0">
+            ${photo ? `<div class="result-media"><img src="${escapeHtml(photo)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentElement.remove()"></div>` : ''}
+            <div class="result-body">
+                ${badges ? `<div class="result-badges">${badges}</div>` : ''}
+                <h2 class="result-title">${escapeHtml(a.title)}</h2>
+                ${a.summary ? `<p class="result-summary">${escapeHtml(a.summary)}</p>` : ''}
+                <div class="result-meta">${meta}</div>
             </div>
-        </div>`;
-    }).join('');
+        </article>`;
+    }
 
-    // Update pagination
-    updatePagination(data.pagination);
+    // Marks results that belong to a story with the same link the feed shows.
+    async function markStories(rows) {
+        if (!rows.length) return;
+        try {
+            const ids = rows.map(r => r.dataset.id).join(',');
+            const r = await fetch('/api/public/v2/stories/matches?ids=' + ids + (latin ? '&locale=sr-Latn' : ''));
+            if (!r.ok) return;
+            const { matches } = await r.json();
+            for (const row of rows) {
+                const story = matches && matches[row.dataset.id];
+                if (!row.isConnected || !Number.isSafeInteger(story) || story <= 0 || row.querySelector('.story-context')) continue;
+                const a = document.createElement('a');
+                a.className = 'story-context';
+                a.href = (latin ? '/sr' : '') + '/stories?edition=2&story_id=' + story;
+                a.innerHTML = '<span class="story-context-label">Сюжет</span><span class="story-context-title">Вся история</span><span class="story-context-arrow" aria-hidden="true">→</span>';
+                a.addEventListener('click', e => e.stopPropagation());
+                row.querySelector('.result-meta').before(a);
+            }
+        } catch (e) {
+            // Story links are optional; the results stay as they are.
+        }
+    }
 
-    // Show results with animation
-    const searchResults = document.getElementById('searchResults');
-    searchResults.style.display = 'block';
+    async function search(append) {
+        const id = ++request;
+        if (!append) {
+            query = input.value.trim();
+            offset = 0;
+            list.innerHTML = '';
+            more.hidden = true;
+        }
+        empty.hidden = true;
+        if (query.length < 2) {
+            button.disabled = false;
+            more.disabled = false;
+            status.textContent = query ? 'Поисковый запрос должен содержать минимум 2 символа' : '';
+            syncURL();
+            return;
+        }
+        const params = new URLSearchParams({ q: query, limit: pageSize, offset, sort, hide_ads: hideAds.checked ? 'true' : 'false' });
+        if (category.value) params.set('category', category.value);
+        if (latin) params.set('locale', 'sr-Latn');
+        button.disabled = true;
+        more.disabled = true;
+        if (!append) status.textContent = 'Поиск в базе новостей...';
+        try {
+            const response = await fetch('/api/public/search?' + params);
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.detail || response.status);
+            if (id !== request) return;
+            const html = data.articles.map(card).join('');
+            const before = append ? list.children.length : 0;
+            if (append) list.insertAdjacentHTML('beforeend', html); else list.innerHTML = html;
+            markStories([...list.children].slice(before));
+            offset += data.articles.length;
+            const total = data.pagination ? data.pagination.total : offset;
+            status.textContent = total ? 'Найдено: ' + total : '';
+            empty.hidden = total > 0;
+            more.hidden = !(data.pagination && data.pagination.has_more);
+            syncURL();
+        } catch (error) {
+            if (id !== request) return;
+            status.textContent = 'Ошибка поиска: ' + window.presentError(error);
+        } finally {
+            if (id === request) { button.disabled = false; more.disabled = false; }
+        }
+    }
 
-    // Add staggered animation to results
-    const resultElements = searchResults.querySelectorAll('.search-result');
-    resultElements.forEach((element, index) => {
-        element.style.opacity = '0';
-        element.style.transform = 'translateY(20px)';
+    form.addEventListener('submit', e => { e.preventDefault(); input.blur(); search(false); });
+    category.addEventListener('change', () => { if (query) search(false); else syncURL(); });
+    hideAds.addEventListener('change', () => { if (query) search(false); else syncURL(); });
+    sortButtons.forEach(b => b.addEventListener('click', () => { setSort(b.dataset.sort); if (query) search(false); else syncURL(); }));
+    more.addEventListener('click', () => search(true));
+    function open(target) {
+        const row = target.closest('.result');
+        if (row && typeof window.openArticleModal === 'function') window.openArticleModal(Number(row.dataset.id));
+    }
+    list.addEventListener('click', e => open(e.target));
+    list.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.target.closest('a')) open(e.target); });
 
-        setTimeout(() => {
-            element.style.transition = 'all 0.3s ease-out';
-            element.style.opacity = '1';
-            element.style.transform = 'translateY(0)';
-        }, 100 + (index * 50));
+    async function loadCategories() {
+        try {
+            const r = await fetch('/api/public/categories/config' + (latin ? '?locale=sr-Latn' : ''));
+            const data = await r.json();
+            const entries = Object.entries(data.categories || {}).sort((a, b) => a[0] === 'other' ? 1 : b[0] === 'other' ? -1 : a[1].name.localeCompare(b[1].name));
+            for (const [key, c] of entries) category.add(new Option(c.name, key));
+        } catch (e) {
+            // The search still works across all categories.
+        }
+    }
+
+    const p = new URLSearchParams(location.search);
+    input.value = p.get('q') || '';
+    hideAds.checked = p.get('ads') !== 'on';
+    if (p.get('sort') === 'date') setSort('date');
+    loadCategories().then(() => {
+        if (p.get('category')) category.value = p.get('category');
+        if (input.value.trim()) search(false); else input.focus();
     });
-}
-
-function updatePagination(pagination) {
-    const paginationDiv = document.getElementById('pagination');
-    const prevButton = document.getElementById('prevPage');
-    const nextButton = document.getElementById('nextPage');
-    const pageInfo = document.getElementById('pageInfo');
-
-    if (pagination.total > pagination.limit) {
-        paginationDiv.style.display = 'flex';
-
-        prevButton.disabled = pagination.offset === 0;
-        nextButton.disabled = !pagination.has_more;
-
-        const currentPageNum = Math.floor(pagination.offset / pagination.limit) + 1;
-        const totalPages = Math.ceil(pagination.total / pagination.limit);
-        pageInfo.textContent = `Страница ${currentPageNum} из ${totalPages}`;
-    } else {
-        paginationDiv.style.display = 'none';
-    }
-}
-
-function goToPrevPage() {
-    if (currentPage > 0) {
-        currentPage--;
-        performSearch();
-    }
-}
-
-function goToNextPage() {
-    currentPage++;
-    performSearch();
-}
-
-function openArticle(articleId) {
-    // Add visual feedback for article opening
-    const clickedElement = event.target.closest('.search-result');
-    if (clickedElement) {
-        clickedElement.style.opacity = '0.7';
-        clickedElement.style.transform = 'scale(0.98)';
-
-        // Reset styles after a short delay
-        setTimeout(() => {
-            clickedElement.style.opacity = '';
-            clickedElement.style.transform = '';
-        }, 200);
-    }
-
-    // Use existing modal function if available, otherwise open in new tab
-    if (typeof window.openArticleModal === 'function') {
-        window.openArticleModal(articleId);
-    } else {
-        // Fallback: open article URL
-        fetch(`/api/public/article/${articleId}`)
-            .then(response => response.json())
-            .then(article => {
-                if (article && article.url) {
-                    window.open(article.url, '_blank');
-                } else {
-                    console.error('Article URL not found');
-                }
-            })
-            .catch(error => {
-                console.error('Error opening article:', error);
-                alert('Ошибка при открытии статьи. Попробуйте еще раз.');
-            });
-    }
-}
-
-function escapeHtml(text) {
-    if (!text) return '';
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-}
-
-// Auto-search on URL parameters
-document.addEventListener('DOMContentLoaded', function() {
-    const urlParams = new URLSearchParams(window.location.search);
-    const query = urlParams.get('q');
-    if (query) {
-        document.getElementById('searchQuery').value = query;
-        performSearch();
-    }
-});
+})();
 </script>{{end}}
 {{define "extra-head"}}{{.FeedFragments.SearchStyles}}{{end}}
 {{template "base" .}}

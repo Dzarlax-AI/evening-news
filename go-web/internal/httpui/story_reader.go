@@ -1,14 +1,11 @@
 package httpui
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/Dzarlax-AI/evening-news/go-web/internal/backend"
@@ -179,18 +176,12 @@ func (h *Handler) storyPage(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	data, err := os.ReadFile(filepath.Join(h.cfg.TemplatesDir, "public", "stories.html"))
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	data = []byte(h.assets.expand(string(data), ""))
-	// The reader script takes its language from the document; /sr/stories is Serbian.
+	// The first stories reader is gone; its links open the current one.
+	q := r.URL.Query()
+	q.Set("edition", "2")
+	prefix := ""
 	if hasSerbianPath(r) {
-		data = bytes.Replace(data, []byte(`<html lang="ru">`), []byte(`<html lang="sr-Latn">`), 1)
+		prefix = serbianPathPrefix
 	}
-	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(data)
+	http.Redirect(w, r, prefix+"/stories?"+q.Encode(), http.StatusMovedPermanently)
 }

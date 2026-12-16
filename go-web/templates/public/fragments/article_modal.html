@@ -7,21 +7,10 @@
 
         <!-- Shared reader content -->
         {{READER_CONTENT}}
-        <div class="modal-body">
-            <div class="modal-actions">
-                <button id="modalRefreshBtn" class="btn btn--warning" onclick="refreshArticle()" style="display: none;" title="Обновить статью (только для админов)">
-                    🔄 Обновить статью
-                </button>
-                <button id="modalOriginalBtn" class="btn btn--primary" onclick="window.open('', '_blank')" style="display: none;">
-                    🔗 Читать оригинал
-                </button>
-                <button class="btn btn--secondary" onclick="closeArticleModal()">
-                    Закрыть
-                </button>
-                <button id="adminAccessBtn" class="btn-admin-access" onclick="toggleAdminAccess()" title="Вход в админ-режим">
-                    🔐
-                </button>
-            </div>
+        <div class="modal-body modal-admin" id="modalAdminBar" hidden>
+            <button id="modalRefreshBtn" class="btn btn--warning" onclick="refreshArticle()" style="display: none;">
+                Обновить статью
+            </button>
         </div>
     </div>
 </div>
@@ -48,10 +37,27 @@ function resetRefreshControl() {
     button.innerHTML = refreshIdleHTML;
 }
 
+// The open article has its own address (/article/{id}), so it can be shared,
+// reloaded, and closed with the browser's back button.
+let previousTitle = null;
+function articlePath(id) {
+    return new URL(window.localizedURL('/article/' + id)).pathname;
+}
+window.addEventListener('popstate', function(e) {
+    const id = e.state && e.state.articleModal;
+    if (id) window.openArticleModal(id, true);
+    else closeArticleModal(true);
+});
+
 // Article modal functions
-window.openArticleModal = async function(articleId) {
+window.openArticleModal = async function(articleId, fromHistory) {
     const modal = document.getElementById('articleModal');
     if (!modal) return;
+    if (!fromHistory) {
+        const state = { articleModal: Number(articleId) };
+        if (history.state && history.state.articleModal) history.replaceState(state, '', articlePath(articleId));
+        else history.pushState(state, '', articlePath(articleId));
+    }
 
     const request = ++requestGeneration;
     resetRefreshControl();
@@ -81,7 +87,6 @@ window.openArticleModal = async function(articleId) {
     document.getElementById('modalAdMarkers').style.display = 'none';
     document.getElementById('modalFinalCategories').style.display = 'none';
     document.getElementById('modalOriginalCategories').style.display = 'none';
-    document.getElementById('modalOriginalBtn').style.display = 'none';
     document.getElementById('modalRefreshBtn').style.display = 'none';
 
     try {
@@ -96,14 +101,8 @@ window.openArticleModal = async function(articleId) {
 
         if (!article.id) article.id = Number(articleId);
         window.articleReader.render(article);
-
-        // Set up the source link only for safe HTTP(S) URLs.
-        const originalBtn = document.getElementById('modalOriginalBtn');
-        const originalURL = window.articleReader.safeURL(article.url);
-        if (originalURL) {
-            originalBtn.onclick = () => window.open(originalURL, '_blank', 'noopener,noreferrer');
-            originalBtn.style.display = 'inline-flex';
-        }
+        if (previousTitle === null) previousTitle = document.title;
+        if (article.title) document.title = article.title + ' — Evening News';
 
         // Initialize admin access indicator
         updateAdminAccessIndicator();
@@ -120,8 +119,14 @@ window.openArticleModal = async function(articleId) {
     }
 };
 
-window.closeArticleModal = function() {
+window.closeArticleModal = function(fromHistory) {
     const modal = document.getElementById('articleModal');
+    if (!fromHistory && history.state && history.state.articleModal) {
+        // Going back restores the page's own address; popstate then closes the modal.
+        history.back();
+        return;
+    }
+    if (previousTitle !== null) { document.title = previousTitle; previousTitle = null; }
     if (modal && modal.style.display !== 'none') {
         ++requestGeneration;
         resetRefreshControl();
@@ -174,30 +179,14 @@ document.addEventListener('click', function(e) {
 
 // Admin functionality
 function showAdminButton() {
-    const refreshBtn = document.getElementById('modalRefreshBtn');
-    if (refreshBtn) {
-        refreshBtn.style.display = 'inline-flex';
-    }
+    updateAdminAccessIndicator();
 }
 
 function updateAdminAccessIndicator() {
-    const adminBtn = document.getElementById('adminAccessBtn');
-    if (!adminBtn) return;
-
-    if (window.adminAccessVerified === true) {
-        adminBtn.classList.add('admin-verified');
-        adminBtn.innerHTML = '🔓';
-        adminBtn.title = 'Админ-режим активен';
-        showAdminButton();
-    } else {
-        adminBtn.classList.remove('admin-verified');
-        adminBtn.innerHTML = '🔐';
-        adminBtn.title = 'Вход в админ-режим';
-        const refreshBtn = document.getElementById('modalRefreshBtn');
-        if (refreshBtn) {
-            refreshBtn.style.display = 'none';
-        }
-    }
+    const admin = window.adminAccessVerified === true;
+    document.getElementById('modalAdminBar').hidden = !admin;
+    document.getElementById('modalRefreshBtn').style.display = admin ? 'inline-flex' : 'none';
+    document.documentElement.classList.toggle('reader-admin', admin);
 }
 
 window.toggleAdminAccess = async function() {

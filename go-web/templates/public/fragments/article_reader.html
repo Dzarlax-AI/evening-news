@@ -1,22 +1,25 @@
 {{define "article-reader"}}
 <div data-article-reader data-article-id="{{.Article.ID}}" data-is-ad="{{if .Article.IsAdvertisement}}true{{else}}false{{end}}" data-fallback-image="{{.Article.FallbackImage}}">
-  <div class="modal-header">
-    <div id="modalCategory" class="modal-category" style="background:{{.Article.CategoryColor}};color:{{.Article.CategoryTextColor}}">{{.Article.Category}}</div>
-  </div>
-  <div class="modal-header-info">
-    <div id="modalAdBadge" class="modal-ad-badge"{{if not .Article.IsAdvertisement}} style="display:none"{{end}}>
-      🚨 {{if eq .Locale "sr-Latn"}}OGLAS{{else}}РЕКЛАМА{{end}}
+  <header class="reader-head">
+    <div class="reader-kicker">
+      <span id="modalCategory" class="modal-category" style="background:{{.Article.CategoryColor}};color:{{.Article.CategoryTextColor}}">{{.Article.Category}}</span>
+      <span id="readerMoreCategories" class="reader-more-categories">{{range $i, $c := .Article.Categories}}{{if $i}}<span class="modal-category" style="background:{{$c.Color}};color:{{$c.TextColor}}">{{$c.Name}}</span>{{end}}{{end}}</span>
+      <span id="modalAdBadge" class="modal-ad-badge"{{if not .Article.IsAdvertisement}} style="display:none"{{end}}>{{if eq .Locale "sr-Latn"}}Oglas{{else}}Реклама{{end}}</span>
+    </div>
+    <h1 id="modalTitle" class="modal-title">{{.Article.Title}}</h1>
+    <div class="modal-meta">
+      <span id="modalSource" class="modal-source">{{.Article.SourceName}}</span>
+      <time id="modalDate" datetime="{{.Article.PublishedISO}}">{{.Article.PublishedAt}}</time>
+    </div>
+    <div class="reader-actions">
+      <span id="readerSourceLink">{{if .Article.SourceURL}}<a class="reader-action" href="{{.Article.SourceURL}}" target="_blank" rel="noopener noreferrer">{{if eq .Locale "sr-Latn"}}Otvori original{{else}}Открыть оригинал{{end}}</a>{{end}}</span>
+      <button type="button" class="reader-action" data-share-article>{{if eq .Locale "sr-Latn"}}Podeli{{else}}Поделиться{{end}}</button>
     </div>
     <div id="modalAdReasoning" class="modal-ad-reasoning"{{if not (and .Article.IsAdvertisement .Article.AdReasoning)}} style="display:none"{{end}}>
       <p id="modalAdReasoningText">{{.Article.AdReasoning}}</p>
+      <div id="modalAdMarkers"{{if not (and .Article.IsAdvertisement .Article.AdReasoning .Article.AdMarkers)}} style="display:none"{{end}}><ul id="modalAdMarkersList">{{range .Article.AdMarkers}}<li>{{.}}</li>{{end}}</ul></div>
     </div>
-    <div id="modalAdMarkers"{{if not (and .Article.IsAdvertisement .Article.AdReasoning .Article.AdMarkers)}} style="display:none"{{end}}><ul id="modalAdMarkersList">{{range .Article.AdMarkers}}<li>{{.}}</li>{{end}}</ul></div>
-    <div id="modalFinalCategories" class="modal-final-categories">
-      {{range .Article.Categories}}
-      <span class="modal-final-category" style="background:{{.Color}};color:{{.TextColor}};border-color:{{.Color}}">{{.Name}} · {{.Confidence}}%</span>
-      {{end}}
-    </div>
-  </div>
+  </header>
   <div id="modalGallery" class="modal-gallery"{{if not .Article.Images}} style="display:none"{{end}}>
     <div class="gallery-container">
       <div class="gallery-images" id="galleryImages">
@@ -31,7 +34,7 @@
         </button>
         {{end}}
       </div>
-      <button type="button" class="gallery-fullscreen" aria-label="{{if eq .Locale "sr-Latn"}}Ceo ekran{{else}}На весь экран{{end}}">⛶</button>
+      <button type="button" class="gallery-fullscreen" aria-label="{{if eq .Locale "sr-Latn"}}Ceo ekran{{else}}На весь экран{{end}}"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
     </div>
   </div>
   <p id="articleImageError" hidden>{{if eq .Locale "sr-Latn"}}Slika nije dostupna{{else}}Изображение недоступно{{end}}</p>
@@ -47,11 +50,6 @@
     {{end}}
   </div>
   <div class="modal-body">
-    <h1 id="modalTitle" class="modal-title">{{.Article.Title}}</h1>
-    <div class="modal-meta">
-      <span id="modalSource" class="modal-source">{{.Article.SourceName}}</span>
-      <time id="modalDate" datetime="{{.Article.PublishedISO}}">{{.Article.PublishedAt}}</time>
-    </div>
     <div id="modalSummary" class="modal-summary">{{if .Article.Summary}}<p>{{.Article.Summary}}</p>{{end}}</div>
     <details id="modalContentSpoiler" class="modal-content-spoiler"{{if not .Article.Content}} style="display:none"{{end}}>
       <summary class="spoiler-toggle">{{if eq .Locale "sr-Latn"}}Prikaži izvorni tekst{{else}}Показать полный текст статьи{{end}}</summary>
@@ -59,14 +57,14 @@
       <div id="modalContent" class="modal-content-text"{{if eq .Locale "sr-Latn"}} lang="und"{{end}}>{{range paragraphs .Article.Content}}<p>{{.}}</p>{{end}}</div>
     </details>
     <div id="modalOriginalCategories" class="modal-original-categories"{{if not .Article.AICategories}} style="display:none"{{end}}>
-      <h4 class="categories-title">🤖 {{if eq .Locale "sr-Latn"}}Originalne AI kategorije{{else}}Оригинальные AI категории{{end}}</h4>
+      <h4 class="categories-title">{{if eq .Locale "sr-Latn"}}Kategorije klasifikatora{{else}}Категории классификатора{{end}}</h4>
+      <div id="modalFinalCategories" class="modal-final-categories">
+        {{range .Article.Categories}}<span class="modal-final-category" style="background:{{.Color}};color:{{.TextColor}};border-color:{{.Color}}">{{.Name}} · {{.Confidence}}%</span>{{end}}
+      </div>
       <div id="originalCategoriesList" class="categories-list">
         {{range .Article.AICategories}}<span class="category-item">{{.Name}} · {{.Confidence}}%</span>{{end}}
       </div>
     </div>
-    <p id="readerSourceLink">
-      {{if .Article.SourceURL}}<a href="{{.Article.SourceURL}}" target="_blank" rel="noopener noreferrer">{{if eq .Locale "sr-Latn"}}Otvori original{{else}}Открыть оригинал{{end}}</a>{{end}}
-    </p>
     <section id="articleRelated" class="article-related" aria-labelledby="articleRelatedTitle" hidden>
       <h2 id="articleRelatedTitle" class="article-related-title">{{if eq .Locale "sr-Latn"}}Povezane vesti{{else}}Связанные новости{{end}}</h2>
       <ul id="articleRelatedList" class="article-related-list"></ul>

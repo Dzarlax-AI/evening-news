@@ -259,3 +259,75 @@ func TestDigestSourcesGroupInHTMLOnly(t *testing.T) {
 		}
 	}
 }
+
+type localizedDigestAPIFake struct{ *digestAPIFake }
+
+func (localizedDigestAPIFake) SupportsPublicLocale(locale string) bool { return locale == "sr-Latn" }
+
+func TestLatestDigestRedirectsToNewestIssue(t *testing.T) {
+	fake := &digestAPIFake{fakeEditorialReader: &fakeEditorialReader{fakeReader: &fakeReader{}}, catalog: repositories.EditorialDigestCatalog{LatestDate: "2026-11-10", LatestID: "11111111-1111-4111-8111-111111111111"}}
+	mux := http.NewServeMux()
+	testHandler(localizedDigestAPIFake{fake}).Register(mux)
+	for path, want := range map[string]string{"/digest": "/digest/2026-11-10", "/sr/digest": "/sr/digest/2026-11-10"} {
+		w := request(mux, "GET", path)
+		if w.Code != http.StatusFound || w.Header().Get("Location") != want {
+			t.Errorf("%s: status %d location %q, want 302 %q", path, w.Code, w.Header().Get("Location"), want)
+		}
+	}
+	fake.catalog = repositories.EditorialDigestCatalog{}
+	if w := request(mux, "GET", "/digest"); w.Code != http.StatusNotFound {
+		t.Errorf("no issues: status %d, want 404", w.Code)
+	}
+}
+
+type monthCatalogFake struct {
+	*fakeReader
+	months map[string][]string
+}
+
+func (f monthCatalogFake) EditorialDigestCatalog(_ context.Context, _, month string, _ time.Time) (repositories.EditorialDigestCatalog, error) {
+	out := repositories.EditorialDigestCatalog{Month: month}
+	for _, d := range f.months[month] {
+		out.Issues = append(out.Issues, repositories.EditorialDigestIssue{Date: d})
+	}
+	for _, days := range f.months {
+		for _, d := range days {
+			if out.EarliestDate == "" || d < out.EarliestDate {
+				out.EarliestDate = d
+			}
+			if d > out.LatestDate {
+				out.LatestDate = d
+			}
+		}
+	}
+	return out, nil
+}
+
+func TestDigestNeighboursCrossMonthBoundaries(t *testing.T) {
+	h := testHandler(monthCatalogFake{fakeReader: &fakeReader{}, months: map[string][]string{
+		"2026-08": {"2026-08-31"},
+		"2026-10": {"2026-10-30", "2026-10-28"},
+		"2026-11": {"2026-11-12", "2026-11-03", "2026-11-01"},
+		"2026-12": {"2026-12-02"},
+	}})
+	for day, want := range map[string][2]string{
+		"2026-11-03": {"/digest/2026-11-01", "/digest/2026-11-12"},
+		"2026-11-01": {"/digest/2026-10-30", "/digest/2026-11-03"},
+		"2026-11-12": {"/digest/2026-11-03", "/digest/2026-12-02"},
+		// September has no issues: the switcher skips it in both directions.
+		"2026-10-28": {"/digest/2026-08-31", "/digest/2026-10-30"},
+		"2026-08-31": {"", "/digest/2026-10-28"},
+	} {
+		date, _ := time.Parse("2006-01-02", day)
+		var view EditorialDigestView
+		h.digestNeighbours(context.Background(), "ru", date, &view)
+		if view.PrevURL != want[0] || view.NextURL != want[1] {
+			t.Errorf("%s: prev %q next %q, want %q %q", day, view.PrevURL, view.NextURL, want[0], want[1])
+		}
+	}
+	var view EditorialDigestView
+	h.digestNeighbours(context.Background(), "sr-Latn", time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC), &view)
+	if view.PrevURL != "/sr/digest/2026-11-01" || view.PrevLabel != "1. novembar" {
+		t.Errorf("serbian prev %q %q", view.PrevURL, view.PrevLabel)
+	}
+}
