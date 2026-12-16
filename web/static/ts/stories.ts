@@ -285,12 +285,13 @@
         const th=node('h2',tr('Хронология','Hronologija'),'story-section-title');th.id='story-timeline-title';
         timeline.append(th);
         const list=node('ol','','story-events');
-        const groups=new Map<number,HTMLElement>();
+        // Groups are per day, so a later publication of the same event sits under its own date.
+        const groups=new Map<string,HTMLElement>();
         let lastDay='';
         for(const e of c.events as Event2[]){
           const a=pubs.get(e.id);if(!a)continue;
           if(a.d!==lastDay){lastDay=a.d;list.append(node('li',dayLabel(a.d,true),'story-day'))}
-          const gid=e.event_id||e.id;
+          const gid=a.d+':'+(e.event_id||e.id);
           let group=groups.get(gid);
           const href=prefix+'/article/'+a.id;
           const fresh=!group;
