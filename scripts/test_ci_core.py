@@ -49,7 +49,7 @@ class CoreTests(unittest.TestCase):
                     runs.setdefault(module, []).append(entry["postgres"])
             self.assertEqual(set(runs), set(versions))
             for module, majors in runs.items():
-                self.assertEqual(sorted(majors), ["18"] if module == "go" else ["17", "18"], module)
+                self.assertEqual(sorted(majors), ["18"], module)
             self.assertIn({"go-domain"}, [set(e["modules"].split()) for e in include])
             self.assertIn({"go-editorial", "go-tools", "go-worker"}, [set(e["modules"].split()) for e in include])
             self.assertEqual(ci.test_groups(root, []), [])

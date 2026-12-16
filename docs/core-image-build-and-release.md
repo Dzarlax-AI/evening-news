@@ -44,11 +44,10 @@ Manual dispatch accepts `publish`, `full_integration` and
 extractor fixture is missing.
 
 Selected Go modules run race tests, vet and dependency verification against
-PostgreSQL 17 and 18. `go-domain`, `go` and `go-web` each get their own job;
-the remaining selected modules share one job per Go version and PostgreSQL
-major (`test_groups` in `scripts/ci-core.py`), so every module still runs with
-its own declared Go version. `go` has no database-backed tests and runs
-against PostgreSQL 18 only. The web module also builds TypeScript assets
+PostgreSQL 18, the production server major. `go-domain`, `go` and `go-web` each
+get their own job; the remaining selected modules share one job per Go version
+(`test_groups` in `scripts/ci-core.py`), so every module still runs with its own
+declared Go version. The web module also builds TypeScript assets
 required by its tests. Selected core image targets receive ARM64 cross-build
 checks. The candidate image build starts in parallel with module tests;
 publication still requires the core checks, and a run whose tests fail never
@@ -105,11 +104,10 @@ also records its baseline revision.
 The main full acceptance gate consumes that exact candidate catalog and key.
 For a pull request, it consumes either the verified mixed catalog or an isolated
 legacy bundle bound to the head SHA and all three built image identities. The gate runs the vertical
-image fixture on PostgreSQL 17 and 18, managed-adoption acceptance on
-PostgreSQL 17 and 18, and managed settings-recovery fixtures on
-PostgreSQL 17 and 18. The vertical fixture captures every component identity
+image fixture, managed-adoption acceptance and managed settings-recovery
+fixtures on PostgreSQL 18. The vertical fixture captures every component identity
 before and after the test. The final receipt is accepted only after all gate
-and recovery jobs pass and both vertical receipts agree. For main, the receipt
+and recovery jobs pass. For main, the receipt
 key binds the catalog, which binds the complete tested image combination,
 including reused images. A legacy PR receipt binds its head SHA and the three
 locally built image identities. Artifact provenance prevents a PR receipt from

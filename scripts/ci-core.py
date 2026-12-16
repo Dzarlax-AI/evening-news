@@ -209,7 +209,7 @@ def pr_full_fallback(out, source):
 SOLO_MODULES = ("go-domain", "go", "go-web")
 # Modules with no database-backed tests run against a single PostgreSQL major.
 DATABASE_FREE_MODULES = ("go",)
-POSTGRES_MAJORS = ("17", "18")
+POSTGRES_MAJORS = ("18",)
 GO_DIRECTIVE = re.compile(r"(?m)^go (\d+\.\d+(?:\.\d+)?)\s*$")
 
 
@@ -460,18 +460,19 @@ def gate(a):
     fingerprint, fresh = fixture(a, bundle, meta, out / "fixture")
     if a.key != meta["key"]:
         raise Failure("gate_key_mismatch")
-    for pg in ("17", "18"):
+    for pg in POSTGRES_MAJORS:
         run(["docker", "pull", "postgres:" + pg + "-alpine"])
     run(["docker", "pull", "alpine:3.21"])
-    for pg in ("17", "18"):
+    for pg in POSTGRES_MAJORS:
         env = dict(os.environ, NEWS_FIXTURE_PG_MAJOR=pg)
         args = [Path(os.environ["NEWS_CI_TOOLS"]) / "vertical-fixture-gate", "--output-dir", out / ("acceptance-" + pg)]
         if meta["mode"] == "catalog":
             args += ["--catalog", bundle / "catalog.json"]
         run(args, env=env)
         run([Path(os.environ["NEWS_CI_TOOLS"]) / "managed-adoption-gate", "--postgres-major", pg, "--output-dir", out / ("managed-adoption-" + pg)])
-    first, second = read(out / "acceptance-17/receipt.json"), read(out / "acceptance-18/receipt.json")
-    if first != second:
+    receipts = [read(out / ("acceptance-" + pg) / "receipt.json") for pg in POSTGRES_MAJORS]
+    first = receipts[0]
+    if any(receipt != first for receipt in receipts[1:]):
         raise Failure("postgres_receipts_differ")
     verify_images(bundle)
     (out / "accepted").mkdir()
