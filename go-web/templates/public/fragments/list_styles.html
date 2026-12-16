@@ -323,10 +323,13 @@
    rail on the right that scrolls with the page. 1152px matches the navbar's content width. */
 @media (min-width: 1280px) {
     .news-layout { max-width: 1152px; }
-    .news-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; column-gap: 28px; align-items: start; }
+    /* Rows: filters, feed, sentinel, load more, then a flexible row that takes the
+       rail's extra height, so the sentinel and button stay right under the feed. */
+    .news-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto auto auto 1fr;
+        column-gap: 28px; align-items: start; }
     .news-main > * { grid-column: 1; }
     .news-main > .filters-sticky { grid-column: 1 / -1; }
-    .news-main > #story-highlights { grid-column: 2; grid-row: 2; }
+    .news-main > #story-highlights { grid-column: 2; grid-row: 2 / -1; }
     #story-highlights .story-strip-head { flex-wrap: wrap; row-gap: 6px; }
     #story-highlights .story-shelf { grid-template-columns: minmax(0, 1fr); gap: 0; }
     #story-highlights .story-shelf > .story-tile:nth-child(n+4) { display: grid; }

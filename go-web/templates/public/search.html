@@ -52,7 +52,8 @@
     function escapeHtml(text) {
         const div = document.createElement('div');
         div.textContent = text == null ? '' : String(text);
-        return div.innerHTML;
+        // innerHTML leaves quotes as they are; they must not end an attribute.
+        return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
     function light(hex) {
         const n = parseInt(hex.slice(1), 16);
@@ -73,6 +74,8 @@
     }
     // Keeps the current search in the address, so it survives a reload and can be shared.
     function syncURL() {
+        // An open article owns the address; the search address comes back when it closes.
+        if (history.state && history.state.articleModal) return;
         const p = new URLSearchParams();
         if (query) p.set('q', query);
         if (category.value) p.set('category', category.value);
@@ -123,19 +126,21 @@
     }
 
     async function search(append) {
+        const id = ++request;
         if (!append) {
             query = input.value.trim();
             offset = 0;
+            list.innerHTML = '';
+            more.hidden = true;
         }
         empty.hidden = true;
         if (query.length < 2) {
-            list.innerHTML = '';
-            more.hidden = true;
+            button.disabled = false;
+            more.disabled = false;
             status.textContent = query ? 'Поисковый запрос должен содержать минимум 2 символа' : '';
             syncURL();
             return;
         }
-        const id = ++request;
         const params = new URLSearchParams({ q: query, limit: pageSize, offset, sort, hide_ads: hideAds.checked ? 'true' : 'false' });
         if (category.value) params.set('category', category.value);
         if (latin) params.set('locale', 'sr-Latn');

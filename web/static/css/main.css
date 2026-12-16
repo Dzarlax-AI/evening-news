@@ -83,6 +83,7 @@
 /* Narrow phones keep room for the section links: the app icon stands in for the name. */
 @media (max-width: 480px) {
     .brand-full { display: none; }
+    .nav-hide-mobile { display: none; }
     /* Logo, three sections, RU/SR and the theme button share one row. */
     /* Same 12px from both screen edges. */
     .navbar { padding: 0; }
@@ -628,7 +629,6 @@ button[data-tooltip], .btn[data-tooltip], a[data-tooltip] { cursor: pointer; }
     .nav-menu  { padding-right: 16px; }
     .dashboard-sections { grid-template-columns: 1fr; }
     .stats-grid { grid-template-columns: repeat(2, 1fr); }
-    .nav-hide-mobile { display: none; }
     .nav-menu { gap: 2px; }
     .nav-menu a { padding: 6px 8px; }
     .news-header { padding: 1.5rem 0; text-align: center; }

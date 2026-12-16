@@ -408,6 +408,8 @@ interface Window {
     fallback = '';
     fallbackAttempted = false;
     failedImages = new Set<string>();
+    // Until the next article renders, share the address the modal has put in the bar.
+    delete root().dataset.articleId;
   };
   const categoryColors = (value: unknown): [string, string] => {
     const color = typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#6c757d';
@@ -448,8 +450,12 @@ interface Window {
     const url = articleURL();
     const title = el('modalTitle').textContent || document.title;
     if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-      try { await navigator.share({title, url}); } catch { /* the reader closed the sheet */ }
-      return;
+      try {
+        await navigator.share({title, url});
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return; // the reader closed the sheet
+      }
     }
     const label = button.dataset.label || button.textContent || '';
     button.dataset.label = label;
