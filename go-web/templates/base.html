@@ -3,9 +3,9 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{.Title}} — Evening News</title>
 {{if .Canonical}}<link rel="canonical" href="{{.Canonical}}">{{end}}{{if .AlternateRU}}<link rel="alternate" hreflang="ru" href="{{.AlternateRU}}"><link rel="alternate" hreflang="sr-Latn" href="{{.AlternateSR}}">{{end}}
-<link href="/static/css/dzarlax.css" rel="stylesheet"><link href="/static/css/main.css" rel="stylesheet">
-<script src="/static/js/locale.js"></script>
-<script src="/static/js/main.js?locale={{.Locale}}"></script>
+<link href="{{asset "css/dzarlax.css"}}" rel="stylesheet"><link href="{{asset "css/main.css"}}" rel="stylesheet">
+<script src="{{asset "js/locale.js"}}"></script>
+<script src="{{asset "js/main.js"}}"></script>
 <script>(function(){var s=localStorage.getItem('theme');if(s==='dark'||(!s&&window.matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.setAttribute('dark-mode','')})();</script>
 {{block "extra-head" .}}{{end}}
 </head><body>

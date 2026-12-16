@@ -689,8 +689,8 @@ async function schCreateSchedule() {
     } catch (e) { alert('Ошибка: ' + window.presentError(e)); }
 }
 </script>
-<script src="/static/js/viber-settings.js" defer></script>
-{{if .Managed}}<script src="/static/js/jev-settings.js" defer></script>{{end}}
+<script src="{{asset "js/viber-settings.js"}}" defer></script>
+{{if .Managed}}<script src="{{asset "js/jev-settings.js"}}" defer></script>{{end}}
 {{end}}
 
 {{template "admin-base" .}}

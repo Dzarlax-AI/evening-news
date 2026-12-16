@@ -184,9 +184,7 @@ func (h *Handler) storyPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	for _, asset := range []string{"css/stories.css", "js/stories.js"} {
-		data = bytes.ReplaceAll(data, []byte("/static/"+asset), []byte(h.assetURL(asset)))
-	}
+	data = []byte(h.assets.expand(string(data), ""))
 	// The reader script takes its language from the document; /sr/stories is Serbian.
 	if hasSerbianPath(r) {
 		data = bytes.Replace(data, []byte(`<html lang="ru">`), []byte(`<html lang="sr-Latn">`), 1)

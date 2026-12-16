@@ -40,6 +40,7 @@ type Handler struct {
 	cfg        Config
 	templateMu sync.RWMutex
 	templates  map[string]*template.Template
+	assets     *assetResolver
 }
 
 func New(cfg Config) *Handler {
@@ -58,7 +59,7 @@ func New(cfg Config) *Handler {
 	if cfg.StartedAt.IsZero() {
 		cfg.StartedAt = time.Now().UTC()
 	}
-	return &Handler{cfg: cfg, templates: make(map[string]*template.Template)}
+	return &Handler{cfg: cfg, templates: make(map[string]*template.Template), assets: newAssetResolver(cfg.StaticDir)}
 }
 
 // Register installs only public routes. Auth endpoints are registered by the
@@ -746,13 +747,7 @@ func (h *Handler) renderPageErr(w http.ResponseWriter, r *http.Request, name str
 }
 
 func (h *Handler) assetURL(asset string) string {
-	path := "/static/" + asset
-	body, err := os.ReadFile(filepath.Join(h.cfg.StaticDir, asset))
-	if err != nil {
-		return path
-	}
-	sum := sha256.Sum256(body)
-	return fmt.Sprintf("%s?v=%x", path, sum[:8])
+	return h.assets.URL(asset, "")
 }
 
 func (h *Handler) loadTemplate(name string, adminPage bool, locale string) (*template.Template, error) {
@@ -793,22 +788,9 @@ func (h *Handler) loadTemplate(name string, adminPage bool, locale string) (*tem
 		}
 		return n
 	}}
-	// Resolve the asset URLs once per cached template, not on each request.
-	if adminPage {
-		mainJS := h.assetURL("js/main.js")
-		separator := "?"
-		if strings.Contains(mainJS, "?") {
-			separator = "&"
-		}
-		mainJS += separator + "locale=" + url.QueryEscape(locale)
-		funcs["adminMainJS"] = func() string { return mainJS }
-		css := h.assetURL("css/admin.css")
-		funcs["adminCSS"] = func() string { return css }
-		if name == "admin/topics.html" {
-			js := h.assetURL("js/admin-topics.js")
-			funcs["topicsJS"] = func() string { return js }
-		}
-	}
+	// {{asset "css/main.css"}} links a static file by its content hash; the
+	// cached template keeps its locale, which localized scripts carry in the URL.
+	funcs["asset"] = func(asset string) string { return h.assets.URL(asset, locale) }
 	parsed := template.New(filepath.Base(name)).Funcs(funcs)
 	for _, file := range paths {
 		source, readErr := os.ReadFile(file)
@@ -834,7 +816,7 @@ func (h *Handler) pageFragments(locale string) (PageFragments, error) {
 		if err != nil {
 			return PageFragments{}, err
 		}
-		source := translateUISource(string(b), locale)
+		source := h.assets.expand(translateUISource(string(b), locale), locale)
 		if path == "public/fragments/article_modal.html" {
 			reader, err := os.ReadFile(filepath.Join(h.cfg.TemplatesDir, "public/fragments/article_reader.html"))
 			if err != nil {
@@ -878,13 +860,15 @@ func (h *Handler) static() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		if clean == "js/main.js" || clean == "js/onboarding.js" {
+		asset := filepath.ToSlash(clean)
+		if localizedAssets[asset] {
 			locale, valid := requestLocale(r)
 			if !valid {
 				http.NotFound(w, r)
 				return
 			}
 			w.Header().Add("Vary", "Cookie")
+			w.Header().Set("Cache-Control", h.assets.cacheControl(asset, locale, r.URL.Query().Get("v")))
 			if locale == "sr-Latn" {
 				b, readErr := os.ReadFile(real)
 				if readErr != nil {
@@ -895,6 +879,9 @@ func (h *Handler) static() http.Handler {
 				http.ServeContent(w, r, info.Name(), info.ModTime(), strings.NewReader(translateUISource(string(b), locale)))
 				return
 			}
+		}
+		if w.Header().Get("Cache-Control") == "" {
+			w.Header().Set("Cache-Control", h.assets.cacheControl(asset, "", r.URL.Query().Get("v")))
 		}
 		http.ServeFile(w, r, real)
 	})
