@@ -28,6 +28,8 @@ BEGIN
  END IF;
  IF EXISTS (SELECT FROM pg_roles WHERE rolname='news_domain_runtime') THEN
  GRANT SELECT, INSERT, UPDATE ON __SCHEMA_Q__.story_names TO news_domain_runtime;
+ -- Candidate selection skips stories an operator excluded from the edition.
+ GRANT SELECT ON __SCHEMA_Q__.story_exclusions TO news_domain_runtime;
  GRANT USAGE, SELECT ON SEQUENCE __SCHEMA_Q__.story_name_calls_id_seq TO news_domain_runtime;
  GRANT SELECT, INSERT, UPDATE(nano,unknown,input_tokens,output_tokens) ON __SCHEMA_Q__.story_name_calls TO news_domain_runtime;
  END IF;

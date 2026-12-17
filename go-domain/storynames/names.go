@@ -14,9 +14,13 @@ import (
 )
 
 const (
-	interval     = 5 * time.Minute
-	passTimeout  = 4 * time.Minute
-	batch        = 40
+	interval    = 5 * time.Minute
+	passTimeout = 4 * time.Minute
+	batch       = 40
+	// window is how many candidates a pass looks at. Stories suppressed after a
+	// hold or an invalid answer are skipped without a call, so the window is wider
+	// than the batch and they cannot keep older stories from ever being named.
+	window       = 400
 	maxFailures  = 3
 	maxTokens    = 200
 	latestTitles = 20
@@ -133,19 +137,20 @@ func (w *worker) pass(ctx context.Context) error {
 			delete(w.attempted, k)
 		}
 	}
-	list, err := w.store.Candidates(ctx, revision, batch)
+	list, err := w.store.Candidates(ctx, revision, window)
 	if err != nil {
 		return err
 	}
-	failures := 0
+	failures, asked := 0, 0
 	for _, c := range list {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || asked >= batch {
 			return nil
 		}
 		k := attemptKey{revision, c.ID}
 		if w.attempted[k] == c.Count {
 			continue
 		}
+		asked++
 		in, err := w.store.Input(ctx, revision, c)
 		if err != nil {
 			return err

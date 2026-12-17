@@ -197,6 +197,23 @@ func TestBatchLimit(t *testing.T) {
 	}
 }
 
+func TestSuppressedStoriesDoNotBlockOlderOnes(t *testing.T) {
+	var list []candidate
+	for i := int64(1); i <= 100; i++ {
+		list = append(list, candidate{i, 2})
+	}
+	st := &fakeStore{active: "r1", list: list}
+	ask, calls := replies(good)
+	w := &worker{store: st, ask: ask, attempted: map[attemptKey]int{}}
+	// The newest batch was held earlier and has not changed since.
+	for i := int64(1); i <= batch; i++ {
+		w.attempted[attemptKey{"r1", i}] = 2
+	}
+	if err := w.pass(context.Background()); err != nil || *calls != batch {
+		t.Fatalf("err=%v calls=%d", err, *calls)
+	}
+}
+
 func TestSchemaAndInstruction(t *testing.T) {
 	if schema["additionalProperties"] != false || len(schema["required"].([]string)) != 3 {
 		t.Fatal("schema must be strict")
