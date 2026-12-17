@@ -22,6 +22,7 @@ func TestValid(t *testing.T) {
 		{"latin russian", "Explosions at the plant", "Eksplozije u fabrici", false},
 		{"latin name", "IPO Anthropic", "IPO kompanije Anthropic", true},
 		{"latin product", "GTA VI", "Igra GTA VI", true},
+		{"other script", "東京株式市場", "東京株式市場", false},
 		{"empty ru", "  ", "Eksplozije u fabrici", false},
 		{"empty sr", "Взрывы на заводе", "", false},
 		{"short", "Да", "Da", false},

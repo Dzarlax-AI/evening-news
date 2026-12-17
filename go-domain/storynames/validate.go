@@ -23,7 +23,7 @@ func valid(ru, sr string) (string, string, string) {
 		return "", "", "sr_shape"
 	case hasCyrillic(sr):
 		return "", "", "sr_cyrillic"
-	case !hasCyrillic(ru) && !sharedWords(ru, sr):
+	case !hasCyrillic(ru) && (!latinOnly(ru) || !sharedWords(ru, sr)):
 		// A Russian name may be all Latin when it is made of names
 		// ("IPO Anthropic", "GTA VI"); those words then recur in the Serbian one.
 		// A Latin phrase of ordinary words is another language and is dropped.
@@ -76,4 +76,14 @@ func hasCyrillic(s string) bool {
 		}
 	}
 	return false
+}
+
+// latinOnly reports whether every letter of s is in the Latin script.
+func latinOnly(s string) bool {
+	for _, r := range s {
+		if unicode.IsLetter(r) && !unicode.Is(unicode.Latin, r) {
+			return false
+		}
+	}
+	return true
 }
