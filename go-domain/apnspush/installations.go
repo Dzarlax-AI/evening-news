@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Dzarlax-AI/evening-news/go-domain/credentialstore"
@@ -34,12 +35,18 @@ type Service struct {
 	KeyID, InstallationID string
 	IPHashKey             []byte
 	Now                   func() time.Time
+
+	// Story scan throttle and cursor, in memory only (a restart costs one early scan).
+	storyMu sync.Mutex
+	story   storyScanState
 }
 type Registration struct {
 	InstallationID string `json:"installation_id"`
 	DeviceToken    string `json:"device_token"`
 	Locale         string `json:"locale"`
 	Environment    string `json:"environment"`
+	// Digest is optional: nil keeps the stored value (true on creation).
+	Digest *bool `json:"digest,omitempty"`
 }
 type Status struct {
 	InstallationID      string     `json:"installation_id"`
@@ -134,17 +141,23 @@ func (s *Service) rate(ctx context.Context, tx pgx.Tx, key []byte, cap int, wind
 }
 
 func (s *Service) admit(ctx context.Context, ip string, limits ...rateLimit) error {
+	return s.admitNS(ctx, ip, "ip", 30, limits...)
+}
+
+// admitNS is admit with its own IP bucket namespace and cap, so routes with a
+// different traffic profile do not spend the registration budget.
+func (s *Service) admitNS(ctx context.Context, ip, namespace string, ipCap int, limits ...rateLimit) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return ErrUnavailable
 	}
 	defer tx.Rollback(ctx)
-	ipKey := digestKey("ip", s.addressHash(ip))
+	ipKey := digestKey(namespace, s.addressHash(ip))
 	if len(ipKey) != 32 {
 		return ErrRequest
 	}
 	var limited bool
-	err = s.rate(ctx, tx, ipKey, 30, time.Hour)
+	err = s.rate(ctx, tx, ipKey, ipCap, time.Hour)
 	if errors.Is(err, ErrRateLimit) {
 		if err = tx.Commit(ctx); err != nil {
 			return ErrUnavailable
@@ -179,7 +192,7 @@ type rateLimit struct {
 }
 
 func digestKey(namespace string, data []byte) []byte {
-	if namespace == "ip" && len(data) == 0 {
+	if (namespace == "ip" || namespace == "story-ip") && len(data) == 0 {
 		return nil
 	}
 	sum := sha256.Sum256(append([]byte(namespace+"\x00"), data...))
@@ -239,7 +252,7 @@ func (s *Service) Register(ctx context.Context, in Registration, capability, can
 					return zero, 0, ErrUnavailable
 				}
 			}
-			_, err = tx.Exec(ctx, `UPDATE push_installations SET last_seen_at=$2,updated_at=$2 WHERE installation_id=$1`, in.InstallationID, s.now())
+			_, err = tx.Exec(ctx, `UPDATE push_installations SET last_seen_at=$2,updated_at=$2,digest=COALESCE($3,digest) WHERE installation_id=$1`, in.InstallationID, s.now(), in.Digest)
 			if err != nil {
 				return zero, 0, ErrUnavailable
 			}
@@ -266,7 +279,7 @@ func (s *Service) Register(ctx context.Context, in Registration, capability, can
 	if err != nil {
 		return zero, 0, ErrUnavailable
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO push_installations(installation_id,capability_hash,token_hash,token_envelope_version,token_key_id,token_nonce,token_ciphertext,locale,environment,state,subscription_version,challenge_hash,challenge_expires_at,version_changed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',1,$10,$11,$12)`, in.InstallationID, capHash, tokenHash[:], envelope.Version, envelope.KeyID, envelope.Nonce, envelope.Ciphertext, in.Locale, in.Environment, nonceHash[:], expires, s.now())
+	_, err = tx.Exec(ctx, `INSERT INTO push_installations(installation_id,capability_hash,token_hash,token_envelope_version,token_key_id,token_nonce,token_ciphertext,locale,environment,state,subscription_version,challenge_hash,challenge_expires_at,version_changed_at,digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',1,$10,$11,$12,$13)`, in.InstallationID, capHash, tokenHash[:], envelope.Version, envelope.KeyID, envelope.Nonce, envelope.Ciphertext, in.Locale, in.Environment, nonceHash[:], expires, s.now(), in.Digest == nil || *in.Digest)
 	if err != nil {
 		return zero, 0, ErrUnavailable
 	}
@@ -327,6 +340,18 @@ func (s *Service) Update(ctx context.Context, id string, in Registration, capabi
 	}
 	if version != expected {
 		return Status{id, state, version, currentExpiry}, ErrConflict
+	}
+	// digest never changes the subscription version or the ownership proof.
+	if in.Digest != nil {
+		if _, err = tx.Exec(ctx, `UPDATE push_installations SET digest=$2 WHERE installation_id=$1`, id, *in.Digest); err != nil {
+			return z, ErrUnavailable
+		}
+		if !*in.Digest {
+			// Opting out of the digest cancels digests that are queued but not sent.
+			if _, err = tx.Exec(ctx, `UPDATE push_deliveries SET state='cancelled',updated_at=$2 WHERE installation_id=$1 AND kind='digest' AND state IN ('pending','retry_wait')`, id, s.now()); err != nil {
+				return z, ErrUnavailable
+			}
+		}
 	}
 	changedToken := !bytesEqual(oldToken, th[:]) || env != in.Environment || state == "disabled" || state == "invalid"
 	changedLocale := locale != in.Locale
@@ -526,6 +551,9 @@ func (s *Service) Delete(ctx context.Context, id, capability, canonicalIP string
 	}
 	_, err = tx.Exec(ctx, `UPDATE push_deliveries SET state='cancelled',updated_at=$2 WHERE installation_id=$1 AND state IN ('pending','retry_wait')`, id, s.now())
 	if err != nil {
+		return ErrUnavailable
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM push_story_follows WHERE installation_id=$1`, id); err != nil {
 		return ErrUnavailable
 	}
 	if tx.Commit(ctx) != nil {

@@ -4325,7 +4325,7 @@
       "go-domain/cmd/news-domain/main.go:306",
       "go-domain/cmd/news-domain/runtime_config.go:25",
       "go-domain/cmd/news-domain/runtime_config.go:26",
-      "go-web/internal/backend/backend.go:113",
+      "go-web/internal/backend/backend.go:114",
       "go-web/internal/config/config.go:149",
       "go-web/internal/config/config.go:52",
       "go-web/internal/config/config.go:53"
@@ -4347,7 +4347,7 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-web/internal/backend/backend.go:112",
+      "go-web/internal/backend/backend.go:113",
       "go-web/internal/config/config.go:148",
       "go-web/internal/config/config.go:52",
       "go-web/internal/config/config.go:53"
@@ -4532,7 +4532,7 @@
     "migration": "migration 021 creates disabled gates without historical readiness backfill; disable sender for rollback and preserve subscriptions, outbox and delivery receipts",
     "precedence": "persisted domain-owned flags; no process environment fallback",
     "sources": [
-      "go-domain/apnspush/delivery.go:78",
+      "go-domain/apnspush/delivery.go:85",
       "go-domain/migration/sql/021.sql:94"
     ],
     "class": "database_setting",

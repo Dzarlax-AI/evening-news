@@ -553,3 +553,56 @@ func TestStoryLibraryPrivatePaths(t *testing.T) {
 		t.Error("missing requests")
 	}
 }
+
+func TestPushStoryOperationsAreForwardedAndStrict(t *testing.T) {
+	client, err := NewClient(Config{BaseURL: "http://backend.internal", Token: "private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "11111111-1111-4111-8111-111111111111"
+	var gotMethod, gotPath string
+	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		gotMethod, gotPath = r.Method, r.URL.Path
+		if r.Header.Get("X-Push-Capability") != "capability" || r.Header.Get("X-Canonical-Client-IP") != "198.51.100.8" {
+			t.Fatalf("headers: %#v", r.Header)
+		}
+		if r.Method == http.MethodDelete {
+			return response(204, ``), nil
+		}
+		return response(200, `{"keys":[1]}`), nil
+	})
+	for _, tc := range []struct {
+		method, op string
+		status     int
+	}{
+		{http.MethodPut, "/push/installations/" + id + "/stories/42", 200},
+		{http.MethodDelete, "/push/installations/" + id + "/stories/42", 204},
+		{http.MethodGet, "/push/installations/" + id + "/stories", 200},
+	} {
+		_, status, err := client.Push(context.Background(), tc.method, tc.op, "capability", "198.51.100.8", nil)
+		if err != nil || status != tc.status || gotMethod != tc.method || gotPath != "/internal/web/v1"+tc.op {
+			t.Fatalf("%s %s: status=%d err=%v got %s %s", tc.method, tc.op, status, err, gotMethod, gotPath)
+		}
+	}
+	for _, tc := range []struct{ method, op string }{
+		{http.MethodPut, "/push/installations/" + id + "/stories/0"},
+		{http.MethodPut, "/push/installations/" + id + "/stories/05"},
+		{http.MethodPut, "/push/installations/" + id + "/stories/9223372036854775808"},
+		{http.MethodPost, "/push/installations/" + id + "/stories/5"},
+		{http.MethodPut, "/push/installations/" + id + "/stories"},
+		{http.MethodGet, "/push/installations/" + id + "/stories/5"},
+		{http.MethodGet, "/push/installations/" + id},
+		{http.MethodPut, "/push/installations/" + id + "/stories/5/x"},
+	} {
+		if _, _, err := client.Push(context.Background(), tc.method, tc.op, "capability", "198.51.100.8", nil); err == nil {
+			t.Fatalf("%s %s accepted", tc.method, tc.op)
+		}
+	}
+	// A story-limit conflict carries no installation state and stays opaque.
+	client.http.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) { return response(409, `{"error":"conflict"}`), nil })
+	out, status, err := client.Push(context.Background(), http.MethodPut, "/push/installations/"+id+"/stories/42", "capability", "198.51.100.8", nil)
+	var apiErr *APIError
+	if status != 409 || !errors.As(err, &apiErr) || len(out) != 0 {
+		t.Fatalf("conflict: status=%d err=%v out=%s", status, err, out)
+	}
+}

@@ -77,6 +77,9 @@ func RegisterBackend(mux *http.ServeMux, service *auth.Service, ops backend.Oper
 	mux.HandleFunc("PUT /api/public/push/installations/{id}", h.push)
 	mux.HandleFunc("DELETE /api/public/push/installations/{id}", h.push)
 	mux.HandleFunc("POST /api/public/push/installations/{id}/activate", h.push)
+	mux.HandleFunc("PUT /api/public/push/installations/{id}/stories/{key}", h.push)
+	mux.HandleFunc("DELETE /api/public/push/installations/{id}/stories/{key}", h.push)
+	mux.HandleFunc("GET /api/public/push/installations/{id}/stories", h.push)
 }
 
 type backendHandler struct {

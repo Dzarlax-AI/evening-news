@@ -88,6 +88,9 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("PUT /internal/web/v1/push/installations/{id}", s.Push)
 		mux.Handle("DELETE /internal/web/v1/push/installations/{id}", s.Push)
 		mux.Handle("POST /internal/web/v1/push/installations/{id}/activate", s.Push)
+		mux.Handle("PUT /internal/web/v1/push/installations/{id}/stories/{key}", s.Push)
+		mux.Handle("DELETE /internal/web/v1/push/installations/{id}/stories/{key}", s.Push)
+		mux.Handle("GET /internal/web/v1/push/installations/{id}/stories", s.Push)
 		mux.Handle("POST /internal/web/v1/push/canary", s.Push)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

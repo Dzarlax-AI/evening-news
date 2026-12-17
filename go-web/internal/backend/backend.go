@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -185,7 +186,7 @@ func (c *Client) Credential(ctx context.Context, method, provider string, body j
 // Push forwards one fixed installation operation through the private web
 // boundary. Capability and canonical IP arguments replace all caller headers.
 func (c *Client) Push(ctx context.Context, method, operation, capability, clientIP string, body json.RawMessage) (json.RawMessage, int, error) {
-	if method != http.MethodPost && method != http.MethodPut && method != http.MethodDelete {
+	if method != http.MethodPost && method != http.MethodPut && method != http.MethodDelete && method != http.MethodGet {
 		return nil, 0, &APIError{Status: 400, Detail: "Invalid push request"}
 	}
 	if !validPushOperation(method, operation) {
@@ -335,7 +336,26 @@ func validPushOperation(method, op string) bool {
 	if len(parts) == 1 {
 		return method == http.MethodPut || method == http.MethodDelete
 	}
+	if len(parts) == 2 && parts[1] == "stories" {
+		return method == http.MethodGet
+	}
+	if len(parts) == 3 && parts[1] == "stories" {
+		return validPushStoryKey(parts[2]) && (method == http.MethodPut || method == http.MethodDelete)
+	}
 	return len(parts) == 2 && parts[1] == "activate" && method == http.MethodPost
+}
+
+func validPushStoryKey(v string) bool {
+	if v == "" || len(v) > 19 || v[0] == '0' {
+		return false
+	}
+	for _, c := range v {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	return err == nil && n > 0
 }
 
 func (c *Client) PushCanary(ctx context.Context, operation, clientIP string, body json.RawMessage) (json.RawMessage, int, error) {

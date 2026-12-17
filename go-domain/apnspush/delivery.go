@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"time"
 
@@ -25,6 +26,8 @@ type delivery struct {
 	EditionDate                                                time.Time
 	ExpiresAt                                                  time.Time
 	Attempts                                                   int
+	StoryKey                                                   int64
+	StoryCount                                                 int
 }
 type fanoutCandidate struct {
 	id, env   string
@@ -52,6 +55,10 @@ func (s *Service) Process(ctx context.Context, sender *Sender, limit int) error 
 	}
 	if err := s.fanout(ctx, limit); err != nil {
 		return err
+	}
+	if err := s.scanStoriesThrottled(ctx); err != nil {
+		// A failing scan must not block challenges and claims. The error carries no user content.
+		log.Printf("apnspush: story scan failed: %v", err)
 	}
 	if sender == nil {
 		return nil
@@ -128,7 +135,7 @@ func (s *Service) fanoutBatch(ctx context.Context) error {
 		}
 		return nil
 	}
-	rows, err := tx.Query(ctx, `SELECT installation_id::text,subscription_version,token_hash,environment FROM push_installations WHERE state='active' AND locale=$1 AND activated_at<=$2 AND version_changed_at<=$2 AND ($3::uuid IS NULL OR installation_id>$3::uuid) ORDER BY installation_id LIMIT 100`, locale, ready, cursor)
+	rows, err := tx.Query(ctx, `SELECT installation_id::text,subscription_version,token_hash,environment FROM push_installations WHERE state='active' AND digest AND locale=$1 AND activated_at<=$2 AND version_changed_at<=$2 AND ($3::uuid IS NULL OR installation_id>$3::uuid) ORDER BY installation_id LIMIT 100`, locale, ready, cursor)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -213,6 +220,10 @@ func (s *Service) housekeep(ctx context.Context, limit int) error {
 	if err != nil {
 		return ErrUnavailable
 	}
+	_, err = tx.Exec(ctx, `WITH doomed AS (SELECT installation_id,key FROM push_story_follows WHERE last_activity_at<$1::timestamptz-interval '60 days' ORDER BY last_activity_at LIMIT $2 FOR UPDATE SKIP LOCKED) DELETE FROM push_story_follows f USING doomed x WHERE f.installation_id=x.installation_id AND f.key=x.key`, now, limit*20)
+	if err != nil {
+		return ErrUnavailable
+	}
 	_, err = tx.Exec(ctx, `WITH expired AS (SELECT bucket_key FROM push_rate_buckets WHERE expires_at<=$1 ORDER BY expires_at LIMIT $2) DELETE FROM push_rate_buckets b USING expired x WHERE b.bucket_key=x.bucket_key`, now, limit*20)
 	if err != nil {
 		return ErrUnavailable
@@ -250,7 +261,7 @@ func (s *Service) claim(ctx context.Context) (delivery, bool, error) {
 		_ = tx.Rollback(ctx)
 		return d, false, nil
 	}
-	err = tx.QueryRow(ctx, `SELECT id::text,installation_id::text,edition_id::text,locale,environment,apns_id::text,subscription_version,token_hash,edition_date,expires_at,attempts,kind FROM push_deliveries WHERE kind IN ('digest','canary') AND state IN ('pending','retry_wait') AND expires_at>clock_timestamp() AND next_attempt_at<=clock_timestamp() ORDER BY next_attempt_at,created_at FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&d.ID, &d.InstallationID, &d.EditionID, &d.Locale, &d.Environment, &d.APNsID, &d.Version, &d.TokenHash, &d.EditionDate, &d.ExpiresAt, &d.Attempts, &d.Kind)
+	err = tx.QueryRow(ctx, `SELECT id::text,installation_id::text,coalesce(edition_id::text,''),locale,environment,apns_id::text,subscription_version,token_hash,coalesce(edition_date,DATE '1970-01-01'),expires_at,attempts,kind,coalesce(story_key,0),coalesce(story_count,0) FROM push_deliveries WHERE kind IN ('digest','canary','story') AND (kind<>'story' OR (SELECT story_enabled FROM push_cutover WHERE id=1)) AND state IN ('pending','retry_wait') AND expires_at>clock_timestamp() AND next_attempt_at<=clock_timestamp() ORDER BY next_attempt_at,created_at FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&d.ID, &d.InstallationID, &d.EditionID, &d.Locale, &d.Environment, &d.APNsID, &d.Version, &d.TokenHash, &d.EditionDate, &d.ExpiresAt, &d.Attempts, &d.Kind, &d.StoryKey, &d.StoryCount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_ = tx.Rollback(ctx)
 		return d, false, nil
@@ -300,7 +311,46 @@ func (s *Service) sendOne(ctx context.Context, sender *Sender, d delivery) {
 		s.finish(ctx, d, "rejected", 0, 0)
 		return
 	}
+	var payload []byte
+	var collapse string
+	if d.Kind == "story" {
+		var found bool
+		payload, collapse, found, err = s.storyPayload(ctx, d)
+		if err != nil {
+			// APNs has not been called; a failed database read can safely retry.
+			s.retry(ctx, d, 0, 0)
+			return
+		}
+		if !found {
+			s.finish(ctx, d, "rejected", 0, 0)
+			return
+		}
+	} else {
+		var ok bool
+		if payload, collapse, ok = s.digestPayload(ctx, d); !ok {
+			return
+		}
+	}
+	result, err := sender.Send(ctx, d.Environment, fmt.Sprintf("%x", token), d.APNsID, "alert", collapse, 5, d.ExpiresAt, payload)
+	if err != nil {
+		s.finish(ctx, d, "unknown", 0, 0)
+		return
+	}
+	switch {
+	case result.Status == 200:
+		s.finish(ctx, d, "accepted", 200, 0)
+	case result.Status == 410:
+		s.invalidate(ctx, d)
+		s.finish(ctx, d, "rejected", 410, 0)
+	case result.Status == 429 || result.Status >= 500:
+		s.retry(ctx, d, result.Status, result.RetryAfter)
+	default:
+		s.finish(ctx, d, "rejected", result.Status, 0)
+	}
+}
+func (s *Service) digestPayload(ctx context.Context, d delivery) ([]byte, string, bool) {
 	var edition []byte
+	var err error
 	if err = s.Pool.QueryRow(ctx, `SELECT edition FROM editorial_digest_editions WHERE id=$1`, d.EditionID).Scan(&edition); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			s.finish(ctx, d, "rejected", 0, 0)
@@ -308,12 +358,12 @@ func (s *Service) sendOne(ctx context.Context, sender *Sender, d delivery) {
 			// APNs has not been called; a failed database read can safely retry.
 			s.retry(ctx, d, 0, 0)
 		}
-		return
+		return nil, "", false
 	}
 	var editionMap map[string]any
 	if json.Unmarshal(edition, &editionMap) != nil {
 		s.finish(ctx, d, "rejected", 0, 0)
-		return
+		return nil, "", false
 	}
 	title, body := "Дайджест готов", "Новый выпуск уже доступен."
 	if d.Locale == "sr-Latn" {
@@ -331,23 +381,7 @@ func (s *Service) sendOne(ctx context.Context, sender *Sender, d delivery) {
 		payloadMap["test"] = true
 	}
 	payload, _ := json.Marshal(payloadMap)
-	collapse := d.EditionDate.Format("20060102") + "-" + d.Locale
-	result, err := sender.Send(ctx, d.Environment, fmt.Sprintf("%x", token), d.APNsID, "alert", collapse, 5, d.ExpiresAt, payload)
-	if err != nil {
-		s.finish(ctx, d, "unknown", 0, 0)
-		return
-	}
-	switch {
-	case result.Status == 200:
-		s.finish(ctx, d, "accepted", 200, 0)
-	case result.Status == 410:
-		s.invalidate(ctx, d)
-		s.finish(ctx, d, "rejected", 410, 0)
-	case result.Status == 429 || result.Status >= 500:
-		s.retry(ctx, d, result.Status, result.RetryAfter)
-	default:
-		s.finish(ctx, d, "rejected", result.Status, 0)
-	}
+	return payload, d.EditionDate.Format("20060102") + "-" + d.Locale, true
 }
 func (s *Service) finish(ctx context.Context, d delivery, state string, status int, retry time.Duration) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)

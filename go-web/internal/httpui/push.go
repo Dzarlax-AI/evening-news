@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,6 +54,10 @@ func (h *backendHandler) push(w http.ResponseWriter, r *http.Request) {
 		operation += "/" + id
 		if strings.HasSuffix(r.URL.Path, "/activate") {
 			operation += "/activate"
+		} else if key := r.PathValue("key"); key != "" {
+			operation += "/stories/" + key
+		} else if strings.HasSuffix(r.URL.Path, "/stories") {
+			operation += "/stories"
 		}
 	}
 	if !validPushOperation(operation, r.Method) {
@@ -60,7 +65,7 @@ func (h *backendHandler) push(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body json.RawMessage
-	if r.Method == http.MethodDelete {
+	if r.Method == http.MethodDelete || r.Method == http.MethodGet || isPushStoryOperation(operation) {
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1))
 		if err != nil || len(data) != 0 {
 			writeProblem(w, 400, "Invalid push request")
@@ -146,7 +151,32 @@ func validPushOperation(op, method string) bool {
 	if len(parts) == 1 {
 		return method == http.MethodPut || method == http.MethodDelete
 	}
+	if len(parts) == 2 && parts[1] == "stories" {
+		return method == http.MethodGet
+	}
+	if len(parts) == 3 && parts[1] == "stories" {
+		return validPushStoryKey(parts[2]) && (method == http.MethodPut || method == http.MethodDelete)
+	}
 	return len(parts) == 2 && parts[1] == "activate" && method == http.MethodPost
+}
+
+func isPushStoryOperation(op string) bool {
+	parts := strings.Split(strings.TrimPrefix(op, "/push/installations/"), "/")
+	return len(parts) >= 2 && parts[1] == "stories"
+}
+
+// validPushStoryKey accepts a positive int64 without sign or leading zeros.
+func validPushStoryKey(v string) bool {
+	if v == "" || len(v) > 19 || v[0] == '0' {
+		return false
+	}
+	for _, c := range v {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	return err == nil && n > 0
 }
 func validPushBody(raw []byte, method string, activation bool) bool {
 	if method == http.MethodPost && !activation {
@@ -155,6 +185,7 @@ func validPushBody(raw []byte, method string, activation bool) bool {
 			Token          string `json:"device_token"`
 			Locale         string `json:"locale"`
 			Environment    string `json:"environment"`
+			Digest         *bool  `json:"digest"`
 		}
 		if decodePushJSON(raw, &v) != nil {
 			return false
@@ -167,6 +198,7 @@ func validPushBody(raw []byte, method string, activation bool) bool {
 			Token           string `json:"device_token"`
 			Locale          string `json:"locale"`
 			Environment     string `json:"environment"`
+			Digest          *bool  `json:"digest"`
 		}
 		if decodePushJSON(raw, &v) != nil {
 			return false
