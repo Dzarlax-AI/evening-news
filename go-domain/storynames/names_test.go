@@ -20,6 +20,8 @@ func TestValid(t *testing.T) {
 		{"cyrillic serbian", "Взрывы на заводе", "Експлозије у фабрици", false},
 		{"mixed serbian", "Взрывы на заводе", "Eksplozije у fabrici", false},
 		{"latin russian", "Explosions at the plant", "Eksplozije u fabrici", false},
+		{"latin name", "IPO Anthropic", "IPO kompanije Anthropic", true},
+		{"latin product", "GTA VI", "Igra GTA VI", true},
 		{"empty ru", "  ", "Eksplozije u fabrici", false},
 		{"empty sr", "Взрывы на заводе", "", false},
 		{"short", "Да", "Da", false},
@@ -32,11 +34,11 @@ func TestValid(t *testing.T) {
 		{"digits only", "123", "456", false},
 	}
 	for _, c := range cases {
-		ru, sr, ok := valid(c.ru, c.sr)
-		if ok != c.ok {
+		ru, sr, why := valid(c.ru, c.sr)
+		if ok := why == ""; ok != c.ok {
 			t.Errorf("%s: ok=%v want %v", c.name, ok, c.ok)
 		}
-		if ok && (ru != strings.TrimSpace(c.ru) || sr != strings.TrimSpace(c.sr)) {
+		if why == "" && (ru != strings.TrimSpace(c.ru) || sr != strings.TrimSpace(c.sr)) {
 			t.Errorf("%s: not trimmed", c.name)
 		}
 	}

@@ -12,16 +12,42 @@ const (
 )
 
 // valid cleans and checks a model answer. It never repairs content: a name
-// that fails any rule is dropped and the story keeps its old title.
-func valid(ru, sr string) (string, string, bool) {
+// that fails any rule is dropped and the story keeps its old title. The third
+// result names the failed rule for the pass log, empty when the answer is valid.
+func valid(ru, sr string) (string, string, string) {
 	ru, sr = strings.TrimSpace(ru), strings.TrimSpace(sr)
-	if !plain(ru) || !plain(sr) {
-		return "", "", false
+	switch {
+	case !plain(ru):
+		return "", "", "ru_shape"
+	case !plain(sr):
+		return "", "", "sr_shape"
+	case hasCyrillic(sr):
+		return "", "", "sr_cyrillic"
+	case !hasCyrillic(ru) && !sharedWords(ru, sr):
+		// A Russian name may be all Latin when it is made of names
+		// ("IPO Anthropic", "GTA VI"); those words then recur in the Serbian one.
+		// A Latin phrase of ordinary words is another language and is dropped.
+		return "", "", "ru_latin"
 	}
-	if !hasCyrillic(ru) || hasCyrillic(sr) {
-		return "", "", false
+	return ru, sr, ""
+}
+
+// sharedWords reports whether every word of a appears in b, ignoring case.
+func sharedWords(a, b string) bool {
+	split := func(s string) []string {
+		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	}
-	return ru, sr, true
+	in := map[string]bool{}
+	for _, w := range split(b) {
+		in[w] = true
+	}
+	words := split(a)
+	for _, w := range words {
+		if !in[w] {
+			return false
+		}
+	}
+	return len(words) > 0
 }
 
 func plain(s string) bool {
