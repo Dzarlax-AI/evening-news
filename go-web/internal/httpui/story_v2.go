@@ -272,7 +272,11 @@ func buildReaderEdition(d repositories.Edition, pubs map[int64]repositories.Stor
 		}
 		head := pubs[rows[0].ID]
 		standIn := map[int64]int64{}
-		c := readerCard{storyCard: storyCard{ID: root, Date: d.Day, Title: head.Title, Intro: head.Summary, Status: pubs[rows[len(rows)-1].ID].Title, Keys: []int64{}}}
+		title := head.Title
+		if name := d.Names[root]; name != "" {
+			title = name
+		}
+		c := readerCard{storyCard: storyCard{ID: root, Date: d.Day, Title: title, Intro: head.Summary, Status: pubs[rows[len(rows)-1].ID].Title, Keys: []int64{}}}
 		for _, x := range rows {
 			if !multi && x.Day != d.Day {
 				continue

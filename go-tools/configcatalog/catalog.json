@@ -3035,6 +3035,24 @@
     ]
   },
   {
+    "key": "NEWS_STORY_NAMES",
+    "owner": "domain",
+    "type": "string",
+    "default": "on; set off to stop naming stories",
+    "secret": false,
+    "store": "domain runtime manifest",
+    "reload": "process startup; restart or recreate after changing settings",
+    "migration": "optional kill switch for neutral story names",
+    "precedence": "selected role manifest, or standalone environment",
+    "sources": [
+      "go-domain/cmd/news-domain/story_pilot.go:55"
+    ],
+    "class": "runtime",
+    "managed_roles": [
+      "domain"
+    ]
+  },
+  {
     "key": "NEWS_TOPIC_SHADOW_QDRANT_COLLECTION",
     "owner": "domain",
     "type": "string",

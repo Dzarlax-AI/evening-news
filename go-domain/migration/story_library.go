@@ -84,3 +84,27 @@ func storyEditionsMigration() migration {
 		},
 	}
 }
+
+//go:embed sql/038.sql
+var storyNamesSQL string
+
+func storyNamesMigration() migration {
+	return migration{
+		ID:          "038_story_names",
+		Description: "Store neutral story names and their spend ledger",
+		Needed: func(ctx context.Context, tx pgx.Tx) (bool, error) {
+			var found int
+			err := tx.QueryRow(ctx, `SELECT count(*) FROM pg_catalog.pg_class c
+				JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+				WHERE n.nspname = current_schema() AND c.relname = ANY($1)`,
+				[]string{"story_names", "story_name_calls"}).Scan(&found)
+			if err != nil {
+				return false, err
+			}
+			return found != 2, nil
+		},
+		Apply: func(ctx context.Context, tx pgx.Tx) (map[string]any, error) {
+			return map[string]any{"story_names": true}, schemaSQL(ctx, tx, storyNamesSQL)
+		},
+	}
+}

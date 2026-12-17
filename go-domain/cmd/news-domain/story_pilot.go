@@ -9,6 +9,7 @@ import (
 	"github.com/Dzarlax-AI/evening-news/go-domain/authority"
 	"github.com/Dzarlax-AI/evening-news/go-domain/credentialstore"
 	"github.com/Dzarlax-AI/evening-news/go-domain/storylibrary"
+	"github.com/Dzarlax-AI/evening-news/go-domain/storynames"
 	"github.com/Dzarlax-AI/evening-news/go-domain/storypilot"
 	"github.com/Dzarlax-AI/evening-news/go-domain/storyrouting"
 	"github.com/Dzarlax-AI/evening-news/go-domain/topicshadow"
@@ -50,6 +51,15 @@ func runStoryPilot(ctx context.Context, pool *pgxpool.Pool, credentials *credent
 		})
 	}()
 	defer func() { <-streamDone }()
+
+	if strings.TrimSpace(get("NEWS_STORY_NAMES")) != "off" {
+		namesDone := make(chan struct{})
+		go func() {
+			defer close(namesDone)
+			storynames.Run(ctx, pool, guard.Check, key)
+		}()
+		defer func() { <-namesDone }()
+	}
 
 	done := make(chan struct{})
 	go func() {
