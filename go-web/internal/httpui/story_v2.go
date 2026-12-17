@@ -123,15 +123,24 @@ func (e *editionHandler) public(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if key > 0 {
-		root, err := e.db.ResolveStoryKey(ctx, key)
-		if err != nil {
-			editionError(w, err)
-			return
+	var d repositories.Edition
+	var err error
+	// The key is resolved outside the edition snapshot. If an edition was
+	// activated in between, the root may be gone: resolve and read once more.
+	for attempt := 0; ; attempt++ {
+		if key > 0 {
+			root, rerr := e.db.ResolveStoryKey(ctx, key)
+			if rerr != nil {
+				editionError(w, rerr)
+				return
+			}
+			sid = root
 		}
-		sid = root
+		d, err = e.db.ReadEdition(ctx, q.Get("date"), aid, sid, limit, offset)
+		if key == 0 || attempt == 1 || !errors.Is(err, pgx.ErrNoRows) {
+			break
+		}
 	}
-	d, err := e.db.ReadEdition(ctx, q.Get("date"), aid, sid, limit, offset)
 	if err != nil {
 		editionError(w, err)
 		return

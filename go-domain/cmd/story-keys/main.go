@@ -50,8 +50,8 @@ func run(args []string) error {
 		return err
 	}
 	r := res.Report
-	fmt.Printf("old_stories=%d new_stories=%d kept=%d rerooted=%d merged=%d split=%d new=%d fallback_keys=%d dropped_old_keys=%d aliases=%d relinked_aliases=%d\n",
-		r.OldStories, r.NewStories, r.Kept, r.Rerooted, r.Merged, r.Split, r.New, r.Fallback, r.Dropped, r.Aliases, r.Relinked)
+	fmt.Printf("old_stories=%d new_stories=%d kept=%d rerooted=%d merged=%d split=%d new=%d fallback_keys=%d dropped_old_keys=%d aliases=%d carried_aliases=%d relinked_aliases=%d dropped_aliases=%d\n",
+		r.OldStories, r.NewStories, r.Kept, r.Rerooted, r.Merged, r.Split, r.New, r.Fallback, r.Dropped, r.Aliases, r.Carried, r.Relinked, r.DroppedAliases)
 	if !*apply {
 		fmt.Println("report only; pass --apply to write")
 		return nil

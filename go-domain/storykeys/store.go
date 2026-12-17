@@ -14,7 +14,8 @@ type DB interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }
 
-// Load reads the old and new editions and everything ever used as a key or alias.
+// Load reads the old and new editions, the old edition's aliases, and every number used as a key
+// or alias outside the target edition.
 func Load(ctx context.Context, db DB, from, to string) (Input, error) {
 	if from == to {
 		return Input{}, errors.New("--from and --to must differ")
@@ -49,8 +50,10 @@ func Load(ctx context.Context, db DB, from, to string) (Input, error) {
 	if err = rows.Err(); err != nil {
 		return in, err
 	}
-	rows, err = db.Query(ctx, `SELECT key FROM story_keys UNION SELECT story_id FROM story_assignments
-		UNION SELECT alias FROM story_key_aliases UNION SELECT key FROM story_key_aliases`)
+	rows, err = db.Query(ctx, `SELECT coalesce(k.key, a.story_id) FROM story_assignments a
+		LEFT JOIN story_keys k ON k.revision=a.revision AND k.story_id=a.story_id
+		WHERE a.article_id=a.story_id AND a.revision<>$1
+		UNION SELECT alias FROM story_key_aliases UNION SELECT key FROM story_key_aliases`, to)
 	if err != nil {
 		return in, err
 	}
@@ -65,7 +68,7 @@ func Load(ctx context.Context, db DB, from, to string) (Input, error) {
 	if err = rows.Err(); err != nil {
 		return in, err
 	}
-	rows, err = db.Query(ctx, `SELECT alias, key FROM story_key_aliases`)
+	rows, err = db.Query(ctx, `SELECT alias, key FROM story_key_aliases WHERE revision=$1`, from)
 	if err != nil {
 		return in, err
 	}
@@ -138,14 +141,8 @@ func Apply(ctx context.Context, db DB, to string, res Result) (err error) {
 		}
 	}
 	for alias, key := range res.Aliases {
-		if _, err = tx.Exec(ctx, `INSERT INTO story_key_aliases(alias,key,revision) VALUES($1,$2,$3)
-			ON CONFLICT (alias) DO UPDATE SET key=EXCLUDED.key, revision=EXCLUDED.revision`, alias, key, to); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO story_key_aliases(alias,key,revision) VALUES($1,$2,$3)`, alias, key, to); err != nil {
 			return fmt.Errorf("write story alias: %w", err)
-		}
-	}
-	for alias, key := range res.Relinks {
-		if _, err = tx.Exec(ctx, `UPDATE story_key_aliases SET key=$2, revision=$3 WHERE alias=$1`, alias, key, to); err != nil {
-			return fmt.Errorf("relink story alias: %w", err)
 		}
 	}
 	return tx.Commit(ctx)

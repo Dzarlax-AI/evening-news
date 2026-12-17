@@ -87,6 +87,19 @@ INSERT INTO story_assignments VALUES('r1',1,10,10),('r1',2,11,10),('r1',3,20,20)
 	if _, e := db.Exec(ctx, `INSERT INTO story_key_aliases(alias,key,revision) VALUES(5,5,'r1')`); e == nil {
 		t.Fatal("alias equal to key must fail")
 	}
+	exec(`INSERT INTO story_editions VALUES('r2',false)`)
+	if _, e := db.Exec(ctx, `INSERT INTO story_key_aliases(alias,key,revision) VALUES(5,1,'r1'),(5,1,'r2')`); e != nil {
+		t.Fatal("the same alias in two editions must be allowed:", e)
+	}
+	if _, e := db.Exec(ctx, `INSERT INTO story_key_aliases(alias,key,revision) VALUES(5,2,'r1')`); e == nil {
+		t.Fatal("duplicate (alias, revision) must fail")
+	}
+	if _, e := db.Exec(ctx, `INSERT INTO story_key_aliases(alias,key,revision) VALUES(0,2,'r1')`); e == nil {
+		t.Fatal("alias 0 must fail")
+	}
+	if _, e := db.Exec(ctx, `INSERT INTO story_key_aliases(alias,key,revision) VALUES(6,2,'nope')`); e == nil {
+		t.Fatal("alias for an unknown edition must fail")
+	}
 	if _, e := db.Exec(ctx, `INSERT INTO story_keys(revision,story_id,key) VALUES('r1',10,20)`); e != nil {
 		t.Fatal(e)
 	}

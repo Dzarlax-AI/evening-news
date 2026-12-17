@@ -4,6 +4,7 @@ package storykeys
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -13,9 +14,10 @@ type Input struct {
 	// OldKeys is the effective key (coalesce(story_keys.key, story_id)) of every old story.
 	OldKeys map[int64]int64
 	New     Stories
-	// Used holds every number that was ever a key or an alias in any edition.
+	// Used holds every number that is a key or an alias elsewhere: effective keys of story roots in
+	// every edition except the target one, plus every alias and alias target.
 	Used map[int64]bool
-	// Aliases are the existing alias -> key rows.
+	// Aliases are the alias -> key rows of the old edition.
 	Aliases map[int64]int64
 }
 
@@ -32,17 +34,19 @@ type Report struct {
 	New        int // new stories without predecessors
 	Fallback   int // new stories whose own story_id was already used and got another article id
 	Dropped    int // old stories without a successor: their keys are not carried over
-	Aliases    int // new aliases
-	Relinked   int // existing aliases re-pointed to a final key
+	Aliases    int // new aliases of this run
+	Carried    int // existing aliases copied unchanged into the new edition
+	Relinked   int // existing aliases copied with a changed target
+	// DroppedAliases counts existing aliases whose final key has no live story.
+	DroppedAliases int
 }
 
 type Result struct {
 	// Keys maps each new story_id to its permanent key.
 	Keys map[int64]int64
-	// Aliases are the new alias -> key rows.
+	// Aliases is the complete alias -> key set of the new edition: existing aliases re-pointed to
+	// their final live key, plus this run's new aliases.
 	Aliases map[int64]int64
-	// Relinks re-point existing aliases (alias -> final key) whose key became an alias.
-	Relinks map[int64]int64
 	Report  Report
 }
 
@@ -92,7 +96,7 @@ func Map(in Input) (Result, error) {
 		}
 		preds[best] = append(preds[best], pred{key: in.OldKeys[oid], shared: bestN})
 	}
-	res := Result{Keys: map[int64]int64{}, Aliases: map[int64]int64{}, Relinks: map[int64]int64{}}
+	res := Result{Keys: map[int64]int64{}, Aliases: map[int64]int64{}}
 	assigned := map[int64]bool{}
 	var fresh []int64
 	for _, sid := range sortedKeys(in.New) {
@@ -138,28 +142,40 @@ func Map(in Input) (Result, error) {
 		res.Keys[sid] = key
 		assigned[key] = true
 	}
-	// Compress alias chains: existing aliases that pointed to a key that is now an alias.
+	// Carry the existing aliases into the new edition, compressing chains through this run's aliases.
+	newAliases := maps.Clone(res.Aliases)
+	live := map[int64]bool{}
+	for _, k := range res.Keys {
+		live[k] = true
+	}
 	for _, alias := range sortedKeys(in.Aliases) {
+		if _, isNew := newAliases[alias]; isNew {
+			continue // the new alias row replaces it
+		}
 		target := in.Aliases[alias]
-		final, moved := target, false
+		final := target
 		for i := 0; ; i++ {
-			next, ok := res.Aliases[final]
+			next, ok := newAliases[final]
 			if !ok {
 				break
 			}
-			if i > len(res.Aliases) {
+			if i > len(newAliases) {
 				return Result{}, errors.New("alias cycle")
 			}
-			final, moved = next, true
+			final = next
 		}
-		if _, isNew := res.Aliases[alias]; isNew {
-			continue // a new alias row replaces it
-		}
-		if moved {
-			res.Relinks[alias] = final
+		switch {
+		case !live[final]:
+			rep.DroppedAliases++
+		case final == target:
+			res.Aliases[alias] = final
+			rep.Carried++
+		default:
+			res.Aliases[alias] = final
+			rep.Relinked++
 		}
 	}
-	rep.Aliases, rep.Relinked = len(res.Aliases), len(res.Relinks)
+	rep.Aliases = len(newAliases)
 	res.Report = rep
 	return res, res.validate(in)
 }
@@ -200,11 +216,6 @@ func (r Result) validate(in Input) error {
 	for a, k := range r.Aliases {
 		if a == k || seen[k] == 0 {
 			return fmt.Errorf("alias %d does not lead to a live key", a)
-		}
-	}
-	for a, k := range r.Relinks {
-		if a == k || seen[k] == 0 {
-			return fmt.Errorf("relinked alias %d does not lead to a live key", a)
 		}
 	}
 	return nil

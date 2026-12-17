@@ -296,7 +296,8 @@
       let follows:Record<string,string>=readFollows(followsKey)??{};
       if(storage(followsKey)===null){
         const legacy=readFollows(legacyKey);
-        if(legacy&&persist(followsKey,JSON.stringify(legacy))){follows=legacy;forget(legacyKey)}
+        // Show the carried-over list even if this browser refuses to save it; the old entry stays until a save succeeds.
+        if(legacy){follows=legacy;if(persist(followsKey,JSON.stringify(legacy)))forget(legacyKey)}
       }
       // A card from an older server has no key; its id stands in.
       const keyOf=(c:Story)=>c.key??c.id;

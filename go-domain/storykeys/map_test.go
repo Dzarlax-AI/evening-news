@@ -32,7 +32,6 @@ func TestMap(t *testing.T) {
 		in      Input
 		keys    map[int64]int64
 		aliases map[int64]int64
-		relinks map[int64]int64
 		report  Report
 		wantErr bool
 	}{
@@ -120,9 +119,23 @@ func TestMap(t *testing.T) {
 				Aliases: map[int64]int64{40: 4, 60: 6},
 				New:     Stories{1: {1, 2, 3, 4, 5}, 6: {6}}},
 			keys:    map[int64]int64{1: 1, 6: 6},
-			aliases: map[int64]int64{4: 1},
-			relinks: map[int64]int64{40: 1},
-			report:  Report{OldStories: 3, NewStories: 2, Kept: 2, Merged: 1, Aliases: 1, Relinked: 1},
+			aliases: map[int64]int64{4: 1, 40: 1, 60: 6},
+			report:  Report{OldStories: 3, NewStories: 2, Kept: 2, Merged: 1, Aliases: 1, Carried: 1, Relinked: 1},
+		},
+		{
+			name: "unchanged rebuild carries existing aliases into the new edition",
+			in: Input{Old: old, OldKeys: identity(old), Used: used(old, 40), New: old,
+				Aliases: map[int64]int64{40: 4}},
+			keys:    map[int64]int64{1: 1, 4: 4, 6: 6},
+			aliases: map[int64]int64{40: 4},
+			report:  Report{OldStories: 3, NewStories: 3, Kept: 3, Carried: 1},
+		},
+		{
+			name: "alias whose final key has no live story is dropped",
+			in: Input{Old: old, OldKeys: identity(old), Used: used(old, 60),
+				Aliases: map[int64]int64{60: 6}, New: Stories{1: {1, 2, 3}, 4: {4, 5}}},
+			keys:   map[int64]int64{1: 1, 4: 4},
+			report: Report{OldStories: 3, NewStories: 2, Kept: 2, Dropped: 1, DroppedAliases: 1},
 		},
 		{
 			name: "inherited non-identity key stays",
@@ -155,9 +168,6 @@ func TestMap(t *testing.T) {
 			}
 			if !maps.Equal(res.Aliases, want(tc.aliases)) {
 				t.Errorf("aliases = %v, want %v", res.Aliases, tc.aliases)
-			}
-			if !maps.Equal(res.Relinks, want(tc.relinks)) {
-				t.Errorf("relinks = %v, want %v", res.Relinks, tc.relinks)
 			}
 			if res.Report != tc.report {
 				t.Errorf("report = %+v, want %+v", res.Report, tc.report)

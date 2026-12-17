@@ -121,7 +121,7 @@ func TestLoadMapApply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Keys[6] != 6 || res.Keys[1] != 1 || len(res.Aliases) != 0 {
+	if res.Keys[6] != 6 || res.Keys[1] != 1 || len(res.Aliases) != 1 || res.Aliases[4] != 1 || res.Report.Carried != 1 {
 		t.Fatalf("unexpected second mapping: %+v", res)
 	}
 	if err = Apply(ctx, p, "r3", res); err != nil {
@@ -132,5 +132,78 @@ func TestLoadMapApply(t *testing.T) {
 	}
 	if _, err = Load(ctx, p, "r3", "missing"); err == nil {
 		t.Fatal("missing edition must be refused")
+	}
+}
+
+// A story that is new in the target edition must not be blocked by its own root there.
+func TestLoadFreshStoryNotBlockedByTargetEdition(t *testing.T) {
+	p, ctx := testPool(t)
+	addEdition(t, p, ctx, "r1", true, Stories{1: {1}})
+	addEdition(t, p, ctx, "r2", false, Stories{1: {1}, 7: {7}})
+	in, err := Load(ctx, p, "r1", "r2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.Used[7] || !in.Used[1] {
+		t.Fatalf("unexpected used set: %v", in.Used)
+	}
+	res, err := Map(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Keys[7] != 7 || res.Keys[1] != 1 || res.Report.Fallback != 0 {
+		t.Fatalf("unexpected mapping: %+v", res)
+	}
+}
+
+// Aliases are stored per edition: the next edition gets the full set and the old rows stay as they were.
+func TestAliasesCarriedPerEdition(t *testing.T) {
+	p, ctx := testPool(t)
+	addEdition(t, p, ctx, "r1", true, Stories{1: {1, 2}, 4: {4, 5}, 6: {6}})
+	addEdition(t, p, ctx, "r2", false, Stories{1: {1, 2, 4, 5}, 6: {6}})
+	apply := func(from, to string) Result {
+		t.Helper()
+		in, err := Load(ctx, p, from, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := Map(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = Apply(ctx, p, to, res); err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	apply("r1", "r2") // alias 4 -> 1
+	// r3: unchanged, alias 4 -> 1 is carried.
+	addEdition(t, p, ctx, "r3", false, Stories{1: {1, 2, 4, 5}, 6: {6, 10, 11, 12, 13, 14}})
+	if res := apply("r2", "r3"); res.Report.Carried != 1 || res.Aliases[4] != 1 {
+		t.Fatalf("r3: %+v", res)
+	}
+	// r4: the bigger story 6 absorbs story 1, so alias 4 -> 1 becomes 4 -> 6 and 1 -> 6 is new.
+	addEdition(t, p, ctx, "r4", false, Stories{6: {6, 10, 11, 12, 13, 14, 1, 2, 4, 5}})
+	res := apply("r3", "r4")
+	if res.Aliases[4] != 6 || res.Aliases[1] != 6 || res.Report.Relinked != 1 {
+		t.Fatalf("r4: %+v", res)
+	}
+	// r5: key 6 disappears, so aliases to it are dropped.
+	addEdition(t, p, ctx, "r5", false, Stories{20: {20, 21}})
+	res = apply("r4", "r5")
+	if len(res.Aliases) != 0 || res.Report.DroppedAliases != 2 {
+		t.Fatalf("r5: %+v", res)
+	}
+	got := func(rev string) string {
+		var s string
+		if err := p.QueryRow(ctx, `SELECT coalesce(string_agg(alias||'>'||key, ',' ORDER BY alias),'') FROM story_key_aliases WHERE revision=$1`, rev).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	for rev, want := range map[string]string{"r1": "", "r2": "4>1", "r3": "4>1", "r4": "1>6,4>6", "r5": ""} {
+		if g := got(rev); g != want {
+			t.Errorf("aliases of %s = %q, want %q", rev, g, want)
+		}
 	}
 }

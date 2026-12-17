@@ -8,14 +8,15 @@ CREATE TABLE IF NOT EXISTS __SCHEMA_Q__.story_keys (
  UNIQUE (revision, key),
  FOREIGN KEY (revision, story_id) REFERENCES __SCHEMA_Q__.story_assignments(revision, article_id)
 );
--- A retired key that leads to the live key in the given edition.
+-- A retired key that leads to a live key in the given edition. Every edition carries its full alias set.
 CREATE TABLE IF NOT EXISTS __SCHEMA_Q__.story_key_aliases (
- alias bigint PRIMARY KEY CHECK (alias > 0),
+ alias bigint NOT NULL CHECK (alias > 0),
  key bigint NOT NULL CHECK (key > 0),
  revision text NOT NULL REFERENCES __SCHEMA_Q__.story_editions,
+ PRIMARY KEY (alias, revision),
  CHECK (alias <> key)
 );
-CREATE INDEX IF NOT EXISTS story_key_aliases_key ON __SCHEMA_Q__.story_key_aliases(key);
+CREATE INDEX IF NOT EXISTS story_key_aliases_revision_key ON __SCHEMA_Q__.story_key_aliases(revision, key);
 REVOKE ALL ON __SCHEMA_Q__.story_keys, __SCHEMA_Q__.story_key_aliases FROM PUBLIC;
 -- Names move from (revision, story_id, locale) to (key, locale). Existing rows are from editions
 -- without story_keys, so key = story_id.
