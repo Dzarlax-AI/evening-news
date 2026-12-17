@@ -67,7 +67,7 @@ func bootstrap(ctx context.Context, tx pgx.Tx) error {
 	return nil
 }
 func allMigrations() []migration {
-	return append(earlyMigrations(), backgroundMigration(), schedulerMigration(), executionMigration(), ingestionMigration(), processingMigration(), editorialMigration(), deliveryMigration(), managedConfigurationMigration(), localizationMigration(), editorialLocalizationMigration(), serbianDigestRetryMigration(), viberMigration(), pushMigration(), articleDedupMigration(), telegramContextMigration(), mediaEvidenceMigration(), feedDuplicatesMigration(), digestRetryMigration(), topicShadowMigration(), semanticPilotMigration(), relatedFeedbackMigration(), domainFenceLocksMigration(), mediaAssetsMigration(), storyPilotMigration(), storyArchiveMigration(), storyLibraryMigration(), libraryRecoveryMigration(), libraryProposalsMigration(), storyEditionsMigration())
+	return append(earlyMigrations(), backgroundMigration(), schedulerMigration(), executionMigration(), ingestionMigration(), processingMigration(), editorialMigration(), deliveryMigration(), managedConfigurationMigration(), localizationMigration(), editorialLocalizationMigration(), serbianDigestRetryMigration(), viberMigration(), pushMigration(), articleDedupMigration(), telegramContextMigration(), mediaEvidenceMigration(), feedDuplicatesMigration(), digestRetryMigration(), topicShadowMigration(), semanticPilotMigration(), relatedFeedbackMigration(), domainFenceLocksMigration(), mediaAssetsMigration(), storyPilotMigration(), storyArchiveMigration(), storyLibraryMigration(), libraryRecoveryMigration(), libraryProposalsMigration(), storyEditionsMigration(), storyNamesMigration())
 }
 
 // Run is explicitly invoked by maintenance, never by service startup. Each

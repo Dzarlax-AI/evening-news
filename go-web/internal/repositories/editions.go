@@ -19,6 +19,9 @@ type Edition struct {
 	Days          []string
 	Rows          []EditionRow
 	Total         int
+	// Names holds the neutral story names for the reader's language, by story ID.
+	// A story without one keeps its first publication's title.
+	Names map[int64]string
 }
 
 const visibleAssignments = `SELECT s.*, (s.ready_at AT TIME ZONE 'Europe/Belgrade')::date AS day
@@ -91,7 +94,51 @@ func (p *Postgres) ReadEdition(ctx context.Context, day string, article, story, 
 	if len(d.Rows) > 15000 || (len(d.Rows) == 0 && limit == 0) {
 		return d, pgx.ErrNoRows
 	}
+	d.Names = readStoryNames(ctx, tx, d.Revision, d.Rows)
 	return d, tx.Commit(ctx)
+}
+
+// readStoryNames loads the names the story-names worker saved. Names are an
+// enhancement: a missing table (web deployed before the migration) or any
+// other failure leaves the cards with their first publication's title.
+func readStoryNames(ctx context.Context, tx pgx.Tx, revision string, rows []EditionRow) map[int64]string {
+	ids := make([]int64, 0, len(rows))
+	seen := map[int64]bool{}
+	for _, x := range rows {
+		if !seen[x.Story] {
+			seen[x.Story] = true
+			ids = append(ids, x.Story)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	locale := "ru"
+	if isSerbian(ctx) {
+		locale = "sr-Latn"
+	}
+	// A savepoint keeps a failed lookup from aborting the edition's transaction.
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return nil
+	}
+	defer sp.Rollback(ctx)
+	r, err := sp.Query(ctx, `SELECT story_id,name FROM story_names WHERE revision=$1 AND locale=$2 AND story_id=ANY($3)`, revision, locale, ids)
+	if err != nil {
+		return nil
+	}
+	names := map[int64]string{}
+	for r.Next() {
+		var id int64
+		var name string
+		if r.Scan(&id, &name) == nil && strings.TrimSpace(name) != "" {
+			names[id] = strings.TrimSpace(name)
+		}
+	}
+	if r.Err() != nil {
+		return nil
+	}
+	return names
 }
 
 type Rating struct {

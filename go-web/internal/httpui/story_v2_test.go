@@ -91,3 +91,25 @@ func TestSerbianStoryWithoutTranslatedRoot(t *testing.T) {
 		t.Fatal("russian card without its root")
 	}
 }
+
+func TestStoryNameReplacesFirstTitle(t *testing.T) {
+	rows := []repositories.EditionRow{
+		{ID: 201, Story: 201, Event: 201, Seq: 1, Day: "2026-12-16", Hour: "09:00"},
+		{ID: 202, Story: 201, Event: 202, Seq: 2, Day: "2026-12-16", Hour: "10:00"},
+		{ID: 301, Story: 301, Event: 301, Seq: 3, Day: "2026-12-16", Hour: "11:00"},
+		{ID: 302, Story: 301, Event: 302, Seq: 4, Day: "2026-12-16", Hour: "12:00"},
+	}
+	pubs := map[int64]repositories.StoryPublication{201: {Title: "Жителей призвали отойти от окон"}, 202: {Title: "ЕС выделит помощь"}, 301: {Title: "Первая"}, 302: {Title: "Последняя"}}
+	d := repositories.Edition{Day: "2026-12-16", Rows: rows, Names: map[int64]string{201: "Взрывы на заводе в Бариче"}}
+	out := buildReaderEdition(d, pubs, "ru", true)
+	if len(out.Cards) != 2 {
+		t.Fatalf("cards: %d", len(out.Cards))
+	}
+	if c := out.Cards[0]; c.Title != "Взрывы на заводе в Бариче" || c.Status != "ЕС выделит помощь" {
+		t.Fatalf("named card: %+v", c.storyCard)
+	}
+	// A story without a name keeps its first publication's title.
+	if c := out.Cards[1]; c.Title != "Первая" || c.Status != "Последняя" {
+		t.Fatalf("unnamed card: %+v", c.storyCard)
+	}
+}

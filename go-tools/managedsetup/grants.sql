@@ -256,3 +256,8 @@ GRANT SELECT ON news.story_editions TO news_domain_runtime;
 GRANT SELECT,INSERT ON news.story_assignments,news.story_stream_inputs TO news_domain_runtime;
 GRANT SELECT,DELETE ON news.story_ratings TO news_domain_runtime;
 GRANT SELECT,INSERT,UPDATE ON news.story_rating_history TO news_domain_runtime;
+
+GRANT SELECT ON news.story_names TO news_web_runtime;
+GRANT SELECT,INSERT,UPDATE ON news.story_names TO news_domain_runtime;
+GRANT USAGE, SELECT ON SEQUENCE news.story_name_calls_id_seq TO news_domain_runtime;
+GRANT SELECT, INSERT, UPDATE(nano,unknown,input_tokens,output_tokens) ON news.story_name_calls TO news_domain_runtime;
