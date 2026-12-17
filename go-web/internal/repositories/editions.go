@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/jackc/pgx/v5"
 	"net/url"
 	"strings"
@@ -19,9 +20,13 @@ type Edition struct {
 	Days          []string
 	Rows          []EditionRow
 	Total         int
-	// Names holds the neutral story names for the reader's language, by story ID.
+	// Names holds the neutral story names for the reader's language, by story root.
 	// A story without one keeps its first publication's title.
 	Names map[int64]string
+	// Keys maps a story root to its permanent key; Aliases maps a key to its retired
+	// keys, ascending. Both are best effort: key = root and no aliases without them.
+	Keys    map[int64]int64
+	Aliases map[int64][]int64
 }
 
 const visibleAssignments = `SELECT s.*, (s.ready_at AT TIME ZONE 'Europe/Belgrade')::date AS day
@@ -94,51 +99,146 @@ func (p *Postgres) ReadEdition(ctx context.Context, day string, article, story, 
 	if len(d.Rows) > 15000 || (len(d.Rows) == 0 && limit == 0) {
 		return d, pgx.ErrNoRows
 	}
-	d.Names = readStoryNames(ctx, tx, d.Revision, d.Rows)
+	roots := make([]int64, 0, len(d.Rows))
+	seen := map[int64]bool{}
+	for _, x := range d.Rows {
+		if !seen[x.Story] {
+			seen[x.Story] = true
+			roots = append(roots, x.Story)
+		}
+	}
+	d.Keys, d.Aliases = readStoryKeys(ctx, tx, d.Revision, roots)
+	d.Names = readStoryNames(ctx, tx, d.Keys)
 	return d, tx.Commit(ctx)
 }
 
-// readStoryNames loads the names the story-names worker saved. Names are an
-// enhancement: a missing table (web deployed before the migration) or any
-// other failure leaves the cards with their first publication's title.
-func readStoryNames(ctx context.Context, tx pgx.Tx, revision string, rows []EditionRow) map[int64]string {
-	ids := make([]int64, 0, len(rows))
-	seen := map[int64]bool{}
-	for _, x := range rows {
-		if !seen[x.Story] {
-			seen[x.Story] = true
-			ids = append(ids, x.Story)
-		}
+// readStoryKeys loads the permanent keys and aliases of the stories in rows. They are
+// an enhancement: a missing table (web deployed before the migration) or any other
+// failure falls back to key = story, no aliases.
+func readStoryKeys(ctx context.Context, tx pgx.Tx, revision string, roots []int64) (map[int64]int64, map[int64][]int64) {
+	keys := make(map[int64]int64, len(roots))
+	for _, id := range roots {
+		keys[id] = id
 	}
-	if len(ids) == 0 {
+	if len(roots) == 0 {
+		return keys, nil
+	}
+	// A savepoint keeps a failed lookup from aborting the edition's transaction.
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return keys, nil
+	}
+	defer sp.Rollback(ctx)
+	r, err := sp.Query(ctx, `SELECT r.id, coalesce(k.key, r.id) FROM unnest($2::bigint[]) AS r(id)
+ LEFT JOIN story_keys k ON k.revision=$1 AND k.story_id=r.id`, revision, roots)
+	if err != nil {
+		return keys, nil
+	}
+	found := make(map[int64]int64, len(roots))
+	for r.Next() {
+		var root, key int64
+		if err := r.Scan(&root, &key); err != nil {
+			r.Close()
+			return keys, nil
+		}
+		found[root] = key
+	}
+	if r.Err() != nil {
+		return keys, nil
+	}
+	ids := make([]int64, 0, len(found))
+	for _, k := range found {
+		ids = append(ids, k)
+	}
+	ar, err := sp.Query(ctx, `SELECT key, alias FROM story_key_aliases WHERE revision=$1 AND key=ANY($2) ORDER BY key, alias`, revision, ids)
+	if err != nil {
+		return keys, nil
+	}
+	aliases := map[int64][]int64{}
+	for ar.Next() {
+		var key, alias int64
+		if err := ar.Scan(&key, &alias); err != nil {
+			ar.Close()
+			return keys, nil
+		}
+		aliases[key] = append(aliases[key], alias)
+	}
+	if ar.Err() != nil {
+		return keys, nil
+	}
+	return found, aliases
+}
+
+// readStoryNames loads the names the story-names worker saved, by story key, and
+// returns them by story root. Names are an enhancement: a missing table (web deployed
+// before the migration) or any other failure leaves the cards with their first
+// publication's title.
+func readStoryNames(ctx context.Context, tx pgx.Tx, keys map[int64]int64) map[int64]string {
+	if len(keys) == 0 {
 		return nil
+	}
+	byKey := make(map[int64][]int64, len(keys))
+	ids := make([]int64, 0, len(keys))
+	for root, key := range keys {
+		if len(byKey[key]) == 0 {
+			ids = append(ids, key)
+		}
+		byKey[key] = append(byKey[key], root)
 	}
 	locale := "ru"
 	if isSerbian(ctx) {
 		locale = "sr-Latn"
 	}
-	// A savepoint keeps a failed lookup from aborting the edition's transaction.
 	sp, err := tx.Begin(ctx)
 	if err != nil {
 		return nil
 	}
 	defer sp.Rollback(ctx)
-	r, err := sp.Query(ctx, `SELECT story_id,name FROM story_names WHERE revision=$1 AND locale=$2 AND story_id=ANY($3)`, revision, locale, ids)
+	r, err := sp.Query(ctx, `SELECT key,name FROM story_names WHERE locale=$1 AND key=ANY($2)`, locale, ids)
 	if err != nil {
 		return nil
 	}
 	names := map[int64]string{}
 	for r.Next() {
-		var id int64
+		var key int64
 		var name string
-		if r.Scan(&id, &name) == nil && strings.TrimSpace(name) != "" {
-			names[id] = strings.TrimSpace(name)
+		if r.Scan(&key, &name) == nil && strings.TrimSpace(name) != "" {
+			for _, root := range byKey[key] {
+				names[root] = strings.TrimSpace(name)
+			}
 		}
 	}
 	if r.Err() != nil {
 		return nil
 	}
 	return names
+}
+
+// ResolveStoryKey returns the root story ID in the active edition whose key is key, or
+// that has key among its aliases. pgx.ErrNoRows means no such story. Without the key
+// tables the key is the story ID.
+func (p *Postgres) ResolveStoryKey(ctx context.Context, key int64) (int64, error) {
+	var rev string
+	if err := p.pool.QueryRow(ctx, `SELECT revision FROM story_editions WHERE active AND published`).Scan(&rev); err != nil {
+		return 0, err
+	}
+	var story int64
+	err := p.pool.QueryRow(ctx, `SELECT story FROM (
+ SELECT 0 AS pri, k.story_id AS story FROM story_keys k WHERE k.revision=$1 AND k.key=$2
+ UNION ALL SELECT 0, s.article_id FROM story_assignments s WHERE s.revision=$1 AND s.article_id=$2 AND s.story_id=s.article_id
+ AND NOT EXISTS(SELECT FROM story_keys k WHERE k.revision=$1 AND k.story_id=s.article_id)
+ UNION ALL SELECT 1, k.story_id FROM story_key_aliases a JOIN story_keys k ON k.revision=a.revision AND k.key=a.key WHERE a.revision=$1 AND a.alias=$2
+ UNION ALL SELECT 1, s.article_id FROM story_key_aliases a JOIN story_assignments s ON s.revision=a.revision AND s.article_id=a.key AND s.story_id=s.article_id
+ AND NOT EXISTS(SELECT FROM story_keys k WHERE k.revision=a.revision AND k.story_id=s.article_id) WHERE a.revision=$1 AND a.alias=$2) c
+ ORDER BY pri LIMIT 1`, rev, key).Scan(&story)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, err
+	}
+	if err != nil {
+		// Older schema without the key tables: the key is the story ID.
+		return key, nil
+	}
+	return story, nil
 }
 
 type Rating struct {

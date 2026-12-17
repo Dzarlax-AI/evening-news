@@ -36,13 +36,15 @@ type storyEvent struct {
 	Fact string `json:"f"`
 }
 type storyCard struct {
-	ID     int64        `json:"id"`
-	Date   string       `json:"d"`
-	Title  string       `json:"t"`
-	Intro  string       `json:"intro"`
-	Status string       `json:"status"`
-	Keys   []int64      `json:"keys"`
-	Events []storyEvent `json:"events"`
+	ID      int64        `json:"id"`
+	Key     int64        `json:"key"`
+	Aliases []int64      `json:"aliases,omitempty"`
+	Date    string       `json:"d"`
+	Title   string       `json:"t"`
+	Intro   string       `json:"intro"`
+	Status  string       `json:"status"`
+	Keys    []int64      `json:"keys"`
+	Events  []storyEvent `json:"events"`
 }
 type storyEdition struct {
 	Version string      `json:"version"`

@@ -14,12 +14,14 @@ import (
 // A story is unnamed when it lacks either locale. A named story is renamed only
 // after it grew (3 more members, or 1.5x) and the last naming is over 6 hours old.
 const candidatesSQL = `WITH stories AS (
- SELECT story_id, count(*)::int AS members, max(ready_at) AS latest
- FROM story_assignments WHERE revision=$1 GROUP BY story_id
+ SELECT a.story_id, coalesce(k.key, a.story_id) AS key, count(*)::int AS members, max(a.ready_at) AS latest
+ FROM story_assignments a
+ LEFT JOIN story_keys k ON k.revision=$1 AND k.story_id=a.story_id
+ WHERE a.revision=$1 GROUP BY a.story_id, k.key
  HAVING count(*) >= 2)
-SELECT s.story_id, s.members FROM stories s
+SELECT s.story_id, s.key, s.members FROM stories s
 LEFT JOIN LATERAL (SELECT count(*) AS locales, min(basis) AS basis, min(named_at) AS named_at
- FROM story_names n WHERE n.revision=$1 AND n.story_id=s.story_id) nm ON true
+ FROM story_names n WHERE n.key=s.key) nm ON true
 WHERE NOT EXISTS (SELECT 1 FROM story_exclusions x WHERE x.revision=$1 AND x.story_id=s.story_id)
  AND (nm.locales < 2
   OR (nm.named_at < now() - interval '6 hours' AND (s.members - nm.basis >= 3 OR s.members::numeric >= 1.5 * nm.basis)))
@@ -35,8 +37,8 @@ UNION
  FROM story_assignments a JOIN articles ar ON ar.id=a.article_id
  WHERE a.revision=$1 AND a.story_id=$2 ORDER BY a.ready_at DESC, a.seq DESC LIMIT $3)`
 
-const saveSQL = `INSERT INTO story_names(revision,story_id,locale,name,basis,named_at) VALUES($1,$2,$3,$4,$5,now())
- ON CONFLICT (revision,story_id,locale) DO UPDATE SET name=excluded.name,basis=excluded.basis,named_at=excluded.named_at`
+const saveSQL = `INSERT INTO story_names(key,locale,name,basis,named_at) VALUES($1,$2,$3,$4,now())
+ ON CONFLICT (key,locale) DO UPDATE SET name=excluded.name,basis=excluded.basis,named_at=excluded.named_at`
 
 type pgStore struct{ pool *pgxpool.Pool }
 
@@ -58,7 +60,7 @@ func (s *pgStore) Candidates(ctx context.Context, revision string, limit int) ([
 	var out []candidate
 	for rows.Next() {
 		var c candidate
-		if err := rows.Scan(&c.ID, &c.Count); err != nil {
+		if err := rows.Scan(&c.ID, &c.Key, &c.Count); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -126,7 +128,7 @@ func (s *pgStore) Save(ctx context.Context, revision string, c candidate, ru, sr
 	}
 	defer tx.Rollback(ctx)
 	for _, v := range [][2]string{{"ru", ru}, {"sr-Latn", sr}} {
-		if _, err := tx.Exec(ctx, saveSQL, revision, c.ID, v[0], v[1], c.Count); err != nil {
+		if _, err := tx.Exec(ctx, saveSQL, c.Key, v[0], v[1], c.Count); err != nil {
 			return err
 		}
 	}

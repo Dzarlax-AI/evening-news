@@ -42,6 +42,8 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w" -o /out/news-migrate ./cmd/news-migrate && \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags="-s -w" -o /out/story-keys ./cmd/story-keys && \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w" -o /out/newsctl ./cmd/newsctl
 
 FROM --platform=$BUILDPLATFORM ${GO_BUILD_IMAGE} AS go-background-build
@@ -122,6 +124,7 @@ ENV NEWS_BACKUP_MATCH_PG_MAJOR=1
 WORKDIR /app
 COPY --from=go-domain-build /out/news-domain /usr/local/bin/news-domain
 COPY --from=go-domain-build /out/news-migrate /usr/local/bin/news-migrate
+COPY --from=go-domain-build /out/story-keys /usr/local/bin/story-keys
 COPY --from=go-domain-build /out/newsctl /usr/local/bin/newsctl
 USER 10001:10001
 EXPOSE 8100

@@ -57,8 +57,11 @@ type answer struct {
 // asker is the single LLM call. Production uses storypilot.Provider.Ask.
 type asker func(ctx context.Context, instruction string, input any, schema map[string]any, out any, maxTokens int) error
 
+// candidate is a story of the active revision. ID is its root article id in that
+// revision; Key is the permanent story key its names are stored under.
 type candidate struct {
 	ID    int64
+	Key   int64
 	Count int
 }
 

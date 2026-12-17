@@ -114,7 +114,7 @@ func replies(answers ...any) (asker, *int) {
 var good = answer{Ru: "Взрывы на заводе в Бариче", Sr: "Eksplozije u fabrici u Bariču"}
 
 func TestPassSavesValidAndSkipsRest(t *testing.T) {
-	st := &fakeStore{active: "r1", list: []candidate{{1, 3}, {2, 4}, {3, 5}, {4, 2}}}
+	st := &fakeStore{active: "r1", list: []candidate{{ID: 1, Key: 1, Count: 3}, {ID: 2, Key: 2, Count: 4}, {ID: 3, Key: 3, Count: 5}, {ID: 4, Key: 4, Count: 2}}}
 	ask, calls := replies(good,
 		answer{Ru: "x", Sr: "y", Hold: true},
 		answer{Ru: "Взрывы на заводе", Sr: "Експлозије у фабрици"},
@@ -136,7 +136,7 @@ func TestPassSavesValidAndSkipsRest(t *testing.T) {
 	if *calls != 4 {
 		t.Fatalf("calls after second pass=%d", *calls)
 	}
-	st.list = []candidate{{2, 5}}
+	st.list = []candidate{{ID: 2, Key: 2, Count: 5}}
 	if err := w.pass(context.Background()); err != nil || *calls != 5 {
 		t.Fatalf("grown story must be retried: %v calls=%d", err, *calls)
 	}
@@ -147,7 +147,7 @@ func TestPassStopsQuietly(t *testing.T) {
 		"limit":  errLimit,
 		"config": storypilotConfigError(),
 	} {
-		st := &fakeStore{active: "r1", list: []candidate{{1, 3}, {2, 3}}}
+		st := &fakeStore{active: "r1", list: []candidate{{ID: 1, Key: 1, Count: 3}, {ID: 2, Key: 2, Count: 3}}}
 		ask, calls := replies(good, stop)
 		w := &worker{store: st, ask: ask, attempted: map[attemptKey]int{}}
 		if err := w.pass(context.Background()); err != nil {
@@ -160,7 +160,7 @@ func TestPassStopsQuietly(t *testing.T) {
 }
 
 func TestPassOtherErrorEndsPass(t *testing.T) {
-	st := &fakeStore{active: "r1", list: []candidate{{1, 3}, {2, 3}}}
+	st := &fakeStore{active: "r1", list: []candidate{{ID: 1, Key: 1, Count: 3}, {ID: 2, Key: 2, Count: 3}}}
 	ask, calls := replies(errors.New("key store down"))
 	w := &worker{store: st, ask: ask, attempted: map[attemptKey]int{}}
 	if err := w.pass(context.Background()); err == nil || *calls != 1 {
@@ -169,7 +169,7 @@ func TestPassOtherErrorEndsPass(t *testing.T) {
 }
 
 func TestPassNoActiveEdition(t *testing.T) {
-	st := &fakeStore{list: []candidate{{1, 3}}}
+	st := &fakeStore{list: []candidate{{ID: 1, Key: 1, Count: 3}}}
 	ask, calls := replies(good)
 	w := &worker{store: st, ask: ask, attempted: map[attemptKey]int{}}
 	if err := w.pass(context.Background()); err != nil || *calls != 0 {
@@ -179,7 +179,7 @@ func TestPassNoActiveEdition(t *testing.T) {
 
 func TestPassFailureBreaker(t *testing.T) {
 	invalid := storypilot.LibraryFormatError()
-	st := &fakeStore{active: "r1", list: []candidate{{1, 3}, {2, 3}, {3, 3}, {4, 3}, {5, 3}}}
+	st := &fakeStore{active: "r1", list: []candidate{{ID: 1, Key: 1, Count: 3}, {ID: 2, Key: 2, Count: 3}, {ID: 3, Key: 3, Count: 3}, {ID: 4, Key: 4, Count: 3}, {ID: 5, Key: 5, Count: 3}}}
 	ask, calls := replies(invalid)
 	w := &worker{store: st, ask: ask, attempted: map[attemptKey]int{}}
 	if err := w.pass(context.Background()); err != nil || *calls != maxFailures {
@@ -190,7 +190,7 @@ func TestPassFailureBreaker(t *testing.T) {
 func TestBatchLimit(t *testing.T) {
 	var list []candidate
 	for i := int64(1); i <= 100; i++ {
-		list = append(list, candidate{i, 2})
+		list = append(list, candidate{ID: i, Key: i, Count: 2})
 	}
 	st := &fakeStore{active: "r1", list: list}
 	ask, calls := replies(good)
@@ -203,7 +203,7 @@ func TestBatchLimit(t *testing.T) {
 func TestSuppressedStoriesDoNotBlockOlderOnes(t *testing.T) {
 	var list []candidate
 	for i := int64(1); i <= 100; i++ {
-		list = append(list, candidate{i, 2})
+		list = append(list, candidate{ID: i, Key: i, Count: 2})
 	}
 	st := &fakeStore{active: "r1", list: list}
 	ask, calls := replies(good)
