@@ -12,12 +12,14 @@ import (
 )
 
 const (
-	storyScanInterval  = time.Minute
-	storyScanBatch     = 200
-	storyDailyCap      = 6
-	storyDeliveryTTL   = 6 * time.Hour
-	storyBodyMaxRunes  = 180
-	storyNotifyPerHour = "1 hour"
+	storyScanInterval    = time.Minute
+	storyScanBatch       = 200
+	storyDailyCap        = 6
+	storyDeliveryTTL     = 6 * time.Hour
+	storyBodyMaxRunes    = 180
+	storyTitleMaxRunes   = 120
+	storyPayloadMaxBytes = 4096
+	storyNotifyPerHour   = "1 hour"
 )
 
 // storyScanState keeps the throttle and the keyset cursor of one Service in
@@ -133,19 +135,32 @@ const storyNewest = `NOT EXISTS (SELECT 1 FROM push_installations o WHERE o.stat
 // revision $1: the root mapped to that key, or the key itself when it is an
 // unmapped root.
 const storyRoots = `SELECT story_id FROM story_keys WHERE revision=$1 AND key=$2
- UNION ALL SELECT $2::bigint WHERE NOT EXISTS (SELECT 1 FROM story_keys WHERE revision=$1 AND story_id=$2)`
+ UNION ALL SELECT $2::bigint WHERE NOT EXISTS (SELECT 1 FROM story_keys WHERE revision=$1 AND story_id=$2)
+ AND NOT EXISTS (SELECT 1 FROM story_keys WHERE revision=$1 AND key=$2)`
 
-// storyVisible is the site's visibility rule for an assignment s of article a.
-// $4 is the installation locale.
-const storyVisible = `a.processing_state='completed' AND a.is_advertisement IS NOT TRUE AND nullif(trim(a.title),'') IS NOT NULL
- AND NOT EXISTS(SELECT 1 FROM story_exclusions h WHERE h.revision=s.revision AND h.story_id=s.story_id)
- AND ($4::text<>'sr-Latn' OR EXISTS (SELECT 1 FROM article_localizations l WHERE l.article_id=a.id AND l.locale='sr-Latn' AND l.status='completed' AND NULLIF(btrim(l.title),'') IS NOT NULL AND NULLIF(btrim(l.summary),'') IS NOT NULL))`
+// storyVisibleBase is the site's visibility rule for an assignment s of
+// article a without the Serbian translation requirement.
+const storyVisibleBase = `a.processing_state='completed' AND a.is_advertisement IS NOT TRUE AND nullif(trim(a.title),'') IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM story_exclusions h WHERE h.revision=s.revision AND h.story_id=s.story_id)`
 
+const storyTranslated = `EXISTS (SELECT 1 FROM article_localizations l WHERE l.article_id=a.id AND l.locale='sr-Latn' AND l.status='completed' AND NULLIF(btrim(l.title),'') IS NOT NULL AND NULLIF(btrim(l.summary),'') IS NOT NULL)`
+
+// storyVisible is the full rule; $4 is the installation locale.
+const storyVisible = storyVisibleBase + ` AND ($4::text<>'sr-Latn' OR ` + storyTranslated + `)`
+
+// storyPendingGap marks an assignment that is invisible only because its
+// Serbian translation is not ready yet and that became ready less than
+// two hours ago.
+const storyPendingGap = `$4::text='sr-Latn' AND s.ready_at>now()-interval '2 hours' AND ` + storyVisibleBase + ` AND NOT ` + storyTranslated
+
+// storyNewAssignments counts visible items before the first pending gap and
+// returns the highest seq before it; later items wait for the next scan.
 const storyNewAssignments = `WITH roots AS (` + storyRoots + `), m AS (
- SELECT s.seq,(` + storyVisible + `) AS visible
+ SELECT s.seq,(` + storyVisible + `) AS visible,(` + storyPendingGap + `) AS gap
  FROM story_assignments s JOIN articles a ON a.id=s.article_id
- WHERE s.revision=$1 AND s.story_id IN (SELECT story_id FROM roots) AND s.seq>$3)
-SELECT count(*) FILTER (WHERE visible),coalesce(max(seq),0) FROM m`
+ WHERE s.revision=$1 AND s.story_id IN (SELECT story_id FROM roots) AND s.seq>$3),
+g AS (SELECT coalesce(min(seq),9223372036854775807) AS first_gap FROM m WHERE gap)
+SELECT count(*) FILTER (WHERE visible AND seq<g.first_gap),coalesce(max(seq) FILTER (WHERE seq<g.first_gap),0) FROM m,g`
 
 // scanFollow handles one follow in its own transaction.
 func (s *Service) scanFollow(ctx context.Context, f storyFollow) error {
@@ -239,6 +254,20 @@ func (s *Service) scanFollow(ctx context.Context, f storyFollow) error {
 		}
 		return nil
 	}
+	// An unfollow and re-follow must not bypass the hourly cooldown: the last
+	// story push for this token and story counts, whoever the installation was.
+	var cooling bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM push_deliveries WHERE token_hash=$1 AND environment=$2 AND kind='story' AND story_key=$3 AND created_at>now()-interval '`+storyNotifyPerHour+`')`, tokenHash, env, key).Scan(&cooling); err != nil {
+		return ErrUnavailable
+	}
+	if cooling {
+		if key != f.key {
+			if tx.Commit(ctx) != nil {
+				return ErrUnavailable
+			}
+		}
+		return nil
+	}
 	// The cap is per APNs token, not per installation: a reinstall must not reset it.
 	var recent int
 	if err = tx.QueryRow(ctx, `SELECT count(*) FROM push_deliveries WHERE token_hash=$1 AND environment=$2 AND kind='story' AND created_at>now()-interval '24 hours'`, tokenHash, env).Scan(&recent); err != nil {
@@ -257,9 +286,11 @@ func (s *Service) scanFollow(ctx context.Context, f storyFollow) error {
  VALUES($1,$2,$3,$4,$5,'story','pending',clock_timestamp()+$6::interval,gen_random_uuid(),$7,$8)`, f.installationID, version, locale, tokenHash, env, fmt.Sprintf("%d seconds", int(storyDeliveryTTL.Seconds())), key, count); err != nil {
 		return ErrUnavailable
 	}
-	// The watermark jumps to the newest assignment, visible or not, on purpose:
-	// an item that becomes visible (e.g. translated) later than a newer visible
-	// one is never announced. That loses a push but can never spam.
+	// The watermark moves to the newest assignment before the first pending
+	// Serbian translation gap (see storyNewAssignments), visible or not. Items
+	// after such a gap wait for the next scan, so an out-of-order translation is
+	// announced and nothing is counted twice. A gap older than two hours stops
+	// blocking; items still untranslated by then are skipped.
 	if _, err = tx.Exec(ctx, `UPDATE push_story_follows SET seq=$3,notified_at=clock_timestamp(),last_activity_at=clock_timestamp() WHERE installation_id=$1 AND key=$2`, f.installationID, key, maxSeq); err != nil {
 		return ErrUnavailable
 	}
@@ -279,8 +310,18 @@ func (s *Service) storyPayload(ctx context.Context, d delivery) (payload []byte,
 		}
 		return nil, "", false, err
 	}
+	// A key retired by a rebuild since the delivery was queued leads to the live key.
+	liveKey := d.StoryKey
+	var aliased int64
+	switch err = s.Pool.QueryRow(ctx, `SELECT key FROM story_key_aliases WHERE alias=$1 AND revision=$2`, d.StoryKey, revision).Scan(&aliased); {
+	case err == nil:
+		liveKey = aliased
+	case errors.Is(err, pgx.ErrNoRows):
+	default:
+		return nil, "", false, err
+	}
 	title := ""
-	err = s.Pool.QueryRow(ctx, `SELECT name FROM story_names WHERE key=$1 AND locale=$2`, d.StoryKey, d.Locale).Scan(&title)
+	err = s.Pool.QueryRow(ctx, `SELECT name FROM story_names WHERE key=$1 AND locale=$2`, liveKey, d.Locale).Scan(&title)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, "", false, err
 	}
@@ -290,7 +331,7 @@ func (s *Service) storyPayload(ctx context.Context, d delivery) (payload []byte,
  SELECT coalesce(nullif(trim((SELECT l.title FROM article_localizations l WHERE l.article_id=a.id AND l.locale='sr-Latn' AND l.status='completed')),''),'')
  FROM story_assignments s JOIN articles a ON a.id=s.article_id
  WHERE s.revision=$1 AND s.story_id IN (SELECT story_id FROM roots) AND s.seq>=$3::bigint AND `+storyVisible+`
- ORDER BY s.seq LIMIT 1`, revision, d.StoryKey, int64(0), d.Locale).Scan(&title)
+ ORDER BY s.seq LIMIT 1`, revision, liveKey, int64(0), d.Locale).Scan(&title)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, "", false, err
 		}
@@ -298,7 +339,7 @@ func (s *Service) storyPayload(ctx context.Context, d delivery) (payload []byte,
 		err = s.Pool.QueryRow(ctx, `WITH roots AS (`+storyRoots+`)
  SELECT coalesce(nullif(trim(a.title),''),'')
  FROM story_assignments s JOIN articles a ON a.id=s.article_id
- WHERE s.revision=$1 AND s.story_id IN (SELECT story_id FROM roots) AND s.article_id=s.story_id`, revision, d.StoryKey).Scan(&title)
+ WHERE s.revision=$1 AND s.story_id IN (SELECT story_id FROM roots) AND s.article_id=s.story_id`, revision, liveKey).Scan(&title)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, "", false, err
 		}
@@ -311,7 +352,7 @@ func (s *Service) storyPayload(ctx context.Context, d delivery) (payload []byte,
  SELECT coalesce(CASE WHEN $4::text='sr-Latn' THEN (SELECT l.title FROM article_localizations l WHERE l.article_id=a.id AND l.locale='sr-Latn' AND l.status='completed') ELSE a.title END,'')
  FROM story_assignments s JOIN articles a ON a.id=s.article_id
  WHERE s.revision=$1 AND s.story_id IN (SELECT story_id FROM roots) AND s.seq>=$3::bigint AND `+storyVisible+`
- ORDER BY s.seq DESC LIMIT 1`, revision, d.StoryKey, int64(0), d.Locale).Scan(&latest)
+ ORDER BY s.seq DESC LIMIT 1`, revision, liveKey, int64(0), d.Locale).Scan(&latest)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, "", false, nil
 	}
@@ -319,18 +360,33 @@ func (s *Service) storyPayload(ctx context.Context, d delivery) (payload []byte,
 		return nil, "", false, err
 	}
 	body := storyBody(d.Locale, d.StoryCount, trimSpace(latest))
-	key := strconv.FormatInt(d.StoryKey, 10)
-	payload, err = json.Marshal(map[string]any{
-		"aps":     map[string]any{"alert": map[string]string{"title": title, "body": body}, "sound": "default", "thread-id": "story-" + key},
-		"type":    "story_update",
-		"version": 1,
-		"key":     d.StoryKey,
-		"locale":  d.Locale,
-	})
+	payload, err = buildStoryPayload(truncateRunes(title, storyTitleMaxRunes), body, liveKey, d.Locale)
 	if err != nil {
 		return nil, "", false, err
 	}
-	return payload, "story-" + key + "-" + d.Locale, true, nil
+	return payload, "story-" + strconv.FormatInt(liveKey, 10) + "-" + d.Locale, true, nil
+}
+
+// buildStoryPayload marshals the payload and shortens the body until it fits
+// the APNs limit; it always fits with an empty body.
+func buildStoryPayload(title, body string, key int64, locale string) ([]byte, error) {
+	for {
+		payload, err := json.Marshal(map[string]any{
+			"aps":     map[string]any{"alert": map[string]string{"title": title, "body": body}, "sound": "default", "thread-id": "story-" + strconv.FormatInt(key, 10)},
+			"type":    "story_update",
+			"version": 1,
+			"key":     key,
+			"locale":  locale,
+		})
+		if err != nil || len(payload) <= storyPayloadMaxBytes || body == "" {
+			return payload, err
+		}
+		if n := len([]rune(body)) / 2; n > 0 {
+			body = truncateRunes(body, n)
+		} else {
+			body = ""
+		}
+	}
 }
 
 func trimSpace(s string) string {

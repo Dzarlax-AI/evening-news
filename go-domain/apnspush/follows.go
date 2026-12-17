@@ -51,6 +51,63 @@ func (s *Service) lockInstallation(ctx context.Context, tx pgx.Tx, id string, ca
 	return state, nil
 }
 
+// storyKeyIsLive reports whether $2 is a live key of revision $1.
+const storyKeyIsLive = `SELECT EXISTS(SELECT 1 FROM story_keys k WHERE k.revision=$1 AND k.key=$2)
+ OR EXISTS(SELECT 1 FROM story_assignments a WHERE a.revision=$1 AND a.story_id=$2 AND a.article_id=a.story_id
+  AND NOT EXISTS(SELECT 1 FROM story_keys k WHERE k.revision=a.revision AND k.story_id=a.story_id))`
+
+// equivalentKeys is {request, live} plus the aliases of the live key in revision.
+func equivalentKeys(ctx context.Context, tx pgx.Tx, revision string, request, live int64) ([]int64, error) {
+	set := map[int64]bool{request: true, live: true}
+	rows, err := tx.Query(ctx, `SELECT alias FROM story_key_aliases WHERE revision=$1 AND key=$2`, revision, live)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a int64
+		if rows.Scan(&a) != nil {
+			return nil, ErrUnavailable
+		}
+		set[a] = true
+	}
+	if rows.Err() != nil {
+		return nil, ErrUnavailable
+	}
+	rows.Close()
+	out := make([]int64, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	return out, nil
+}
+
+// rewriteAliasFollows turns the installation's follows on alias keys into one
+// follow on the live key, keeping the watermark; a row for the live key wins.
+func rewriteAliasFollows(ctx context.Context, tx pgx.Tx, id string, live int64, equiv []int64) error {
+	var liveExists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM push_story_follows WHERE installation_id=$1 AND key=$2)`, id, live).Scan(&liveExists); err != nil {
+		return ErrUnavailable
+	}
+	if !liveExists {
+		var alias int64
+		err := tx.QueryRow(ctx, `SELECT key FROM push_story_follows WHERE installation_id=$1 AND key=ANY($2) AND key<>$3 ORDER BY key LIMIT 1`, id, equiv, live).Scan(&alias)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return ErrUnavailable
+		}
+		if _, err = tx.Exec(ctx, `UPDATE push_story_follows SET key=$3 WHERE installation_id=$1 AND key=$2`, id, alias, live); err != nil {
+			return ErrUnavailable
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM push_story_follows WHERE installation_id=$1 AND key=ANY($2) AND key<>$3`, id, equiv, live); err != nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
 func (s *Service) beginFollow(ctx context.Context, id, capability, ip string) (pgx.Tx, []byte, error) {
 	if !s.valid() || !installationID.MatchString(id) {
 		return nil, nil, ErrRequest
@@ -95,9 +152,7 @@ func (s *Service) Follow(ctx context.Context, id, capability, ip string, key int
 		return 0, ErrUnavailable
 	}
 	var live bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM story_keys k WHERE k.revision=$1 AND k.key=$2)
- OR EXISTS(SELECT 1 FROM story_assignments a WHERE a.revision=$1 AND a.story_id=$2 AND a.article_id=a.story_id
-  AND NOT EXISTS(SELECT 1 FROM story_keys k WHERE k.revision=a.revision AND k.story_id=a.story_id))`, revision, key).Scan(&live)
+	err = tx.QueryRow(ctx, storyKeyIsLive, revision, key).Scan(&live)
 	if err != nil {
 		return 0, ErrUnavailable
 	}
@@ -110,6 +165,15 @@ func (s *Service) Follow(ctx context.Context, id, capability, ip string, key int
 		if err != nil {
 			return 0, ErrUnavailable
 		}
+	}
+	equiv, err := equivalentKeys(ctx, tx, revision, key, liveKey)
+	if err != nil {
+		return 0, err
+	}
+	// A stored alias follow becomes the live one (keeping its watermark) before
+	// the limit check, so re-following at the limit succeeds.
+	if err = rewriteAliasFollows(ctx, tx, id, liveKey, equiv); err != nil {
+		return 0, err
 	}
 	var exists bool
 	var count int
@@ -144,9 +208,34 @@ func (s *Service) Unfollow(ctx context.Context, id, capability, ip string, key i
 	if _, err = s.lockInstallation(ctx, tx, id, capHash, true); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `DELETE FROM push_story_follows WHERE installation_id=$1 AND (key=$2 OR key IN (
- SELECT a.key FROM story_key_aliases a JOIN story_editions e ON e.revision=a.revision AND e.active AND e.published WHERE a.alias=$2))`, id, key)
-	if err != nil {
+	equiv := []int64{key}
+	var revision string
+	err = tx.QueryRow(ctx, `SELECT revision FROM story_editions WHERE active AND published`).Scan(&revision)
+	switch {
+	case err == nil:
+		liveKey := key
+		var live bool
+		if err = tx.QueryRow(ctx, storyKeyIsLive, revision, key).Scan(&live); err != nil {
+			return ErrUnavailable
+		}
+		if !live {
+			err = tx.QueryRow(ctx, `SELECT key FROM story_key_aliases WHERE alias=$1 AND revision=$2`, key, revision).Scan(&liveKey)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return ErrUnavailable
+			}
+		}
+		if equiv, err = equivalentKeys(ctx, tx, revision, key, liveKey); err != nil {
+			return err
+		}
+	case errors.Is(err, pgx.ErrNoRows):
+	default:
+		return ErrUnavailable
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM push_story_follows WHERE installation_id=$1 AND key=ANY($2)`, id, equiv); err != nil {
+		return ErrUnavailable
+	}
+	// Queued story pushes of this installation for the story are cancelled too.
+	if _, err = tx.Exec(ctx, `UPDATE push_deliveries SET state='cancelled',updated_at=$3 WHERE installation_id=$1 AND kind='story' AND state IN ('pending','retry_wait') AND story_key=ANY($2)`, id, equiv, s.now()); err != nil {
 		return ErrUnavailable
 	}
 	if tx.Commit(ctx) != nil {

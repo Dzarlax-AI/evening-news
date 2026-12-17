@@ -40,8 +40,12 @@ challenge.
 Story keys are positive decimal int64 values: no sign, no leading zeros, at most
 19 digits. Anything else returns 400, as does a non-empty body on a story route.
 A key retired by a rebuild resolves through the active edition's aliases: PUT
-stores and returns the live key, DELETE accepts either form, and GET lists live
-keys. Follow requests are accepted in any state except `disabled`; only active
+stores and returns the live key, DELETE accepts either form (the request key,
+the live key and every alias of it in the active edition), and a stored alias
+follow is rewritten to the live key by a repeated PUT. DELETE also cancels the
+installation's queued (`pending`, `retry_wait`) story pushes for that story. GET
+returns the stored keys, which may still be an alias until the next scan rewrites
+it; clients should resolve them through the stories API `key` and `aliases`. Follow requests are accepted in any state except `disabled`; only active
 installations receive pushes. Unknown installations and wrong capabilities both
 return 401. Story routes have their own per-IP and per-installation buckets
 (600 requests per hour each), separate from registration limits, and return 429
@@ -100,13 +104,23 @@ Visible news follow the site's rules: processed, not advertising, with a
 non-empty title, in a story that is not excluded. For `sr-Latn` the item also
 needs a completed Serbian localization with a non-empty title and summary.
 
+A Serbian item that is invisible only because its translation is not ready, and
+whose assignment became ready less than 2 hours ago, is a pending gap. The scan
+counts only visible items below the first pending gap and moves the watermark to
+just below it; later items wait for the next scan, so a late translation is
+announced and nothing is counted twice. A gap older than 2 hours stops blocking
+and the untranslated item is skipped. Russian has no such wait.
+
 - Revision changed: the scan moves the watermark to the new edition's highest
   `seq` and sends nothing. A rebuild never causes a push.
 - Alias: a key retired by a rebuild is rewritten to the live key. If the
   installation already follows the live key, the alias row is dropped.
 - New visible news: one `story` delivery with the number of those items, then
-  the watermark moves to the highest `seq` seen and `notified_at` is set. Without
-  visible news nothing changes.
+  the watermark moves to the highest `seq` seen (below any pending gap) and
+  `notified_at` is set. Without visible news nothing changes.
+- Cooldown: a story delivery for the same token, environment and story created
+  within the last hour suppresses a new one without moving the watermark. This
+  holds across unfollow and re-follow.
 - Cap: at most 6 story deliveries per installation in any rolling 24 hours (any
   state counts). Over the cap no delivery is created and the watermark stays, so
   the news go out in one later push.
@@ -114,11 +128,15 @@ needs a completed Serbian localization with a non-empty title and summary.
 The delivery expires 6 hours after creation; retries do not extend it. Story
 pushes do not depend on `digest`. The text is built at send time:
 
+- Key: a stored alias is resolved to the live key of the active edition at send
+  time; the payload `key`, `thread-id` and collapse ID use the live key.
 - Title: the story name for the locale from `story_names`, otherwise the title
-  of the story's root article (Serbian title for `sr-Latn`).
+  of the story's root article (Serbian title for `sr-Latn`). Truncated to 120
+  characters with `…`.
 - Body: for one new item, the latest visible item's title. For more, the body is
   `+N новостей · <latest>` (Russian plural forms) or `+N vesti · <latest>` for
-  `sr-Latn`. Truncated to 180 characters with `…`.
+  `sr-Latn`. Truncated to 180 characters with `…`. If the marshalled payload still
+  exceeds 4096 bytes, the body is shortened further until it fits.
 - If the story has no title, no visible news, or no active edition at send time,
   the delivery is rejected without calling APNs.
 
@@ -166,13 +184,14 @@ one exact existing edition and a UUID `idempotency_key`. Its private domain rout
 is `/internal/web/v1/push/canary`. It creates no readiness event and no historical
 fanout. Repeating the same key observes the same request and does not requeue it.
 
-`push_cutover.story_enabled` defaults to false. It controls only the story scan.
-Follow requests are accepted regardless, so the app can sync its list early.
+`push_cutover.story_enabled` defaults to false. It stops both the story scan and
+the claiming of queued story deliveries; queued rows stay and become eligible
+again if the flag is turned on before they expire (6 hours). Follow requests are accepted regardless, so the app can sync its list early.
 
 Rollout for story pushes: deploy with `story_enabled` false, confirm from a real
 device that follow requests create `push_story_follows` rows, then enable the
 flag and check the first story push on that device. Setting the flag back to
-false stops new story pushes; follows and delivery rows are kept.
+false stops new and queued story pushes; follows and delivery rows are kept.
 
 After checking one real device notification and exact-issue navigation, enable
 ordinary readiness delivery. Simulator injection only checks routing. For rollback,

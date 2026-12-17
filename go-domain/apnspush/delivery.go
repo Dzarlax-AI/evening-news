@@ -277,7 +277,12 @@ func (s *Service) claim(ctx context.Context) (delivery, bool, error) {
 	if err != nil {
 		return d, false, ErrUnavailable
 	}
-	err = tx.QueryRow(ctx, `SELECT token_envelope_version,token_key_id,token_nonce,token_ciphertext FROM push_installations WHERE installation_id=$1 AND state='active' AND subscription_version=$2 AND token_hash=$3 AND environment=$4 AND locale=$5 FOR UPDATE`, d.InstallationID, d.Version, d.TokenHash, d.Environment, d.Locale).Scan(&d.TokenEnvelopeVersion, &d.TokenKeyID, &d.TokenNonce, &d.TokenCiphertext)
+	// Story pushes go only to the newest active installation of a token.
+	newest := ""
+	if d.Kind == "story" {
+		newest = " AND " + storyNewest
+	}
+	err = tx.QueryRow(ctx, `SELECT token_envelope_version,token_key_id,token_nonce,token_ciphertext FROM push_installations i WHERE installation_id=$1 AND state='active' AND subscription_version=$2 AND token_hash=$3 AND environment=$4 AND locale=$5`+newest+` FOR UPDATE OF i`, d.InstallationID, d.Version, d.TokenHash, d.Environment, d.Locale).Scan(&d.TokenEnvelopeVersion, &d.TokenKeyID, &d.TokenNonce, &d.TokenCiphertext)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_, _ = tx.Exec(ctx, `UPDATE push_deliveries SET state='cancelled',lease_id=NULL,lease_until=NULL,updated_at=clock_timestamp() WHERE id=$1`, d.ID)
 		if tx.Commit(ctx) != nil {

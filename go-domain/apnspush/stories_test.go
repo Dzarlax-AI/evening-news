@@ -137,6 +137,7 @@ func (f *storyFixture) watermark(inst string, key int64) (rev string, seq int64,
 
 func (f *storyFixture) rewind(inst string) {
 	f.exec(`UPDATE push_story_follows SET notified_at=now()-interval '2 hours' WHERE installation_id=$1`, inst)
+	f.exec(`UPDATE push_deliveries SET created_at=created_at-interval '2 hours' WHERE installation_id=$1 AND kind='story'`, inst)
 }
 
 type sentPush struct {

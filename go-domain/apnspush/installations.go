@@ -256,6 +256,11 @@ func (s *Service) Register(ctx context.Context, in Registration, capability, can
 			if err != nil {
 				return zero, 0, ErrUnavailable
 			}
+			if in.Digest != nil && !*in.Digest {
+				if _, err = tx.Exec(ctx, `UPDATE push_deliveries SET state='cancelled',updated_at=$2 WHERE installation_id=$1 AND kind='digest' AND state IN ('pending','retry_wait')`, in.InstallationID, s.now()); err != nil {
+					return zero, 0, ErrUnavailable
+				}
+			}
 			if err = tx.Commit(ctx); err != nil {
 				return zero, 0, ErrUnavailable
 			}
