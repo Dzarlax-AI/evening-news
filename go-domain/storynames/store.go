@@ -16,7 +16,7 @@ import (
 const candidatesSQL = `WITH stories AS (
  SELECT story_id, count(*)::int AS members, max(ready_at) AS latest
  FROM story_assignments WHERE revision=$1 GROUP BY story_id
- HAVING count(*) >= 2 AND max(ready_at) > now() - interval '14 days')
+ HAVING count(*) >= 2)
 SELECT s.story_id, s.members FROM stories s
 LEFT JOIN LATERAL (SELECT count(*) AS locales, min(basis) AS basis, min(named_at) AS named_at
  FROM story_names n WHERE n.revision=$1 AND n.story_id=s.story_id) nm ON true
