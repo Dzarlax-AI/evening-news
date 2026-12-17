@@ -79,7 +79,7 @@ func TestSelectionSQL(t *testing.T) {
 	p.Exec(ctx, `INSERT INTO story_editions VALUES('r1',true),('r0',false)`)
 	addStory(t, p, ctx, 10, 3, 2)                   // new, 2 members, newest at 2h
 	addStory(t, p, ctx, 20, 1)                      // single member: skipped
-	addStory(t, p, ctx, 30, 24*20, 24*15)           // stale: skipped
+	addStory(t, p, ctx, 30, 24*20, 24*15)           // old: still named, after fresher ones
 	addStory(t, p, ctx, 40, 9, 8, 7, 6, 5)          // named long ago with basis 2, grew by 3
 	addStory(t, p, ctx, 50, 9, 8, 7, 6, 5)          // grew but named 1h ago
 	addStory(t, p, ctx, 60, 9, 8, 7)                // unchanged since naming: skipped
@@ -107,8 +107,8 @@ func TestSelectionSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// freshest first: story 80 (1h), 70 excluded, 10 (2h), 40 (5h)
-	want := []candidate{{80, 8}, {10, 2}, {40, 5}}
+	// freshest first: story 80 (1h), 70 excluded, 10 (2h), 40 (5h), 30 (15 days)
+	want := []candidate{{80, 8}, {10, 2}, {40, 5}, {30, 2}}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("got %v want %v", got, want)
 	}
@@ -118,7 +118,7 @@ func TestSelectionSQL(t *testing.T) {
 	// Half-named stories (one locale) count as unnamed.
 	p.Exec(ctx, `DELETE FROM story_names WHERE story_id=60 AND locale='sr-Latn'`)
 	got, _ = st.Candidates(ctx, "r1", 40)
-	if fmt.Sprint(got) != fmt.Sprint([]candidate{{80, 8}, {10, 2}, {40, 5}, {60, 3}}) {
+	if fmt.Sprint(got) != fmt.Sprint([]candidate{{80, 8}, {10, 2}, {40, 5}, {60, 3}, {30, 2}}) {
 		t.Fatalf("half-named: %v", got)
 	}
 }

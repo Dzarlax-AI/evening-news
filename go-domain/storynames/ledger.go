@@ -10,7 +10,7 @@ import (
 
 const (
 	dailyNano  int64 = 1_000_000_000 // one US dollar in billionths
-	dailyCalls       = 400
+	dailyCalls       = 2500          // lets a full-history backfill finish within a day; spend stays under dailyNano
 )
 
 var (

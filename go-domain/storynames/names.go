@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"sort"
 	"strconv"
 	"time"
 
@@ -142,6 +143,8 @@ func (w *worker) pass(ctx context.Context) error {
 		return err
 	}
 	failures, asked := 0, 0
+	var t tally
+	defer func() { t.log(asked) }()
 	for _, c := range list {
 		if ctx.Err() != nil || asked >= batch {
 			return nil
@@ -166,6 +169,7 @@ func (w *worker) pass(ctx context.Context) error {
 			return nil // quiet end; the next pass retries
 		case storypilot.LibraryInvalid(err):
 			w.attempted[k] = c.Count
+			t.add("call_invalid")
 			if failures++; failures >= maxFailures {
 				return nil
 			}
@@ -176,15 +180,45 @@ func (w *worker) pass(ctx context.Context) error {
 		failures = 0
 		w.attempted[k] = c.Count
 		if out.Hold {
+			t.add("held")
 			continue
 		}
-		ru, sr, ok := valid(out.Ru, out.Sr)
-		if !ok {
+		ru, sr, why := valid(out.Ru, out.Sr)
+		if why != "" {
+			t.add(why)
 			continue
 		}
 		if err := w.store.Save(ctx, revision, c, ru, sr); err != nil {
 			return err
 		}
+		t.add("named")
 	}
 	return nil
+}
+
+// tally counts a pass's outcomes by kind. Only the counts are logged, never
+// story IDs, titles or answers.
+type tally map[string]int
+
+func (t *tally) add(kind string) {
+	if *t == nil {
+		*t = tally{}
+	}
+	(*t)[kind]++
+}
+
+func (t tally) log(asked int) {
+	if asked == 0 {
+		return
+	}
+	kinds := make([]string, 0, len(t))
+	for k := range t {
+		kinds = append(kinds, k)
+	}
+	sort.Strings(kinds)
+	line := "story naming: asked=" + strconv.Itoa(asked)
+	for _, k := range kinds {
+		line += " " + k + "=" + strconv.Itoa(t[k])
+	}
+	log.Print(line)
 }
