@@ -21,9 +21,12 @@ const (
 	// window is how many candidates a pass looks at. Stories suppressed after a
 	// hold or an invalid answer are skipped without a call, so the window is wider
 	// than the batch and they cannot keep older stories from ever being named.
-	window       = 400
-	maxFailures  = 3
-	maxTokens    = 200
+	window      = 400
+	maxFailures = 3
+	// The model reasons before it answers, and reasoning counts against this
+	// limit: at 200 about a quarter of answers were cut off. Only used tokens
+	// are billed, so a higher ceiling costs almost nothing.
+	maxTokens    = 1000
 	latestTitles = 20
 )
 
