@@ -151,9 +151,12 @@
         const media=photo?node('div','','story-tile-media'):null;
         if(media&&photo)media.append(image(photo));else a.classList.add('no-media');
         const body=node('div','','story-tile-body');
-        body.append(node('span',tr('Сюжет','Priča')+' · '+publications(c.events.length),'story-kicker'),node('h3',c.t,'story-tile-title'));
-        const fact=c.status||c.events[c.events.length-1]?.f;
-        if(fact&&fact!==c.t)body.append(node('p',fact,'story-tile-fact'));
+        // The headline is where the story stands now; the story's own title comes from its first
+        // report and can be out of date ("move away from windows"), so it is only a context line.
+        const latest=c.status||c.events[c.events.length-1]?.f||c.t;
+        body.append(node('span',tr('Сюжет','Priča')+' · '+publications(c.events.length),'story-kicker'));
+        if(c.t&&latest!==c.t)body.append(node('p',c.t,'story-tile-topic'));
+        body.append(node('h3',latest,'story-tile-title'));
         const when=updated(c);
         if(when)body.append(node('span',when,'story-tile-time'));
         if(media)a.append(media);
