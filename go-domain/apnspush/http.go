@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -67,18 +68,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.respond(w, 200, s, err)
 		return
 	}
+	if len(parts) >= 2 && parts[1] == "stories" && len(parts) <= 3 {
+		h.stories(w, r, parts, cap, ip)
+		return
+	}
 	if len(parts) == 1 && r.Method == http.MethodPut {
 		var in struct {
 			ExpectedVersion int64  `json:"expected_version"`
 			DeviceToken     string `json:"device_token"`
 			Locale          string `json:"locale"`
 			Environment     string `json:"environment"`
+			Digest          *bool  `json:"digest"`
 		}
 		if decodeStrict(w, r, &in, 4096) != nil {
 			http.Error(w, `{"error":"invalid_request"}`, 400)
 			return
 		}
-		reg := Registration{InstallationID: id, DeviceToken: in.DeviceToken, Locale: in.Locale, Environment: in.Environment}
+		reg := Registration{InstallationID: id, DeviceToken: in.DeviceToken, Locale: in.Locale, Environment: in.Environment, Digest: in.Digest}
 		s, err := h.Service.Update(r.Context(), id, reg, cap, ip, in.ExpectedVersion)
 		h.respond(w, 200, s, err)
 		return
@@ -229,4 +235,87 @@ func hasDuplicateJSONKey(raw []byte) bool {
 		return false
 	}
 	return walk()
+}
+
+// stories serves follow routes: PUT/DELETE {id}/stories/{key}, GET {id}/stories.
+func (h *Handler) stories(w http.ResponseWriter, r *http.Request, parts []string, cap, ip string) {
+	id := parts[0]
+	if len(parts) == 2 {
+		if r.Method != http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
+		keys, err := h.Service.Follows(r.Context(), id, cap, ip)
+		if err != nil {
+			respondStoryError(w, err)
+			return
+		}
+		writeStoryJSON(w, map[string]any{"keys": keys})
+		return
+	}
+	key, ok := parseStoryKey(parts[2])
+	if !ok || (r.Method != http.MethodPut && r.Method != http.MethodDelete) {
+		if ok {
+			http.NotFound(w, r)
+		} else {
+			http.Error(w, `{"error":"invalid_request"}`, 400)
+		}
+		return
+	}
+	if r.Body != nil {
+		if data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1)); err != nil || len(data) != 0 {
+			http.Error(w, `{"error":"invalid_request"}`, 400)
+			return
+		}
+	}
+	if r.Method == http.MethodDelete {
+		if err := h.Service.Unfollow(r.Context(), id, cap, ip, key); err != nil {
+			respondStoryError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	live, err := h.Service.Follow(r.Context(), id, cap, ip, key)
+	if err != nil {
+		respondStoryError(w, err)
+		return
+	}
+	writeStoryJSON(w, map[string]any{"key": live})
+}
+
+func parseStoryKey(v string) (int64, bool) {
+	if v == "" || len(v) > 19 || v[0] == '0' {
+		return 0, false
+	}
+	for _, c := range v {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	return n, err == nil && n > 0
+}
+
+func writeStoryJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func respondStoryError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrRateLimit):
+		http.Error(w, `{"error":"rate_limited"}`, 429)
+	case errors.Is(err, ErrUnauthorized):
+		http.Error(w, `{"error":"unauthorized"}`, 401)
+	case errors.Is(err, ErrNotFound):
+		http.Error(w, `{"error":"unknown story"}`, 404)
+	case errors.Is(err, ErrConflict):
+		http.Error(w, `{"error":"conflict"}`, 409)
+	case errors.Is(err, ErrRequest):
+		http.Error(w, `{"error":"invalid_request"}`, 400)
+	default:
+		http.Error(w, `{"error":"unavailable"}`, 503)
+	}
 }

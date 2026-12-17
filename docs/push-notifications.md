@@ -1,9 +1,11 @@
-# Digest push notifications
+# Digest and story push notifications
 
-Managed installations can publish opt-in digest availability notifications for
-`ru` and `sr-Latn`. The server owns the `com.dzarlax.NewsFeed` APNs topic.
-Sandbox and production routing are separate. Existing editions are not scanned
-or backfilled when the feature is enabled.
+Managed installations can opt in to two kinds of notifications: digest
+availability for `ru` and `sr-Latn`, and updates for stories the user follows.
+The server owns the `com.dzarlax.NewsFeed` APNs topic. Sandbox and production
+routing are separate. Existing editions are not scanned or backfilled when the
+feature is enabled, and following a story does not push news that was already
+there.
 
 ## Installation API
 
@@ -14,10 +16,13 @@ before its first request. There is no installation enumeration endpoint.
 
 | Method and path | Strict JSON body | Success |
 | --- | --- | --- |
-| `POST /api/public/push/installations` | `installation_id`, `device_token`, `locale`, `environment` | 202 pending; 200 unchanged registration |
-| `PUT /api/public/push/installations/{id}` | `expected_version`, `device_token`, `locale`, `environment` | 200 current state |
+| `POST /api/public/push/installations` | `installation_id`, `device_token`, `locale`, `environment`, optional `digest` | 202 pending; 200 unchanged registration |
+| `PUT /api/public/push/installations/{id}` | `expected_version`, `device_token`, `locale`, `environment`, optional `digest` | 200 current state |
 | `POST /api/public/push/installations/{id}/activate` | `subscription_version`, `nonce` | 200 active |
 | `DELETE /api/public/push/installations/{id}` | Empty body | 204 |
+| `PUT /api/public/push/installations/{id}/stories/{key}` | Empty body | 200 `{"key":…}` with the live key; 404 unknown story; 409 limit of 200 follows or disabled installation |
+| `DELETE /api/public/push/installations/{id}/stories/{key}` | Empty body | 204, also when the key is not followed |
+| `GET /api/public/push/installations/{id}/stories` | No body | 200 `{"keys":[…]}` |
 
 Tokens use lowercase hexadecimal and may contain up to 512 decoded bytes.
 Locales are `ru` and `sr-Latn`; environments are `sandbox` and `production`.
@@ -25,6 +30,26 @@ Requests reject unknown, duplicate and null fields and oversized bodies.
 Responses expose only `installation_id`, `state`, `subscription_version` and,
 for pending verification, the actual `expires_at`. An authenticated 409 includes
 that safe state for reconciliation. Invalid capabilities do not expose state.
+
+`digest` is optional on POST and PUT. Absent keeps the stored value; a new
+installation defaults to `true`. `false` disables digest pushes for that
+installation but keeps story pushes. A digest-only change needs no new challenge
+and keeps the subscription version. Creating an installation still needs the
+challenge.
+
+Story keys are positive decimal int64 values: no sign, no leading zeros, at most
+19 digits. Anything else returns 400, as does a non-empty body on a story route.
+A key retired by a rebuild resolves through the active edition's aliases: PUT
+stores and returns the live key, DELETE accepts either form (the request key,
+the live key and every alias of it in the active edition), and a stored alias
+follow is rewritten to the live key by a repeated PUT. DELETE also cancels the
+installation's queued (`pending`, `retry_wait`) story pushes for that story. GET
+returns the stored keys, which may still be an alias until the next scan rewrites
+it; clients should resolve them through the stories API `key` and `aliases`. Follow requests are accepted in any state except `disabled`; only active
+installations receive pushes. Unknown installations and wrong capabilities both
+return 401. Story routes have their own per-IP and per-installation buckets
+(600 requests per hour each), separate from registration limits, and return 429
+when exhausted.
 
 A registration becomes active only after the app returns the nonce sent to its
 claimed token through an APNs background challenge. The app must match its own
@@ -45,7 +70,8 @@ Both Russian and Serbian edition persistence insert a readiness event in the
 same transaction as the new immutable edition. The first edition for each
 date/locale is pinned. Activation, version changes and event insertion share
 an ordering lock. Fanout uses a durable cursor and bounded subscriber batches;
-only a matching active subscription version that predates readiness is eligible.
+only an active installation with `digest` set, a matching subscription version
+that predates readiness, is eligible.
 
 Normal delivery is deduplicated by installation/date/locale and by token,
 environment/date/locale. A delivery has a fixed expiry derived from readiness;
@@ -60,7 +86,82 @@ runs after commit; provider failures do not roll back editions or Telegram.
 Provider JWTs and HTTP/2 connections are reused for their credential identity.
 Apple endpoints are fixed; there is no configurable production destination URL.
 
+## Story follows
+
+A follow is a row in `push_story_follows`, keyed by installation and live story
+key. At follow time it records the active edition revision and that edition's
+highest assignment `seq` as the watermark. Only news above the watermark can
+produce a push.
+
+The scan runs at most once a minute from the domain delivery loop. It handles at
+most 200 follows per pass with a keyset cursor, so a large set of quiet follows
+cannot starve the rest. It runs only while both `push_cutover.story_enabled` and
+the sender are enabled. Each follow is checked in its own transaction under the
+same lock as fanout. Only follows of `active` installations are checked, and
+only when the last notification is empty or more than an hour old.
+
+Visible news follow the site's rules: processed, not advertising, with a
+non-empty title, in a story that is not excluded. For `sr-Latn` the item also
+needs a completed Serbian localization with a non-empty title and summary.
+
+A Serbian item that is invisible only because its translation is not ready, and
+whose assignment became ready less than 2 hours ago, is a pending gap. The scan
+counts only visible items below the first pending gap and moves the watermark to
+just below it; later items wait for the next scan, so a late translation is
+announced and nothing is counted twice. A gap older than 2 hours stops blocking
+and the untranslated item is skipped. Russian has no such wait.
+
+- Revision changed: the scan moves the watermark to the new edition's highest
+  `seq` and sends nothing. A rebuild never causes a push.
+- Alias: a key retired by a rebuild is rewritten to the live key. If the
+  installation already follows the live key, the alias row is dropped.
+- New visible news: one `story` delivery with the number of those items, then
+  the watermark moves to the highest `seq` seen (below any pending gap) and
+  `notified_at` is set. Without visible news nothing changes.
+- Cooldown: a story delivery for the same token, environment and story created
+  within the last hour suppresses a new one without moving the watermark. This
+  holds across unfollow and re-follow.
+- Cap: at most 6 story deliveries per installation in any rolling 24 hours (any
+  state counts). Over the cap no delivery is created and the watermark stays, so
+  the news go out in one later push.
+
+The delivery expires 6 hours after creation; retries do not extend it. Story
+pushes do not depend on `digest`. The text is built at send time:
+
+- Key: a stored alias is resolved to the live key of the active edition at send
+  time; the payload `key`, `thread-id` and collapse ID use the live key.
+- Title: the story name for the locale from `story_names`, otherwise the title
+  of the story's root article (Serbian title for `sr-Latn`). Truncated to 120
+  characters with `…`.
+- Body: for one new item, the latest visible item's title. For more, the body is
+  `+N новостей · <latest>` (Russian plural forms) or `+N vesti · <latest>` for
+  `sr-Latn`. Truncated to 180 characters with `…`. If the marshalled payload still
+  exceeds 4096 bytes, the body is shortened further until it fits.
+- If the story has no title, no visible news, or no active edition at send time,
+  the delivery is rejected without calling APNs.
+
+Payload:
+
+```json
+{"aps":{"alert":{"title":"<title>","body":"<body>"},"sound":"default","thread-id":"story-<key>"},"type":"story_update","version":1,"key":<key>,"locale":"ru"}
+```
+
+The APNs collapse ID is `story-<key>-<locale>`, so a newer push replaces an
+unread older one. Story deliveries use the same queue as digests: claim, lease,
+retries, `unknown` handling and 410 token handling are shared.
+
+Disabling an installation deletes its follows. Follows with no follow request and
+no story push for 60 days are deleted by retention.
+
 ## Configuration and acceptance
+
+Migration 040 (`040_story_push`) is additive. It adds the `digest` column,
+`push_story_follows`, the `story` delivery kind with `story_key` and
+`story_count`, and `push_cutover.story_enabled`. Edition fields on
+`push_deliveries` stay required for `digest` and `canary` by CHECK. Earlier
+images keep working because they never create `story` rows. Apply the managed
+grants in `go-tools/managedsetup/grants.sql`; only the domain role can access
+follows, and the web role receives no push-table access.
 
 Migration 021 creates domain-only tables and extends the encrypted credential
 provider allowlist with `apns`. Apply the matching managed role grants before
@@ -83,6 +184,15 @@ one exact existing edition and a UUID `idempotency_key`. Its private domain rout
 is `/internal/web/v1/push/canary`. It creates no readiness event and no historical
 fanout. Repeating the same key observes the same request and does not requeue it.
 
+`push_cutover.story_enabled` defaults to false. It stops both the story scan and
+the claiming of queued story deliveries; queued rows stay and become eligible
+again if the flag is turned on before they expire (6 hours). Follow requests are accepted regardless, so the app can sync its list early.
+
+Rollout for story pushes: deploy with `story_enabled` false, confirm from a real
+device that follow requests create `push_story_follows` rows, then enable the
+flag and check the first story push on that device. Setting the flag back to
+false stops new and queued story pushes; follows and delivery rows are kept.
+
 After checking one real device notification and exact-issue navigation, enable
 ordinary readiness delivery. Simulator injection only checks routing. For rollback,
 disable the sender and preserve subscriptions, outbox rows and outcome receipts.
@@ -92,6 +202,7 @@ No App Store submission is part of this backend workflow.
 
 - Pending proof data expires after ten minutes, including unknown challenge outcomes.
 - Inactive subscriptions are disabled and their routing data erased after 180 days.
+- Story follows with no follow request and no story push for 60 days are deleted.
 - Disabled tombstones and terminal delivery/deduplication receipts are retained for 30 days.
 - Address rate buckets expire within two hours.
 

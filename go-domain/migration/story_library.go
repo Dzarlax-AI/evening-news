@@ -128,3 +128,24 @@ func storyKeysMigration() migration {
 		},
 	}
 }
+
+//go:embed sql/040.sql
+var storyPushSQL string
+
+func storyPushMigration() migration {
+	return migration{
+		ID:          "040_story_push",
+		Description: "Add story follows and story pushes to the APNs queue",
+		Needed: func(ctx context.Context, tx pgx.Tx) (bool, error) {
+			var missing bool
+			err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='push_story_follows')
+				OR NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='push_installations' AND column_name='digest')
+				OR NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='push_deliveries' AND column_name='story_count')
+				OR NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='push_cutover' AND column_name='story_enabled')`).Scan(&missing)
+			return missing, err
+		},
+		Apply: func(ctx context.Context, tx pgx.Tx) (map[string]any, error) {
+			return map[string]any{"story_push": true}, schemaSQL(ctx, tx, storyPushSQL)
+		},
+	}
+}

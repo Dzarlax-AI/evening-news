@@ -632,3 +632,99 @@ func TestStoryLibraryAdmin(t *testing.T) {
 		t.Fatalf("unexpected calls %d", ops.calls)
 	}
 }
+
+func TestPublicPushStoryRoutesValidateAndForward(t *testing.T) {
+	const id = "11111111-1111-4111-8111-111111111111"
+	const capability = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	ops := &fakePushOps{fakeBackendOps: &fakeBackendOps{raw: json.RawMessage(`{"key":7}`)}, status: http.StatusOK}
+	mux := http.NewServeMux()
+	RegisterBackend(mux, auth.New(auth.Config{Username: "a", Password: "b", JWTSecret: "signing-key"}), ops)
+	wrapped, err := (transport.Policy{Development: true}).Wrap(mux)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, path, body, scheme string) *httptest.ResponseRecorder {
+		ops.method, ops.operation = "", ""
+		req := httptest.NewRequest(method, scheme+"://news.test/api/public/push/installations/"+path, strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:1234"
+		req.Header.Set("Authorization", "Bearer "+capability)
+		w := httptest.NewRecorder()
+		wrapped.ServeHTTP(w, req)
+		return w
+	}
+	ok := []struct{ method, path, op string }{
+		{http.MethodPut, id + "/stories/7", "/push/installations/" + id + "/stories/7"},
+		{http.MethodDelete, id + "/stories/9223372036854775807", "/push/installations/" + id + "/stories/9223372036854775807"},
+		{http.MethodGet, id + "/stories", "/push/installations/" + id + "/stories"},
+	}
+	for _, tc := range ok {
+		ops.status = http.StatusOK
+		w := call(tc.method, tc.path, "", "https")
+		if w.Code != 200 || ops.method != tc.method || ops.operation != tc.op || ops.capability != capability || ops.clientIP != "127.0.0.1" || len(ops.body) != 0 {
+			t.Fatalf("%s %s: status=%d method=%q op=%q body=%q", tc.method, tc.path, w.Code, ops.method, ops.operation, ops.body)
+		}
+	}
+	ops.status = http.StatusNoContent
+	if w := call(http.MethodDelete, id+"/stories/7", "", "https"); w.Code != 204 {
+		t.Fatalf("delete status=%d", w.Code)
+	}
+	bad := []struct{ method, path, body string }{
+		{http.MethodPut, id + "/stories/0", ""},
+		{http.MethodPut, id + "/stories/007", ""},
+		{http.MethodPut, id + "/stories/-5", ""},
+		{http.MethodPut, id + "/stories/%2B5", ""},
+		{http.MethodPut, id + "/stories/9223372036854775808", ""},
+		{http.MethodPut, id + "/stories/12345678901234567890", ""},
+		{http.MethodPut, id + "/stories/abc", ""},
+		{http.MethodPut, "NOT-AN-ID/stories/7", ""},
+		{http.MethodPut, "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA/stories/7", ""},
+		{http.MethodPut, id + "/stories/7", `{}`},
+		{http.MethodGet, id + "/stories", `{}`},
+	}
+	for _, tc := range bad {
+		if w := call(tc.method, tc.path, tc.body, "https"); w.Code != 400 || ops.method != "" {
+			t.Fatalf("%s %s %q: status=%d forwarded=%q", tc.method, tc.path, tc.body, w.Code, ops.method)
+		}
+	}
+	if w := call(http.MethodPost, id+"/stories/7", "", "https"); w.Code == 200 || ops.method != "" {
+		t.Fatalf("POST story route accepted: %d", w.Code)
+	}
+	// Missing capability is rejected before any backend call.
+	req := httptest.NewRequest(http.MethodGet, "https://news.test/api/public/push/installations/"+id+"/stories", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	w := httptest.NewRecorder()
+	wrapped.ServeHTTP(w, req)
+	if w.Code != 401 || ops.method != "" {
+		t.Fatalf("no capability: status=%d forwarded=%q", w.Code, ops.method)
+	}
+}
+
+func TestPublicPushDigestFieldAcceptedAndNullRejected(t *testing.T) {
+	const id = "11111111-1111-4111-8111-111111111111"
+	ops := &fakePushOps{fakeBackendOps: &fakeBackendOps{raw: json.RawMessage(`{}`)}, status: http.StatusOK}
+	mux := http.NewServeMux()
+	RegisterBackend(mux, auth.New(auth.Config{Username: "a", Password: "b", JWTSecret: "signing-key"}), ops)
+	wrapped, _ := (transport.Policy{Development: true}).Wrap(mux)
+	call := func(method, path, body string) int {
+		ops.method = ""
+		req := httptest.NewRequest(method, "https://news.test/api/public/push/installations"+path, strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:1234"
+		req.Header.Set("Authorization", "Bearer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+		w := httptest.NewRecorder()
+		wrapped.ServeHTTP(w, req)
+		return w.Code
+	}
+	put := `"expected_version":1,"device_token":"aabb","locale":"ru","environment":"sandbox"`
+	post := `"installation_id":"` + id + `","device_token":"aabb","locale":"ru","environment":"sandbox"`
+	if c := call(http.MethodPut, "/"+id, `{`+put+`,"digest":false}`); c != 200 || ops.method != http.MethodPut {
+		t.Fatalf("PUT digest=false: %d", c)
+	}
+	if c := call(http.MethodPost, "", `{`+post+`,"digest":false}`); c != 200 || ops.method != http.MethodPost {
+		t.Fatalf("POST digest=false: %d", c)
+	}
+	for _, body := range []string{`{` + put + `,"digest":null}`, `{` + put + `,"digest":"no"}`, `{` + put + `,"digest":true,"digest":false}`} {
+		if c := call(http.MethodPut, "/"+id, body); c != 400 || ops.method != "" {
+			t.Fatalf("%s: %d", body, c)
+		}
+	}
+}
