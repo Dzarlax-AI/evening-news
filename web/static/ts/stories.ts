@@ -13,6 +13,10 @@
   type Evt = { id: number; k: string; f: string };
   type Story = {
     id: number;
+    // Stable across editions; equals id when the story was never re-keyed.
+    key: number;
+    // Older keys that now lead to this story.
+    aliases?: number[];
     d: string;
     t: string;
     intro: string;
@@ -52,6 +56,8 @@
     const label = tr('Сюжеты','Priče');
     const following = tr('Подписки','Praćenje');
     const id = Number(params.get('story_id'));
+    // key= opens a story by its permanent key (or an older alias) across editions.
+    const keyParam = Number(params.get('key'));
     const date = params.get('date') || '';
     const byDay = !home && date!=='' && /^\d{4}-\d\d-\d\d$/.test(date);
     const offset = Math.max(0, Number(params.get('offset')) || 0);
@@ -77,6 +83,9 @@
     }
     function persist(k:string,v:string){
       try{localStorage.setItem('en.v2.'+k,v);return true}catch{return false}
+    }
+    function forget(k:string){
+      try{localStorage.removeItem('en.v2.'+k)}catch{}
     }
     // Russian needs three plural forms; Serbian Latin uses the same rule.
     function plural(n:number,forms:[string,string,string]){
@@ -106,9 +115,10 @@
       root.setAttribute('aria-busy','true');
     }
     const request=new URLSearchParams({locale});
-    if(!home && Number.isSafeInteger(id)&&id>0)request.set('story_id',String(id));
+    if(!home && Number.isSafeInteger(keyParam)&&keyParam>0)request.set('key',String(keyParam));
+    else if(!home && Number.isSafeInteger(id)&&id>0)request.set('story_id',String(id));
     if(byDay)request.set('date',date);
-    else if(home || !request.has('story_id')){
+    else if(home || !(request.has('story_id')||request.has('key'))){
       // Five cards: narrow screens show three in a row, wide screens list all five in the side rail.
       request.set('limit',home?'5':String(pageSize));
       request.set('offset',home?'0':String(offset));
@@ -120,7 +130,7 @@
     let missing=false;
     try{
       const res=await fetch(api+'?'+request,{cache:'no-store',signal:abort.signal});
-      missing=res.status===404&&request.has('story_id');
+      missing=res.status===404&&(request.has('story_id')||request.has('key'));
       if(!res.ok)throw Error();
       const ed:Edition2=await res.json();
       if(ed.version!=='2'||!ed.revision||!Number.isSafeInteger(ed.run)||!Array.isArray(ed.cards)||!Array.isArray(ed.items))throw Error();
@@ -273,20 +283,46 @@
         }
         attach();new MutationObserver(attach).observe(news,{childList:true});return;
       }
-      // Russian keeps its original key; other languages get their own list.
-      const key=(latin?'sr-Latn.':'')+'follows.'+ed.run;
-      let follows:Record<string,string>={};
-      try{const saved=JSON.parse(storage(key)||'{}');if(saved&&typeof saved==='object'&&!Array.isArray(saved))follows=saved}catch{}
+      // Follows are keyed by the story's stable key, not the per-edition id; other languages get their own list.
+      const followsKey=(latin?'sr-Latn.':'')+'follows.v3';
+      // The pre-v3 list was keyed by per-run ids, which equal the keys of the current edition, so it is carried over once.
+      const legacyKey=(latin?'sr-Latn.':'')+'follows.'+ed.run;
+      function readFollows(k:string):Record<string,string>|null{
+        const raw=storage(k);
+        if(raw===null)return null;
+        try{const saved=JSON.parse(raw);if(saved&&typeof saved==='object'&&!Array.isArray(saved))return saved}catch{}
+        return {};
+      }
+      let follows:Record<string,string>=readFollows(followsKey)??{};
+      if(storage(followsKey)===null){
+        const legacy=readFollows(legacyKey);
+        if(legacy&&persist(followsKey,JSON.stringify(legacy))){follows=legacy;forget(legacyKey)}
+      }
+      // A card from an older server has no key; its id stands in.
+      const keyOf=(c:Story)=>c.key??c.id;
+      // Followed under its key, or under an older key that now leads to it. An alias entry is moved to the key.
+      function followed(c:Story){
+        const k=keyOf(c);
+        if(typeof follows[k]==='string')return true;
+        const a=(c.aliases??[]).find(x=>typeof follows[x]==='string');
+        if(a===undefined)return false;
+        follows[k]=follows[a];delete follows[a];
+        persist(followsKey,JSON.stringify(follows));
+        return true;
+      }
       function subscription(c:Story){
         const box=node('div','','story-follow');
         const action=button('',()=>{
-          if(follows[c.id])delete follows[c.id];else follows[c.id]=c.t;
-          const ok=persist(key,JSON.stringify(follows));refresh();
+          if(followed(c)){
+            delete follows[keyOf(c)];
+            for(const x of c.aliases??[])delete follows[x];
+          }else follows[keyOf(c)]=c.t;
+          const ok=persist(followsKey,JSON.stringify(follows));refresh();
           status.textContent=ok?tr('Сохранено в этом браузере','Sačuvano u ovom pregledaču'):tr('Только до закрытия страницы','Samo do zatvaranja stranice')
         },'story-btn');
         const status=node('small','','story-status');status.setAttribute('role','status');
         function refresh(){
-          const on=!!follows[c.id];
+          const on=followed(c);
           action.textContent=on?tr('✓ В подписках','✓ Pratim'):tr('+ Следить','+ Prati');
           action.classList.toggle('is-on',on);action.setAttribute('aria-pressed',String(on));
         }
@@ -329,7 +365,7 @@
         return box
       }
       // Section switcher shared by every page of the reader.
-      const view=request.has('story_id')?'story':params.has('following')?'following':'all';
+      const view=(request.has('story_id')||request.has('key'))?'story':params.has('following')?'following':'all';
       const bar=node('div','','story-bar');
       const tabs=node('nav','','story-tabs');tabs.setAttribute('aria-label',label);
       for(const [name,href,on] of [[tr('Все сюжеты','Sve priče'),url,view==='all'],[following,url+'&following=1',view==='following']] as [string,string,boolean][]){
@@ -339,7 +375,8 @@
       // A single story only needs the way back; the section switcher belongs to the lists.
       const parts:HTMLElement[]=view==='story'?[]:[bar];
       if(view==='story'){
-        const c=ed.cards.find(x=>x.id===id);if(!c){missing=true;throw Error()}
+        // Followed stories link by key, which can differ from the per-edition id.
+        const c=request.has('key')?ed.cards.find(x=>(x.key??x.id)===keyParam||(x.aliases??[]).includes(keyParam)):ed.cards.find(x=>x.id===id);if(!c){missing=true;throw Error()}
         const back=anchor(tr('← Все сюжеты','← Sve priče'),url+daySuffix,'story-back');
         const head=node('header','','story-hero');
         const photo=photoOf(c);
@@ -420,7 +457,7 @@
         if(!saved.length)parts.push(node('p',tr('Нажмите «Следить» в сюжете, чтобы он появился здесь. Подписки хранятся в этом браузере.','Pratite priču da biste je videli ovde. Praćenja se čuvaju u ovom pregledaču.'),'story-empty'));
         else{
           const ul=node('ul','','story-follow-list');
-          for(const [i,title] of saved){const li=node('li');li.append(anchor(title,storyURL(Number(i))));ul.append(li)}
+          for(const [i,title] of saved){const li=node('li');li.append(anchor(title,url+'&key='+i+daySuffix));ul.append(li)}
           parts.push(ul);
         }
       }else{

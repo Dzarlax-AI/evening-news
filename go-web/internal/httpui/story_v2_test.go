@@ -2,7 +2,9 @@ package httpui
 
 import (
 	"encoding/json"
+	"fmt"
 	"github.com/Dzarlax-AI/evening-news/go-web/internal/repositories"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -111,5 +113,52 @@ func TestStoryNameReplacesFirstTitle(t *testing.T) {
 	// A story without a name keeps its first publication's title.
 	if c := out.Cards[1]; c.Title != "Первая" || c.Status != "Последняя" {
 		t.Fatalf("unnamed card: %+v", c.storyCard)
+	}
+}
+
+func TestStoryCardKeyAndAliases(t *testing.T) {
+	rows := []repositories.EditionRow{
+		{ID: 201, Story: 201, Event: 201, Seq: 1, Day: "2026-12-16", Hour: "09:00"},
+		{ID: 202, Story: 201, Event: 202, Seq: 2, Day: "2026-12-16", Hour: "10:00"},
+		{ID: 301, Story: 301, Event: 301, Seq: 3, Day: "2026-12-16", Hour: "11:00"},
+		{ID: 302, Story: 301, Event: 302, Seq: 4, Day: "2026-12-16", Hour: "12:00"},
+	}
+	pubs := map[int64]repositories.StoryPublication{201: {Title: "A"}, 202: {Title: "B"}, 301: {Title: "C"}, 302: {Title: "D"}}
+	d := repositories.Edition{Day: "2026-12-16", Rows: rows, Keys: map[int64]int64{201: 150, 301: 301}, Aliases: map[int64][]int64{150: {120, 140}}}
+	b, err := json.Marshal(buildReaderEdition(d, pubs, "ru", true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire struct {
+		Cards []map[string]any
+	}
+	if json.Unmarshal(b, &wire) != nil || len(wire.Cards) != 2 {
+		t.Fatal("cards", string(b))
+	}
+	first, second := wire.Cards[0], wire.Cards[1]
+	if first["id"] != 201.0 || first["key"] != 150.0 || fmt.Sprint(first["aliases"]) != "[120 140]" {
+		t.Fatalf("re-keyed card: %v", first)
+	}
+	if second["id"] != 301.0 || second["key"] != 301.0 {
+		t.Fatalf("plain card: %v", second)
+	}
+	if _, ok := second["aliases"]; ok {
+		t.Fatal("empty aliases serialized")
+	}
+	// Without key data (older schema) the key equals the ID.
+	out := buildReaderEdition(repositories.Edition{Day: d.Day, Rows: rows}, pubs, "ru", true)
+	if out.Cards[0].Key != 201 || out.Cards[0].Aliases != nil {
+		t.Fatalf("fallback: %+v", out.Cards[0].storyCard)
+	}
+}
+
+func TestStoriesKeyQuery(t *testing.T) {
+	h := &editionHandler{}
+	for _, q := range []string{"key=5&story_id=5", "key=5&article_id=5", "key=0", "key=-1", "key=x", "key=5&limit=3", "key=5&key=6"} {
+		w := httptest.NewRecorder()
+		h.public(w, httptest.NewRequest("GET", "/api/public/v2/stories?"+q, nil))
+		if w.Code != 400 {
+			t.Fatalf("%s: %d", q, w.Code)
+		}
 	}
 }

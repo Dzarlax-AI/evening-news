@@ -108,3 +108,23 @@ func storyNamesMigration() migration {
 		},
 	}
 }
+
+//go:embed sql/039.sql
+var storyKeysSQL string
+
+func storyKeysMigration() migration {
+	return migration{
+		ID:          "039_story_keys",
+		Description: "Add permanent story keys and aliases; key story names by story key",
+		Needed: func(ctx context.Context, tx pgx.Tx) (bool, error) {
+			var missing bool
+			err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='story_keys')
+				OR NOT EXISTS (SELECT FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='story_key_aliases')
+				OR EXISTS (SELECT FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='story_names' AND column_name='revision')`).Scan(&missing)
+			return missing, err
+		},
+		Apply: func(ctx context.Context, tx pgx.Tx) (map[string]any, error) {
+			return map[string]any{"story_keys": true}, schemaSQL(ctx, tx, storyKeysSQL)
+		},
+	}
+}

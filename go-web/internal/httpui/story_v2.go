@@ -102,10 +102,10 @@ type readerEdition struct {
 
 func (e *editionHandler) public(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	aid, sid := storyNumber(q.Get("article_id"), 0), storyNumber(q.Get("story_id"), 0)
+	aid, sid, key := storyNumber(q.Get("article_id"), 0), storyNumber(q.Get("story_id"), 0), storyNumber(q.Get("key"), 0)
 	limit, offset := storyNumber(q.Get("limit"), 0), storyNumber(q.Get("offset"), 0)
 	top := q.Get("order") == "top"
-	if !editionQuery(r, "locale", "date", "article_id", "story_id", "limit", "offset", "order") || q.Has("order") && (!top || limit == 0) || aid < 0 || sid < 0 || aid > 0 && sid > 0 || q.Has("story_id") && sid == 0 || q.Has("article_id") && aid == 0 || offset < 0 || offset > 1000000 || limit < 0 || limit > 100 || q.Has("limit") && limit == 0 || offset > 0 && limit == 0 || limit > 0 && (aid > 0 || sid > 0) {
+	if !editionQuery(r, "locale", "date", "article_id", "story_id", "key", "limit", "offset", "order") || q.Has("order") && (!top || limit == 0) || aid < 0 || sid < 0 || aid > 0 && sid > 0 || key < 0 || q.Has("key") && key == 0 || key > 0 && (aid > 0 || sid > 0) || q.Has("story_id") && sid == 0 || q.Has("article_id") && aid == 0 || offset < 0 || offset > 1000000 || limit < 0 || limit > 100 || q.Has("limit") && limit == 0 || offset > 0 && limit == 0 || limit > 0 && (aid > 0 || sid > 0 || key > 0) {
 		writeDigestAPIError(w, 400, "invalid_request")
 		return
 	}
@@ -123,6 +123,14 @@ func (e *editionHandler) public(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	if key > 0 {
+		root, err := e.db.ResolveStoryKey(ctx, key)
+		if err != nil {
+			editionError(w, err)
+			return
+		}
+		sid = root
+	}
 	d, err := e.db.ReadEdition(ctx, q.Get("date"), aid, sid, limit, offset)
 	if err != nil {
 		editionError(w, err)
@@ -276,7 +284,11 @@ func buildReaderEdition(d repositories.Edition, pubs map[int64]repositories.Stor
 		if name := d.Names[root]; name != "" {
 			title = name
 		}
-		c := readerCard{storyCard: storyCard{ID: root, Date: d.Day, Title: title, Intro: head.Summary, Status: pubs[rows[len(rows)-1].ID].Title, Keys: []int64{}}}
+		key := root
+		if k := d.Keys[root]; k > 0 {
+			key = k
+		}
+		c := readerCard{storyCard: storyCard{ID: root, Key: key, Aliases: d.Aliases[key], Date: d.Day, Title: title, Intro: head.Summary, Status: pubs[rows[len(rows)-1].ID].Title, Keys: []int64{}}}
 		for _, x := range rows {
 			if !multi && x.Day != d.Day {
 				continue

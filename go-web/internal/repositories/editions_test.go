@@ -48,6 +48,12 @@ func TestEditionRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec(strings.ReplaceAll(string(b), "__SCHEMA_Q__", schema))
+	exec(`create table story_names(key bigint not null, locale text not null, name text not null, basis jsonb, named_at timestamptz not null default now(), primary key(key, locale))`)
+	keys, err := os.ReadFile("../../../go-domain/migration/sql/039.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(strings.ReplaceAll(strings.ReplaceAll(string(keys), "__SCHEMA_Q__", schema), "__SCHEMA_LITERAL__", "'"+schema+"'"))
 	exec(`insert into story_editions(revision,run_id,source_run,digest,active) values('demo',1,1,'fixture',true);
  insert into story_assignments values('demo',1,1,1,1,'initial','2026-03-01T21:00:00Z',true),('demo',2,2,1,2,'follow','2026-03-01T23:30:00Z',false),('demo',3,3,1,3,'hidden','2026-03-02T12:00:00Z',false)`)
 	p := &Postgres{pool: pool}
@@ -149,5 +155,37 @@ func TestEditionRoundTrip(t *testing.T) {
 	exec(`update story_assignments set event_id=10 where article_id in (11,12)`)
 	if got := fmt.Sprint(order(WithTopStories(ctx))); got != "[1 20 10]" {
 		t.Fatal("top order by entries", got)
+	}
+	// Story 20 keeps key 5, story 10 has key 10 and the retired keys 7 and 3 lead to 5.
+	exec(`insert into story_keys values('demo',20,5);
+ insert into story_key_aliases values(7,5,'demo'),(3,5,'demo');
+ insert into story_names(key,locale,name) values(5,'ru','Named by key'),(20,'ru','Stale name of the root'),(1,'sr-Latn','Ime')`)
+	d, e = p.ReadEdition(ctx, "", 0, 0, 3, 0)
+	if e != nil || d.Keys[20] != 5 || d.Keys[10] != 10 || d.Keys[1] != 1 {
+		t.Fatal("keys", d.Keys, e)
+	}
+	if fmt.Sprint(d.Aliases[5]) != "[3 7]" || len(d.Aliases[10]) != 0 {
+		t.Fatal("aliases", d.Aliases)
+	}
+	if len(d.Names) != 1 || d.Names[20] != "Named by key" {
+		t.Fatal("names by key", d.Names)
+	}
+	if d, e = p.ReadEdition(WithPublicLocale(ctx, "sr-Latn"), "", 0, 0, 3, 0); e != nil || d.Names[1] != "Ime" || len(d.Names) != 1 {
+		t.Fatal("serbian names", d.Names, e)
+	}
+	for _, c := range []struct{ key, root int64 }{{5, 20}, {7, 20}, {3, 20}, {10, 10}, {1, 1}, {20, 0}, {99, 0}} {
+		root, e := p.ResolveStoryKey(ctx, c.key)
+		if c.root == 0 && e == nil || c.root != 0 && (e != nil || root != c.root) {
+			t.Fatal("resolve", c.key, root, e)
+		}
+	}
+	// Without the key tables (older schema) every story keeps key = root and the edition is served.
+	exec(`drop table story_key_aliases; drop table story_keys; drop table story_names`)
+	d, e = p.ReadEdition(ctx, "", 0, 0, 3, 0)
+	if e != nil || len(d.Rows) == 0 || d.Keys[20] != 20 || len(d.Aliases) != 0 || len(d.Names) != 0 {
+		t.Fatal("fallback", d.Keys, d.Aliases, d.Names, e)
+	}
+	if root, e := p.ResolveStoryKey(ctx, 20); e != nil || root != 20 {
+		t.Fatal("fallback resolve", root, e)
 	}
 }
