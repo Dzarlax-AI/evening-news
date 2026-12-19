@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -332,6 +333,11 @@ func (w Workflow) MarkRussianPublicationAttempted(ctx context.Context, russianID
 	}
 	return tx.Commit(ctx)
 }
+
+// logSerbianFailure keeps the cause that the stable job error code hides.
+func logSerbianFailure(stage string, err error) {
+	slog.Warn("serbian edition failed", "stage", stage, "reason", editorial.FailureReason(err))
+}
 func (w Workflow) generateLocalized(ctx context.Context, job string, attempt int, operation string, cutoff time.Time, expectedID string) (int, error) {
 	id, ru, plan, err := w.loadRussian(ctx, w.editionDate(cutoff), job, attempt, expectedID)
 	existing := err == nil
@@ -409,8 +415,13 @@ func (w Workflow) generateLocalized(ctx context.Context, job string, attempt int
 	defer cancel()
 	if !existing && sr != nil && admitted {
 		result, e := editorial.GenerateBilingual(providerCtx, ru, *sr, provider)
+		// Log before persistence, which can fail and lose the cause.
 		if e != nil {
+			logSerbianFailure("bilingual", e)
 			return 0, e
+		}
+		if result.Serbian == nil {
+			logSerbianFailure("bilingual", result.SerbianError)
 		}
 		if e = w.persistLocalizedEdition(ctx, id, job, attempt, ru, result.Russian, result.Usage, true); e != nil {
 			return 0, e
@@ -443,6 +454,7 @@ func (w Workflow) generateLocalized(ctx context.Context, job string, attempt int
 	}
 	result, e := editorial.GenerateForPlan(providerCtx, *sr, plan, provider)
 	if e != nil {
+		logSerbianFailure("retry", e)
 		if err = w.serbianDone(ctx, id, false); err != nil {
 			return 1, err
 		}

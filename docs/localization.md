@@ -18,7 +18,7 @@ The bilingual main generation uses one provider request with saved summaries and
 
 Russian edition IDs, hashes, rendered messages and source snapshots remain compatible. Serbian editions have their own IDs and delivery receipts, and public links include their locale. The language selector on an immutable edition resolves only its paired locale by the common job/attempt identity. Missing or ambiguous pairs remain explicitly unavailable.
 
-One bot token serves distinct Russian, service and optional Serbian channels. Channel IDs and switches are pinned with each job's settings. Publication attempts the ready Russian edition before waiting for optional Serbian retry work. Each locale retains independent delivery intents and part receipts. An unknown outcome does not authorize an automatic resend. Disabling Serbian delivery does not redirect it to another channel.
+One bot token serves distinct Russian, service and optional Serbian channels. Channel IDs and switches are pinned with each job's settings. Publication attempts the ready Russian edition before waiting for optional Serbian retry work. Each locale retains independent delivery intents and part receipts. An unknown outcome does not authorize an automatic resend. Serbian generation gets three attempts: with the Russian edition, then two retries about 5 minutes apart. The log line `serbian edition failed` gives the reason for each failed attempt. Disabling Serbian delivery does not redirect it to another channel.
 
 ## Interface and recovery
 

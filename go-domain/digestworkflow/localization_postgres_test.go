@@ -1,11 +1,13 @@
 package digestworkflow
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"strings"
@@ -220,8 +222,18 @@ func TestLocalizedEditionPartialFrozenRetryAndFreshJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	var admitted bool
+	if err = pool.QueryRow(ctx, `SELECT enqueue_serbian_digest_retry()`).Scan(&admitted); err != nil || admitted {
+		t.Fatalf("retry admitted before the generation backoff ended: %v %v", admitted, err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE editorial_locale_inputs SET next_attempt_at=now()-interval '1 second' WHERE russian_edition_id=$1`, ruID); err != nil {
+		t.Fatal(err)
+	}
 	if err = pool.QueryRow(ctx, `SELECT enqueue_serbian_digest_retry()`).Scan(&admitted); err != nil || !admitted {
 		t.Fatalf("retry admission: %v %v", admitted, err)
+	}
+	var pause float64
+	if err = pool.QueryRow(ctx, `SELECT EXTRACT(EPOCH FROM next_dispatch_at-now()) FROM editorial_serbian_retry WHERE russian_edition_id=$1`, ruID).Scan(&pause); err != nil || pause < 290 || pause > 300 {
+		t.Fatalf("pause after the first retry = %vs, err=%v", pause, err)
 	}
 	var retryKind, retryID, destination string
 	var enabled bool
@@ -302,6 +314,20 @@ func TestLocalizedEditionPartialFrozenRetryAndFreshJob(t *testing.T) {
 	var ruReady, srReady int
 	if err = pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE locale='ru'),count(*) FILTER(WHERE locale='sr-Latn') FROM push_readiness_events`).Scan(&ruReady, &srReady); err != nil || ruReady != 1 || srReady != 1 {
 		t.Fatalf("readiness events should dedupe RU per day and retain SR independently: ru=%d sr=%d err=%v", ruReady, srReady, err)
+	}
+	// A bilingual call that fails outright still leaves its cause in the log.
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(previous)
+	wf.Provider.Provider = localeTestProvider(func(context.Context, ai.Request) (ai.Response, error) {
+		return ai.Response{Status: ai.Complete, Text: "not json", Model: "fixture", Provider: "fixture"}, nil
+	})
+	if n, err = wf.GenerateLocalized(ctx, "10000000-0000-4000-8000-000000000003", 1, op, cutoff); n != 0 || err == nil {
+		t.Fatalf("malformed bilingual response: n=%d err=%v", n, err)
+	}
+	if got := logs.String(); strings.Count(got, "serbian edition failed") != 1 || !strings.Contains(got, "stage=bilingual") || !strings.Contains(got, "provider_invalid_editorial_json") {
+		t.Fatalf("bilingual failure log = %q", got)
 	}
 }
 
