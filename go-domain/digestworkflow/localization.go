@@ -415,8 +415,13 @@ func (w Workflow) generateLocalized(ctx context.Context, job string, attempt int
 	defer cancel()
 	if !existing && sr != nil && admitted {
 		result, e := editorial.GenerateBilingual(providerCtx, ru, *sr, provider)
+		// Log before persistence, which can fail and lose the cause.
 		if e != nil {
+			logSerbianFailure("bilingual", e)
 			return 0, e
+		}
+		if result.Serbian == nil {
+			logSerbianFailure("bilingual", result.SerbianError)
 		}
 		if e = w.persistLocalizedEdition(ctx, id, job, attempt, ru, result.Russian, result.Usage, true); e != nil {
 			return 0, e
@@ -430,7 +435,6 @@ func (w Workflow) generateLocalized(ctx context.Context, job string, attempt int
 			return 1, e
 		}
 		if result.Serbian == nil {
-			logSerbianFailure("bilingual", result.SerbianError)
 			return 1, ErrSerbianProviderFailed
 		}
 		return 1, nil
