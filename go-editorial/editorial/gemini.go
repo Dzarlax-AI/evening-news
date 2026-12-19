@@ -381,7 +381,12 @@ func providerEndpoint(cfg ProviderConfig) (string, error) {
 	return fmt.Sprintf(defaultGeminiEndpoint, url.PathEscape(cfg.Model)), nil
 }
 
-func providerErr(code string) error { return errors.New(code) }
+// providerError is a stable code authored in this package.
+type providerError string
+
+func (e providerError) Error() string { return string(e) }
+
+func providerErr(code string) error { return providerError(code) }
 func ensureEOF(dec *json.Decoder) error {
 	var extra any
 	if err := dec.Decode(&extra); err != io.EOF {

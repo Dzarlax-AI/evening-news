@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	ai "github.com/Dzarlax-AI/go-ai"
 	"strings"
 	"unicode"
@@ -14,7 +15,35 @@ type LocalizedGeneration struct {
 	Russian      Edition
 	Serbian      *Edition
 	Usage        ProviderUsage
-	SerbianError string
+	SerbianError error
+}
+
+var errInvalidDraft = errors.New("invalid_draft")
+
+// FailureReason describes why generation failed using only text authored in
+// this package and the provider's error kind. Other errors stay opaque, so the
+// result is safe to log.
+func FailureReason(err error) string {
+	var provider *ai.Error
+	var code providerError
+	switch {
+	case err == nil:
+		return ""
+	case errors.As(err, &provider):
+		if provider.StatusCode != 0 {
+			return fmt.Sprintf("provider %s (status %d)", provider.Kind, provider.StatusCode)
+		}
+		return "provider " + provider.Kind
+	case errors.As(err, &code):
+		return string(code)
+	case errors.Is(err, errInvalidDraft), errors.Is(err, ErrInvalidEdition), errors.Is(err, ErrInvalidInput):
+		return err.Error()
+	case errors.Is(err, context.DeadlineExceeded):
+		return "provider timeout"
+	case errors.Is(err, context.Canceled):
+		return "provider cancelled"
+	}
+	return "unclassified"
 }
 
 func decodeDraft(raw json.RawMessage) (modelDraft, error) {
@@ -22,7 +51,7 @@ func decodeDraft(raw json.RawMessage) (modelDraft, error) {
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&d) != nil || ensureEOF(dec) != nil {
-		return d, errors.New("provider_invalid_editorial_json")
+		return d, providerErr("provider_invalid_editorial_json")
 	}
 	return d, nil
 }
@@ -33,7 +62,7 @@ func resolveLocalized(s Snapshot, locale string, d modelDraft) (Edition, error) 
 	}
 	stories, err := resolveModelStories(s, d.MainStories, d.BriefStories, d.ArticleStories, spans)
 	if err != nil {
-		return Edition{}, err
+		return Edition{}, fmt.Errorf("%w: %v", errInvalidDraft, err)
 	}
 	if locale == SerbianLocale {
 		for i := range stories {
@@ -153,9 +182,7 @@ func GenerateBilingual(ctx context.Context, ru, sr Snapshot, cfg ProviderConfig)
 			out.Serbian = &edition
 		}
 	}
-	if e != nil {
-		out.SerbianError = "serbian_editorial_not_ready"
-	}
+	out.SerbianError = e
 	return out, nil
 }
 

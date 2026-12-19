@@ -220,8 +220,18 @@ func TestLocalizedEditionPartialFrozenRetryAndFreshJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	var admitted bool
+	if err = pool.QueryRow(ctx, `SELECT enqueue_serbian_digest_retry()`).Scan(&admitted); err != nil || admitted {
+		t.Fatalf("retry admitted before the generation backoff ended: %v %v", admitted, err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE editorial_locale_inputs SET next_attempt_at=now()-interval '1 second' WHERE russian_edition_id=$1`, ruID); err != nil {
+		t.Fatal(err)
+	}
 	if err = pool.QueryRow(ctx, `SELECT enqueue_serbian_digest_retry()`).Scan(&admitted); err != nil || !admitted {
 		t.Fatalf("retry admission: %v %v", admitted, err)
+	}
+	var pause float64
+	if err = pool.QueryRow(ctx, `SELECT EXTRACT(EPOCH FROM next_dispatch_at-now()) FROM editorial_serbian_retry WHERE russian_edition_id=$1`, ruID).Scan(&pause); err != nil || pause < 290 || pause > 300 {
+		t.Fatalf("pause after the first retry = %vs, err=%v", pause, err)
 	}
 	var retryKind, retryID, destination string
 	var enabled bool

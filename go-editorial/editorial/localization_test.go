@@ -3,6 +3,8 @@ package editorial
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	ai "github.com/Dzarlax-AI/go-ai"
 	"strings"
 	"testing"
@@ -65,8 +67,9 @@ func TestBilingualPartialAndPlanValidation(t *testing.T) {
 				t.Fatalf("Russian result lost: %v", err)
 			}
 			if mode != "complete" {
-				if result.Serbian != nil || result.SerbianError == "" {
-					t.Fatal("invalid Serbian marked ready")
+				want := map[string]string{"missing_sr": "provider_invalid_editorial_json", "invalid_plan": "editorial_plan_mismatch"}[mode]
+				if got := FailureReason(result.SerbianError); result.Serbian != nil || got != want {
+					t.Fatalf("Serbian failure reason = %q, want %q", got, want)
 				}
 				return
 			}
@@ -111,5 +114,28 @@ func TestSerbianRetryCannotChangePlanOrEvidenceLocale(t *testing.T) {
 	result.Edition.Stories[0].Evidence[0].Locale = "ru"
 	if ValidateEdition(sr, "sr-Latn", result.Edition) == nil {
 		t.Fatal("wrong evidence locale accepted")
+	}
+}
+
+func TestFailureReasonHidesForeignErrors(t *testing.T) {
+	_, sr := bilingualFixture()
+	draft := syntheticDraft(sr)
+	draft.ArticleStories = map[string]modelArticleStory{}
+	_, draftErr := resolveLocalized(sr, SerbianLocale, draft)
+	for _, test := range []struct {
+		err  error
+		want string
+	}{
+		{nil, ""},
+		{draftErr, "invalid_draft: article story map does not match snapshot"},
+		{fmt.Errorf("%w: Serbian Latin prose required", ErrInvalidEdition), "invalid_edition: Serbian Latin prose required"},
+		{&ai.Error{Kind: "rate_limited", Provider: "openai", StatusCode: 429}, "provider rate_limited (status 429)"},
+		{ai.NewError("openai", "timeout", context.DeadlineExceeded), "provider timeout"},
+		{context.DeadlineExceeded, "provider timeout"},
+		{errors.New("secret upstream body"), "unclassified"},
+	} {
+		if got := FailureReason(test.err); got != test.want {
+			t.Errorf("FailureReason(%v) = %q, want %q", test.err, got, test.want)
+		}
 	}
 }
