@@ -3,7 +3,9 @@ package repositories
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"net/url"
 	"os"
@@ -102,6 +104,12 @@ func TestEditionRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Upgrade with a web rating already stored under the original constraint.
+	android, err := os.ReadFile("../../../go-domain/migration/sql/042.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(strings.ReplaceAll(string(android), "__SCHEMA_Q__", schema))
 	stats := func(id int64, ratings bool) string {
 		raw, err := p.EditionReport(ctx, url.Values{}, id, 0, ratings)
 		if err != nil || !json.Valid(raw) {
@@ -119,8 +127,27 @@ func TestEditionRoundTrip(t *testing.T) {
 	v.Article = 0
 	vote = 1
 	v.Reason = ""
+	v.Platform = "unknown"
+	var pgErr *pgconn.PgError
+	if err = p.RateEdition(ctx, v); !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "story_ratings_platform_check" {
+		t.Fatal("unknown platform must fail the platform check")
+	}
+	v.Platform = "android"
 	if err = p.RateEdition(ctx, v); err != nil {
 		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		platform string
+		yes, no  int
+	}{{"", 1, 1}, {"android", 1, 0}, {"web", 0, 1}, {"ios", 0, 0}} {
+		raw, err := p.EditionReport(ctx, url.Values{"platform": {tc.platform}}, 0, 0, true)
+		var report struct {
+			Stories  struct{ Yes int }
+			Articles struct{ No int }
+		}
+		if err != nil || json.Unmarshal(raw, &report) != nil || report.Stories.Yes != tc.yes || report.Articles.No != tc.no {
+			t.Fatalf("incorrect ratings for platform %q", tc.platform)
+		}
 	}
 	vote = 0
 	if err = p.RateEdition(ctx, v); err != nil || strings.Contains(stats(0, true), `"yes":1`) {

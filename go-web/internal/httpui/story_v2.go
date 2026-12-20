@@ -172,7 +172,10 @@ var installationPattern = regexp.MustCompile("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a
 var releasePattern = regexp.MustCompile("^[A-Za-z0-9._+-]{1,64}$")
 
 func validRating(v repositories.Rating) bool {
-	if !installationPattern.MatchString(v.Installation) || !releasePattern.MatchString(v.Client) || !releasePattern.MatchString(v.Revision) || v.Platform != "ios" && v.Platform != "web" || v.Story <= 0 || v.Article < 0 || v.Vote == nil || *v.Vote < -1 || *v.Vote > 1 {
+	if v.Platform != "ios" && v.Platform != "web" && v.Platform != "android" {
+		return false
+	}
+	if !installationPattern.MatchString(v.Installation) || !releasePattern.MatchString(v.Client) || !releasePattern.MatchString(v.Revision) || v.Story <= 0 || v.Article < 0 || v.Vote == nil || *v.Vote < -1 || *v.Vote > 1 {
 		return false
 	}
 	if v.Reason == "" {

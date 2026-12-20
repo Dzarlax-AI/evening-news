@@ -1141,7 +1141,7 @@
     const dates=node('details','','edition-dates');
     if(ratings){
       range=select(tr('Период отзывов','Period ocena'),'period',[['7',tr('7 дней','7 dana')],['1',tr('Сегодня','Danas')],['30',tr('30 дней','30 dana')],['custom',tr('Выбрать даты','Izaberi datume')]]);
-      select(tr('Платформа','Platforma'),'platform',[['',tr('Все','Sve')],['web',tr('Веб','Veb')],['ios','iOS']]);
+      select(tr('Платформа','Platforma'),'platform',[['',tr('Все','Sve')],['web',tr('Веб','Veb')],['ios','iOS'],['android','Android']]);
       revision=select(tr('Версия','Verzija'),'revision',[['',tr('Все','Sve')]]);
       if(options.get('revision'))revision.add(new Option(options.get('revision')!,options.get('revision')!,true,true));
     }else{

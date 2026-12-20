@@ -60,6 +60,10 @@ async function run(){
  await page.click('.edition-panel .btn--primary')
  assert(page.url().includes('as_of=2026-12-10'))
  await page.click('[href="#ratings"]')
+ await page.selectOption('.edition-panel select[name=platform]',{label:'Android'})
+ const filtered=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/v1/story-ratings'&&new URL(r.url()).searchParams.get('platform')==='android')
+ await page.click('.edition-panel .btn--primary')
+ await filtered
  await page.click('.edition-panel .topic-row')
  await page.waitForSelector('.edition-highlight')
  assert.equal(await page.innerText('.edition-stats h2'),'50%')
