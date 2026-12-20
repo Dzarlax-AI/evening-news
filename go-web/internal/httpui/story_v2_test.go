@@ -10,10 +10,22 @@ import (
 
 func TestVersionedStoryRating(t *testing.T) {
 	vote := -1
-	r := repositories.Rating{Revision: "stories-1", Client: "1.2.24", Platform: "ios", Story: 12, Installation: "ad207187-0e60-46fc-83d1-527667838be6", Vote: &vote, Reason: "missing"}
-	if !validRating(r) {
-		t.Fatal("valid story")
+	r := repositories.Rating{Revision: "stories-1", Client: "1.2.24", Story: 12, Installation: "ad207187-0e60-46fc-83d1-527667838be6", Vote: &vote, Reason: "missing"}
+	for _, tc := range []struct {
+		platform string
+		valid    bool
+	}{{"ios", true}, {"web", true}, {"android", true}, {"unknown", false}, {"Android", false}, {"", false}} {
+		r.Platform = tc.platform
+		if validRating(r) != tc.valid {
+			t.Fatalf("story rating for %q: want accepted=%v", tc.platform, tc.valid)
+		}
+		undo := r
+		undo.Vote, undo.Reason = new(int), ""
+		if validRating(undo) != tc.valid {
+			t.Fatalf("withdrawal for %q: want accepted=%v", tc.platform, tc.valid)
+		}
 	}
+	r.Platform = "android"
 	r.Article = 3
 	if validRating(r) {
 		t.Fatal("story reason for article")

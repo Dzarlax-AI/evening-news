@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Android story ratings</title>
+<style>body{max-width:46rem;margin:3rem auto;padding:0 1rem;background:#faf8f0;color:#282725;font:17px/1.55 system-ui;overflow-wrap:anywhere}h1,h2{font-family:Georgia,serif}h2{border-top:1px solid #ccc;padding-top:1rem}code{font-size:.92em}</style>
+<main>
+<h1>Android story ratings</h1>
+<p>Implemented locally · revision 1 · baseline 188929c</p>
+<h2>Contract</h2>
+<p>Story v2 accepts ios, web and android for anonymous story and article votes. Reason rules, installation identity and withdrawals with vote zero are unchanged. Unknown, empty and differently capitalized platform values remain invalid.</p>
+<h2>Changes</h2>
+<ol>
+<li>Added <code>go-domain/migration/sql/042.sql</code> to replace the platform check in one statement. In the same module, <code>story_library.go</code> embeds it and checks the active schema. <code>run.go</code> and <code>legacy_test.go</code> append 042 after 041 for execution and bootstrap/rerun coverage. Applied SQL including 037, the 041 identifier and its embed stay intact. No separate version pin, checksum, build catalog, manifest or schema reference needed updating. Existing table grants still apply.</li>
+<li>Updated <code>go-web/internal/httpui/story_v2.go</code> and <code>story_v2_test.go</code> for platform validation and withdrawals. Extended <code>go-web/internal/repositories/editions_test.go</code> to apply 042 over a saved web vote, check rejection of an unknown platform and test Android storage, filtering and withdrawal.</li>
+<li>Added Android to <code>web/static/ts/admin-topics.ts</code> and exercised the submitted filter in <code>web/story-smoke.cjs</code>. Existing queries filter live and historical rows by exact platform. Compaction already groups by platform. The stream fixture does not write ratings.</li>
+</ol>
+<h2>Verification</h2>
+<p>Go 1.26.10 with GOPROXY=off, GOFLAGS=-trimpath=false, temporary GOCACHE and database URLs unset. The local HTTP listeners ran with sandbox permission. Both commands passed in each module.</p>
+<ul>
+<li>go-web — <code>go test -count=1 -v ./internal/httpui ./internal/repositories</code> and <code>go vet ./internal/httpui ./internal/repositories</code>. Skipped 5 and 7 PostgreSQL tests respectively.</li>
+<li>go-domain — <code>go test -count=1 -v ./migration</code> and <code>go vet ./migration</code>. Skipped 10 PostgreSQL tests.</li>
+<li>TypeScript 5.9.3 compiled <code>web/tsconfig.json</code> offline. <code>node --check web/story-smoke.cjs</code> and the fixture-only Playwright smoke test passed. The Android filter sent platform=android in Serbian at 390 px and Russian at 1280 px. Temporary tools, build outputs and caches were removed.</li>
+</ul>
+<p>The lead will verify migration bootstrap, rerun, persistence and report counts against isolated PostgreSQL 18. No database was contacted.</p>
+<h2>Rollout and recovery</h2>
+<p>Apply 042 before enabling new writes. Old binaries remain compatible. Schedule for an exclusive table lock and validation scan. Roll back the binary while retaining the wider constraint and all votes.</p>
+<h2>Approval</h2>
+<p>The user confirmed that the approved 2026-12-19 Android/iOS parity plan covers revision 1. Local implementation and offline checks only. No commits, publication, deployment or external service access. No open design questions.</p>
+</main></html>

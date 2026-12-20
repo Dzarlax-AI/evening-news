@@ -257,7 +257,7 @@ func TestExternalInstallPostgresFixture(t *testing.T) {
 	if err = requirePreparedExternalNews(ctx, newsPool); err != nil {
 		t.Fatalf("disabled migration seed was not accepted: %v", err)
 	}
-	for _, gate := range []string{"enabled", "sender_enabled"} {
+	for _, gate := range []string{"enabled", "sender_enabled", "fcm_enabled"} {
 		if _, err = newsPool.Exec(ctx, "UPDATE news.push_cutover SET "+gate+"=TRUE WHERE id=1"); err != nil {
 			t.Fatal(err)
 		}

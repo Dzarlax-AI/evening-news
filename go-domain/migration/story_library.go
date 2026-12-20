@@ -149,3 +149,24 @@ func storyPushMigration() migration {
 		},
 	}
 }
+
+//go:embed sql/042.sql
+var androidStoryRatingsSQL string
+
+func androidStoryRatingsMigration() migration {
+	return migration{
+		ID:          "042_android_story_ratings",
+		Description: "Allow Android story ratings",
+		Needed: func(ctx context.Context, tx pgx.Tx) (bool, error) {
+			var missing bool
+			err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM pg_catalog.pg_constraint
+				WHERE conrelid = to_regclass(format('%I.story_ratings', current_schema()))
+				AND conname = 'story_ratings_platform_check' AND contype = 'c'
+				AND pg_get_constraintdef(oid) LIKE '%''android''%')`).Scan(&missing)
+			return missing, err
+		},
+		Apply: func(ctx context.Context, tx pgx.Tx) (map[string]any, error) {
+			return map[string]any{"android_story_ratings": true}, schemaSQL(ctx, tx, androidStoryRatingsSQL)
+		},
+	}
+}
