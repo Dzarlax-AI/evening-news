@@ -376,3 +376,12 @@ func TestListingPublicationDates(t *testing.T) {
 		}
 	}
 }
+
+func TestListingExcerptAndImage(t *testing.T) {
+	for _, class := range []string{"brief-summary", "excerpt", "summary"} {
+		items, _, err := ParsePageMonitorList(PageMonitorOptions{URL: "https://fixture.invalid/news", Selectors: PageMonitorSelectors{Article: []string{"article"}, Title: []string{"h2"}}, HTML: `<article><h2><a href="/story">A headline for a story</a></h2><time>Dec 18</time><p class="` + class + `">Just the excerpt.</p><img src="data:x" data-src="/cover.jpg"></article>`})
+		if err != nil || len(items) != 1 || items[0].Description != "Just the excerpt." || items[0].ImageURL != "https://fixture.invalid/cover.jpg" {
+			t.Errorf("listing %s", class)
+		}
+	}
+}

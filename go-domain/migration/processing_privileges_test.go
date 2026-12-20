@@ -112,7 +112,7 @@ func operatorProvisionSQL(t *testing.T, service, schema string) string {
 	lines := []string{}
 	for _, line := range strings.Split(string(data), "\n") {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, `\`) || strings.HasPrefix(trimmed, "--") || trimmed == "SELECT 1 / 0;" {
+		if strings.HasSuffix(trimmed, `\gset`) || strings.HasPrefix(trimmed, `\`) || strings.HasPrefix(trimmed, "--") || trimmed == "SELECT 1 / 0;" {
 			continue
 		}
 		lines = append(lines, line)
@@ -158,6 +158,7 @@ func TestProcessingPrivileges(t *testing.T) {
 		sql := operatorProvisionSQL(t, "news-ingestion", f.schema)
 		sql = strings.ReplaceAll(sql, "news_ingestion_fence_owner", owner)
 		sql = strings.ReplaceAll(sql, "news_ingestion_runtime", ingestion)
+		sql = strings.ReplaceAll(sql, "news_web_runtime", f.callback)
 		for _, stmt := range strings.Split(sql, ";") {
 			if strings.TrimSpace(stmt) != "" {
 				if _, err := f.pool.Exec(ctx, stmt); err != nil {
@@ -166,7 +167,7 @@ func TestProcessingPrivileges(t *testing.T) {
 			}
 		}
 		for _, check := range []struct{ role, permission string }{
-			{ingestion, "SELECT"}, {ingestion, "INSERT"}, {ingestion, "UPDATE"}, {f.runtime, "SELECT"},
+			{ingestion, "SELECT"}, {ingestion, "INSERT"}, {ingestion, "UPDATE"}, {f.runtime, "SELECT"}, {f.runtime, "UPDATE"},
 		} {
 			var ok bool
 			err := f.pool.QueryRow(ctx, "SELECT has_column_privilege($1,$2,'telegram_context',$3)", check.role, f.schema+".articles", check.permission).Scan(&ok)
@@ -186,7 +187,14 @@ func TestProcessingPrivileges(t *testing.T) {
 		if err := read.QueryRow(ctx, `SELECT telegram_context->>'text' FROM articles WHERE id=1`).Scan(&text); err != nil || text != "fixture" {
 			t.Fatalf("processing could not read collected context: %v", err)
 		}
-		_, err := read.Exec(ctx, `UPDATE articles SET telegram_context='{}' WHERE id=1`)
+		if _, err := read.Exec(ctx, `UPDATE articles SET telegram_context=telegram_context || '{"source_unverified":true}'::jsonb WHERE id=1`); err != nil {
+			t.Fatal("verification write")
+		}
+		web := f.roleTx(t, f.callback)
+		if _, err := web.Exec(ctx, `SELECT source_id,run_id,state,saved,fetched_at,error_code FROM article_ingestion_source_runs`); err != nil {
+			t.Fatal("web receipt read")
+		}
+		_, err := web.Exec(ctx, `SELECT config_sha256 FROM article_ingestion_source_runs`)
 		requireDenied(t, err)
 	})
 	t.Run("permitted writes", func(t *testing.T) {

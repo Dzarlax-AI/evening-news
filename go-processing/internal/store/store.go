@@ -527,6 +527,12 @@ func (s *Store) SaveOutcome(ctx context.Context, f Fence, a Article, attempt int
 	}
 	args := []any{a.ID, p.Attempts, p.State, p.NextAttemptAt, p.Error, p.Processed, completedClaim}
 	sets = append(sets, "completed_processing_claim=$7::uuid")
+	if unverified, ok := fields["source_unverified"].(bool); ok && a.SourceType == "telegram" {
+		args = append(args, unverified)
+		sets = append(sets, `telegram_context=COALESCE(telegram_context,'{}'::jsonb) ||
+ jsonb_build_object('source_unverified',$8::boolean,'source_verified',NOT $8::boolean,
+ 'source_text',COALESCE(telegram_context->>'source_text',content))`)
+	}
 	allowed := map[string]bool{"title": true, "content": true, "summary": true, "summary_processed": true, "category_processed": true, "ad_processed": true, "is_advertisement": true, "ad_confidence": true, "ad_type": true, "ad_reasoning": true, "image_url": true, "media_files": true, "media_evidence": true, "published_at": true}
 	for _, key := range []string{"title", "content", "summary", "summary_processed", "category_processed", "ad_processed", "is_advertisement", "ad_confidence", "ad_type", "ad_reasoning", "image_url", "media_files", "media_evidence", "published_at"} {
 		v, ok := fields[key]

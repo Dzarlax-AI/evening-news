@@ -20,6 +20,7 @@ interface ReaderArticle {
   summary?: string;
   content?: string;
   source_name?: string;
+  source_unverified?: boolean;
   published_at?: string | null;
   fetched_at?: string | null;
   url?: string;
@@ -515,6 +516,11 @@ interface Window {
       content.append(paragraph);
     });
     el('modalContentSpoiler').style.display = article.content ? '' : 'none';
+    const label = el('modalContentSpoiler').querySelector('summary');
+    const sr = document.documentElement.lang === 'sr-Latn';
+    if (label) label.textContent = article.source_unverified
+      ? (sr ? 'Prikaži objavu na Telegramu' : 'Показать пост в Telegram')
+      : (sr ? 'Prikaži izvorni tekst' : 'Показать полный текст статьи');
     const sourceURL = safeURL(article.url);
     if (sourceURL) {
       const link = document.createElement('a');

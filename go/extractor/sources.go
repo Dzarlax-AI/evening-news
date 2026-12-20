@@ -282,7 +282,8 @@ func extractCustom(in Input, r Result) Result {
 		r.Error = "custom_title_short"
 		return r
 	}
-	r.Content = customContainerDescription(e)
+	r.Content = customContainerDescription(listingExcerpt(e))
+	r.ImageURL = listingImage(e, in.URL)
 	links := in.Selectors["link"]
 	if len(links) == 0 {
 		links = []string{"a[href]", ".link", ".read-more", ".permalink"}
@@ -375,15 +376,11 @@ func extractTelegram(ctx context.Context, in Input, r Result) Result {
 	if posted := telegramPostDate(msg); posted != nil {
 		r.PublicationDate = posted.Format(time.RFC3339Nano)
 	}
-	var external string
-	msg.Find("a[href]").EachWithBreak(func(_ int, a *goquery.Selection) bool {
-		u := a.AttrOr("href", "")
-		if strings.HasPrefix(u, "http") && !strings.Contains(u, "t.me/") && !strings.Contains(u, "telegram.me/") {
-			external = u
-			return false
-		}
-		return true
-	})
+	_, selected, _ := telegramLinks(msg, in.URL)
+	external := ""
+	if selected != nil {
+		external = *selected
+	}
 	r.Media = telegramMedia(msg)
 	for _, m := range r.Media {
 		if m.Type == "image" {
@@ -391,23 +388,27 @@ func extractTelegram(ctx context.Context, in Input, r Result) Result {
 			break
 		}
 	}
+	if r.ImageURL == "" {
+		r.ImageURL = telegramVideoCover(msg)
+	}
 	msg = msg.Clone()
+	msg.Find(telegramNonBody).Remove()
 	msg.Find(".tgme_widget_message_forwarded_from,.tgme_widget_message_reply,.tgme_widget_message_footer,.tgme_widget_message_info,.tgme_widget_message_date,.tgme_widget_message_views,.tgme_widget_message_service,.tgme_widget_message_keyboard").Remove()
 	for _, q := range []string{".tgme_widget_message_text", ".message-text", ".text", `div[dir="ltr"]`, ".tgme_widget_message_text_wrapper", ".message_text", ".post-content"} {
-		if v := text(selectSafe(msg, q).First()); v != "" {
+		if v := cleanTelegramContent(telegramText(selectSafe(msg, q).First())); v != "" {
 			r.Content = v
 			break
 		}
 	}
 	if r.Content == "" {
-		r.Content = text(msg)
+		r.Content = cleanTelegramContent(telegramText(msg))
 	}
 	if runeLen(r.Content) < 20 {
 		if s := meta(goquery.NewDocumentFromNode(msg.Nodes[0]), `meta[property="og:description"]`, `meta[name="description"]`); runeLen(s) > runeLen(r.Content) {
 			r.Content = s
 		}
 	}
-	if runeLen(r.Content) < 10 && len(r.Media) == 0 {
+	if runeLen(r.Content) < 10 && len(r.Media) == 0 && external == "" {
 		r.Content = ""
 		r.Error = "telegram_content_short"
 		return r
@@ -415,14 +416,14 @@ func extractTelegram(ctx context.Context, in Input, r Result) Result {
 	if external != "" {
 		r.URL = external
 		r.PublicationDate = ""
-		if runeLen(r.Content) < 200 && in.LinkedHTML != "" {
+		if in.LinkedHTML != "" {
 			ni := in
 			ni.URL = external
 			ni.HTML = in.LinkedHTML
 			ni.Strategy = "readability"
 			rr := extractWeb(ctx, ni, Result{URL: external})
 			r.PublicationDate = rr.PublicationDate
-			if runeLen(rr.Content) > 2*runeLen(r.Content) {
+			if strings.TrimSpace(rr.Content) != "" {
 				r.Content = rr.Content
 				r.Trace = append(r.Trace, "telegram_external_expansion")
 			}

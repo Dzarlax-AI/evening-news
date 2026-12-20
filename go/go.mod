@@ -28,3 +28,7 @@ require (
 	github.com/modern-go/reflect2 v1.0.2 // indirect
 	golang.org/x/sys v0.49.0 // indirect
 )
+
+require github.com/Dzarlax-AI/evening-news/go/articlelink v0.0.0
+
+replace github.com/Dzarlax-AI/evening-news/go/articlelink => ./articlelink

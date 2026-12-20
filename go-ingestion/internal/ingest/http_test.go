@@ -630,3 +630,31 @@ func TestLinkedTelegramPublicationAndUndatedListing(t *testing.T) {
 		t.Fatal("changed star count fabricated publication")
 	}
 }
+
+func TestRSSDescriptionFallback(t *testing.T) {
+	desc, body := "clean description", "feed content"
+	got := normalize(collectResult{RSSArticles: []store.Article{{Summary: &desc}, {Content: &body, Summary: &desc}}}, store.Source{Type: "rss"}, nil)
+	if got[0].Content != &desc || got[1].Content != &body {
+		t.Fatal("RSS body priority")
+	}
+}
+
+func TestListingImageSaved(t *testing.T) {
+	var result collectResult
+	if err := json.Unmarshal([]byte(`{"page_monitor":{"items":[{"description":"Brief","image_url":"https://fixture.invalid/card.jpg"}]}}`), &result); err != nil {
+		t.Fatal(err)
+	}
+	a := normalize(result, store.Source{Type: "custom"}, nil)[0]
+	if a.ImageURL == nil || *a.ImageURL != "https://fixture.invalid/card.jpg" || *a.Content != "Brief" {
+		t.Fatal("listing fields lost")
+	}
+}
+
+func TestShorterTelegramSourceWins(t *testing.T) {
+	caption := strings.Repeat("Long post caption. ", 50)
+	article := telegramArticle{Content: caption, RawData: map[string]any{}}
+	body := "A complete shorter source article with verified details."
+	if applyTelegramContent(&article, body, "") != "" || article.Content != body || article.RawData["source_text"] != caption || article.RawData["source_verified"] != true {
+		t.Fatal("linked body and source context")
+	}
+}

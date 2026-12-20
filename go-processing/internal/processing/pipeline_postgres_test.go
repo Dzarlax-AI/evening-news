@@ -782,7 +782,7 @@ func TestProcessorRunPostgresForcedTelegramKeepsBoundedArchiveAsContext(t *testi
 	if _, err := pg.admin.Exec(context.Background(), `INSERT INTO `+pg.schema+`.sources(id,source_type,name) VALUES(1,'telegram','Synthetic Telegram')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pg.admin.Exec(context.Background(), `UPDATE `+pg.schema+`.articles SET source_id=1 WHERE id=$1`, articleID); err != nil {
+	if _, err := pg.admin.Exec(context.Background(), `UPDATE `+pg.schema+`.articles SET source_id=1,content=repeat(content,3) WHERE id=$1`, articleID); err != nil {
 		t.Fatal(err)
 	}
 	var archive string
@@ -811,6 +811,10 @@ func TestProcessorRunPostgresForcedTelegramKeepsBoundedArchiveAsContext(t *testi
 	f := pg.newRunWithPayload(t, articleID, "article_reprocess", map[string]any{"article_ids": []int64{articleID}, "force": true})
 	if _, err := newIntegrationProcessor(pg, ai.URL, extractor.URL).Run(context.Background(), f); err != nil {
 		t.Fatalf("forced Telegram reprocessing: %v", err)
+	}
+	var saved bool
+	if err := pg.pool.QueryRow(t.Context(), `SELECT content=$1 AND telegram_context->>'source_text'=$2 AND telegram_context->>'source_unverified'='false' AND url='https://example.test/article' FROM articles WHERE id=$3`, syntheticExtractedArticle, archive, articleID).Scan(&saved); err != nil || !saved {
+		t.Fatal("shorter linked body or original archive lost")
 	}
 	var cover *string
 	if err := pg.admin.QueryRow(context.Background(), `SELECT media_evidence->'editorial_cover'->>'url' FROM `+pg.schema+`.articles WHERE id=$1`, articleID).Scan(&cover); err != nil || cover == nil || *cover != "https://example.test/editorial.jpg" {
@@ -1728,6 +1732,49 @@ func TestProcessorRunPostgresRSSRetainsOnlyFeedMedia(t *testing.T) {
 				}
 			} else if image == nil || *image != "https://example.test/synthetic.jpg" {
 				t.Fatal("custom page image behavior changed")
+			}
+		})
+	}
+}
+
+func TestProcessorPostgresAccessRefusal(t *testing.T) {
+	for _, source := range []string{"rss", "telegram"} {
+		t.Run(source, func(t *testing.T) {
+			pg := newPipelinePG(t, false)
+			const id = int64(908)
+			pg.seedArticle(t, id)
+			if _, err := pg.pool.Exec(t.Context(), `INSERT INTO sources VALUES (1,$1,'Fixture')`, source); err != nil {
+				t.Fatal("source fixture")
+			}
+			if _, err := pg.pool.Exec(t.Context(), `UPDATE articles SET source_id=1,content=$1 WHERE id=$2`, syntheticExtractedArticle, id); err != nil {
+				t.Fatal("body fixture")
+			}
+			extractor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req map[string]any
+				json.NewDecoder(r.Body).Decode(&req)
+				json.NewEncoder(w).Encode(map[string]any{"contract_version": "1", "request_id": req["request_id"], "original_url": req["url"], "outcome": "failed", "error": map[string]any{"code": "native_browser_http_rejected", "upstream_status": 403, "retryable": false}})
+			}))
+			defer extractor.Close()
+			ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req aiEnvelope
+				json.NewDecoder(r.Body).Decode(&req)
+				result := map[string]any{"recorded": true}
+				if req.Operation == "analyze" {
+					if req.Input["content"] != syntheticExtractedArticle {
+						t.Error("wrong analysis body")
+					}
+					result = map[string]any{"summary": "Fixture summary.", "categories": []any{"technology"}, "is_advertisement": false}
+				}
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(analysisResponse(req, result))
+			}))
+			defer ai.Close()
+			if _, err := newIntegrationProcessor(pg, ai.URL, extractor.URL).Run(t.Context(), pg.newRun(t, id)); err != nil {
+				t.Fatal("processing failed")
+			}
+			var ok bool
+			if err := pg.pool.QueryRow(t.Context(), `SELECT processing_state='completed' AND COALESCE(telegram_context->>'source_unverified','false')=$1 FROM articles WHERE id=$2`, fmt.Sprint(source == "telegram"), id).Scan(&ok); err != nil || !ok {
+				t.Fatal("incorrect fallback state")
 			}
 		})
 	}

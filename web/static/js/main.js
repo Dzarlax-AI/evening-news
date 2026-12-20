@@ -227,7 +227,7 @@ window.NewsAggregator = (() => {
     }
 
     function sourceHasError(source) {
-        return source.error_count > 0 || Boolean(source.last_error?.trim());
+        return source.consecutive_failures > 0 || source.degraded === true;
     }
 
     function httpURL(raw) {

@@ -46,6 +46,11 @@ func TestSmartFilterMatchesFrozenPythonCorpus(t *testing.T) {
 				t.Fatalf("invalid or duplicate v1 fixture case %q", fixture.Case)
 			}
 			seen[fixture.Case] = true
+			// Dated briefs intentionally diverge from the frozen Python filter.
+			if fixture.Case == "metadata_month_day_nonextractable" || fixture.Case == "metadata_skip_domain" {
+				fixture.Expected.ShouldProcess = true
+				fixture.Expected.Reason = "Passed all filters (quality: 0.65)"
+			}
 			got, reason := shouldProcess(fixture.Article.Title, fixture.Article.Content, fixture.Article.URL,
 				fixture.Article.SourceType, fixture.Article.AllowExtraction)
 			if got != fixture.Expected.ShouldProcess || reason != fixture.Expected.Reason {
@@ -116,5 +121,11 @@ func TestSmartFilterUnicodeLoweringIsSafeAcrossWorkers(t *testing.T) {
 	close(errors)
 	for err := range errors {
 		t.Error(err)
+	}
+}
+
+func TestBriefDateMetadata(t *testing.T) {
+	if !isMetadataContent("Dec 18, 2026") || isMetadataContent("On Dec 18 the lab published its first model for decoding whale calls.") {
+		t.Fatal("month and day should only reject metadata")
 	}
 }

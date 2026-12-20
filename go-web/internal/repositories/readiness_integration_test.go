@@ -114,7 +114,7 @@ func createReadinessFixture(ctx context.Context, admin *pgxpool.Pool, schema, mi
 		"scheduler_occurrence_receipts", "background_job_executions", "article_ingestion_runs",
 		"article_ingestion_source_runs", "article_processing_runs", "article_processing_items",
 	}
-	articleColumns := "processing_state text, processing_attempts integer, next_attempt_at timestamptz, summary_processed boolean, category_processed boolean, ad_processed boolean"
+	articleColumns := "processing_state text, processing_attempts integer, next_attempt_at timestamptz, summary_processed boolean, category_processed boolean, ad_processed boolean, telegram_context jsonb"
 	jobColumns := "schedule_key text, schedule_revision integer, occurrence_id text, scheduled_for timestamptz, attempt_generation integer"
 	for _, table := range tables {
 		if missing == table {

@@ -43,3 +43,7 @@ replace github.com/Dzarlax-AI/evening-news/go => ../go
 replace github.com/Dzarlax-AI/evening-news/go-tools => ../go-tools
 
 require github.com/Dzarlax-AI/go-ai v0.1.0
+
+require github.com/Dzarlax-AI/evening-news/go/articlelink v0.0.0 // indirect
+
+replace github.com/Dzarlax-AI/evening-news/go/articlelink => ../go/articlelink

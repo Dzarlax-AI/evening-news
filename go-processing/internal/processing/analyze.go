@@ -2,9 +2,10 @@ package processing
 
 import (
 	"math"
-	"net/url"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Dzarlax-AI/evening-news/go/articlelink"
 )
 
 type Category struct {
@@ -93,23 +94,7 @@ func MapCategory(ai string) string {
 	}
 	return "Other"
 }
-func ExtractableURL(raw string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
-		return false
-	}
-	host := strings.ToLower(u.Hostname())
-	for _, d := range []string{"t.me", "telegram.me", "twitter.com", "x.com", "instagram.com", "maps.app.goo.gl", "maps.google.com", "maps.google.ru", "2gis.ru", "2gis.com", "waze.com", "play.google.com", "apps.apple.com"} {
-		if host == d || strings.HasSuffix(host, "."+d) {
-			return false
-		}
-	}
-	p := strings.ToLower(u.Path)
-	if strings.Contains(p, "/maps") && (host == "google.com" || host == "google.ru" || strings.HasSuffix(host, ".google.com") || strings.HasSuffix(host, ".google.ru") || strings.Contains(host, "yandex")) {
-		return false
-	}
-	return true
-}
+func ExtractableURL(raw string) bool { return articlelink.Eligible(raw) }
 func EnforceTextLimit(s string, maxChars int) error {
 	if maxChars < 1 {
 		maxChars = 100000

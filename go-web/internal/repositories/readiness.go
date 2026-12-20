@@ -29,6 +29,7 @@ func (p *Postgres) CheckSchema(ctx context.Context) error {
 	columns := []string{
 		"articles.processing_state", "articles.processing_attempts", "articles.next_attempt_at",
 		"articles.summary_processed", "articles.category_processed", "articles.ad_processed",
+		"articles.telegram_context",
 		"background_jobs.schedule_key", "background_jobs.schedule_revision", "background_jobs.occurrence_id",
 		"background_jobs.scheduled_for", "background_jobs.attempt_generation",
 	}

@@ -56,7 +56,7 @@ func TestPostgresPublicReaderMultiCategoryAndReadPaths(t *testing.T) {
 	ddl := []string{
 		`CREATE TABLE ` + schema + `.sources(id bigint PRIMARY KEY,name text NOT NULL,enabled boolean NOT NULL DEFAULT true,source_type text NOT NULL DEFAULT 'custom')`,
 		`CREATE TABLE ` + schema + `.categories(id bigint PRIMARY KEY,name text NOT NULL,display_name text NOT NULL,color text NOT NULL)`,
-		`CREATE TABLE ` + schema + `.articles(id bigint PRIMARY KEY,source_id bigint,title text NOT NULL,summary text,content text,url text NOT NULL,image_url text,media_evidence jsonb,media_files jsonb,published_at timestamp,fetched_at timestamp,is_advertisement boolean,ad_confidence real,ad_type text,ad_reasoning text,ad_markers jsonb,processing_state text,ad_processed boolean)`,
+		`CREATE TABLE ` + schema + `.articles(id bigint PRIMARY KEY,source_id bigint,title text NOT NULL,summary text,content text,url text NOT NULL,image_url text,media_evidence jsonb,telegram_context jsonb,media_files jsonb,published_at timestamp,fetched_at timestamp,is_advertisement boolean,ad_confidence real,ad_type text,ad_reasoning text,ad_markers jsonb,processing_state text,ad_processed boolean)`,
 		`CREATE TABLE ` + schema + `.article_categories(id bigint PRIMARY KEY,article_id bigint NOT NULL,category_id bigint NOT NULL,confidence real,ai_category text)`,
 		`CREATE TABLE ` + schema + `.article_localizations(article_id bigint,locale text,title text,summary text,status text)`,
 		`CREATE TABLE ` + schema + `.category_localizations(category_id bigint,locale text,display_name text)`,
@@ -248,6 +248,15 @@ func TestPostgresPublicReaderMultiCategoryAndReadPaths(t *testing.T) {
 	testPublicRSSImagePolicy(t, ctx, reader, pool)
 	testPublicExactFeedDuplicatePolicy(t, ctx, reader, pool)
 	testPublicationOrder(t, ctx, reader, pool)
+	if _, err := pool.Exec(ctx, `INSERT INTO sources(id,name,source_type) VALUES(991,'Channel','telegram');
+ INSERT INTO articles(id,source_id,title,url,content,processing_state,telegram_context)
+ VALUES(991,991,'Fixture','https://example.test/story','Wrong body','completed','{"source_unverified":true,"telegram_url":"https://t.me/channel/1","source_text":"First\nSecond"}')`); err != nil {
+		t.Fatal("post fixture")
+	}
+	post, err := reader.Article(ctx, 991, false)
+	if err != nil || post["url"] != "https://t.me/channel/1" || post["content"] != "First\nSecond" || post["source_name"] != "Telegram · Channel" || post["source_unverified"] != true {
+		t.Fatal("post attribution")
+	}
 }
 
 func TestPostgresEditorialDigestStatusDoesNotNeedLegacySummaries(t *testing.T) {
@@ -562,5 +571,15 @@ func testPublicationOrder(t *testing.T, ctx context.Context, reader *Postgres, p
 		if a["id"] == int64(81) {
 			t.Fatal("future date bypassed recency")
 		}
+	}
+}
+
+func TestTelegramPostFallback(t *testing.T) {
+	text, link := telegramPostFallback([]byte(`{"source_text":"Caption","telegram_url":"https://t.me/channel/1"}`))
+	if text != "Caption" || link != "https://t.me/channel/1" {
+		t.Fatal("post projection")
+	}
+	if _, link = telegramPostFallback([]byte(`{"telegram_url":"https://t.me.example/channel/1"}`)); link != "" {
+		t.Fatal("unsafe fallback")
 	}
 }

@@ -310,6 +310,24 @@ func TestPostgresFencedArticleCommitAndQueuePrivilegeBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	conflictArticle := articleForURLs("new alias metadata", conflictCanonicalURL, conflictAliasURL)
+	canonicalRow, lookupErr := findURLDuplicate(ctx, conflictTx, []string{canonicalURL})
+	if lookupErr != nil || canonicalRow == nil {
+		t.Fatal("canonical missing")
+	}
+	if changed, e := updateExisting(ctx, conflictTx, *canonicalRow, refresh); e != nil || changed {
+		t.Fatal("unchanged refresh counted")
+	}
+	longBody, shortBody := "longer accepted article", "brief"
+	refresh.SourceType = "rss"
+	refresh.Content = &longBody
+	if changed, e := updateExisting(ctx, conflictTx, *canonicalRow, refresh); e != nil || !changed {
+		t.Fatal("missing body update")
+	}
+	canonicalRow.Content = longBody
+	refresh.Content = &shortBody
+	if changed, e := updateExisting(ctx, conflictTx, *canonicalRow, refresh); e != nil || changed {
+		t.Fatal("shorter refresh counted")
+	}
 	updatedAlias, updateErr := updateExisting(ctx, conflictTx, aliasRow, conflictArticle)
 	if updateErr != nil || updatedAlias {
 		t.Fatalf("canonical conflict should be a skipped alias update: updated=%v err=%v", updatedAlias, updateErr)
@@ -517,8 +535,8 @@ func setupFenceFixture(ctx context.Context, admin *pgx.Conn, schema, role string
 func TestTelegramContextRetainsOriginalTextAndEvidence(t *testing.T) {
 	article := Article{SourceType: "telegram", RawData: map[string]any{
 		"posted_at": "2026-12-18T10:30:00Z", "source_text": "Synthetic Telegram caption", "has_media": true,
-		"admission_uncertain": false,
-		"external_links":      []any{"https://example.test/story"}, "original_link": "https://example.test/story",
+		"admission_uncertain": false, "choice_reason": "preview", "source_verified": true,
+		"external_links": []any{"https://example.test/story"}, "original_link": "https://example.test/story",
 		"telegram_url": "https://t.me/fixture/42",
 	}}
 	raw := telegramContext(article)
@@ -527,7 +545,7 @@ func TestTelegramContextRetainsOriginalTextAndEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	links, _ := got["external_links"].([]any)
-	if got["posted_at"] != "2026-12-18T10:30:00Z" || got["telegram_url"] != "https://t.me/fixture/42" {
+	if got["choice_reason"] != "preview" || got["source_verified"] != true || got["posted_at"] != "2026-12-18T10:30:00Z" || got["telegram_url"] != "https://t.me/fixture/42" {
 		t.Fatalf("telegram permalink not retained: %#v", got)
 	}
 	for _, bad := range []string{"https://evil.test/fixture/42", "http://t.me/fixture/42", "https://t.me/fixture/42?x=1", "https://t.me/fixture"} {

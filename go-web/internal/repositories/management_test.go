@@ -50,10 +50,11 @@ func TestPostgresManagementSourceCategoryArticleAndSummaryContracts(t *testing.T
 	}
 	defer pool.Close()
 	ddl := []string{
+		`CREATE TABLE article_ingestion_source_runs(run_id serial,source_id integer,state text,saved integer,fetched_at timestamp,error_code text)`,
 		`CREATE TABLE sources(id serial PRIMARY KEY,name varchar(255) NOT NULL,source_type varchar(50) NOT NULL,url text NOT NULL,enabled boolean DEFAULT true,config jsonb DEFAULT '{}'::jsonb,fetch_interval integer DEFAULT 1800,last_fetch timestamp,last_success timestamp,last_error text,error_count integer,created_at timestamp,updated_at timestamp)`,
 		`CREATE TABLE categories(id serial PRIMARY KEY,name varchar(50) NOT NULL UNIQUE,display_name varchar(100) NOT NULL,description text,color varchar(7) DEFAULT '#6c757d',is_local boolean NOT NULL DEFAULT false,created_at timestamp)`,
 		`CREATE TABLE category_localizations(category_id integer NOT NULL REFERENCES categories(id) ON DELETE CASCADE, locale text NOT NULL, display_name text NOT NULL, PRIMARY KEY(category_id,locale))`,
-		`CREATE TABLE articles(id serial PRIMARY KEY,source_id integer REFERENCES sources(id) ON DELETE CASCADE,title text NOT NULL,url text NOT NULL UNIQUE,content text,summary text,image_url text,media_files jsonb DEFAULT '[]'::jsonb,published_at timestamp,fetched_at timestamp DEFAULT timezone('UTC',now()),processed boolean DEFAULT false,summary_processed boolean DEFAULT false,category_processed boolean DEFAULT false,processing_state varchar(20) NOT NULL DEFAULT 'pending',processing_attempts integer NOT NULL DEFAULT 0,next_attempt_at timestamp,last_processing_error text,is_advertisement boolean DEFAULT false,ad_confidence double precision DEFAULT 0,ad_type varchar(50),ad_reasoning text,ad_markers jsonb DEFAULT '[]'::jsonb,ad_processed boolean DEFAULT false)`,
+		`CREATE TABLE articles(id serial PRIMARY KEY,source_id integer REFERENCES sources(id) ON DELETE CASCADE,title text NOT NULL,url text NOT NULL UNIQUE,content text,summary text,image_url text,telegram_context jsonb,media_files jsonb DEFAULT '[]'::jsonb,published_at timestamp,fetched_at timestamp DEFAULT timezone('UTC',now()),processed boolean DEFAULT false,summary_processed boolean DEFAULT false,category_processed boolean DEFAULT false,processing_state varchar(20) NOT NULL DEFAULT 'pending',processing_attempts integer NOT NULL DEFAULT 0,next_attempt_at timestamp,last_processing_error text,is_advertisement boolean DEFAULT false,ad_confidence double precision DEFAULT 0,ad_type varchar(50),ad_reasoning text,ad_markers jsonb DEFAULT '[]'::jsonb,ad_processed boolean DEFAULT false)`,
 		`CREATE TABLE article_categories(id serial PRIMARY KEY,article_id integer NOT NULL REFERENCES articles(id) ON DELETE CASCADE,category_id integer NOT NULL REFERENCES categories(id) ON DELETE CASCADE,confidence double precision DEFAULT 1,ai_category varchar(100),created_at timestamp DEFAULT timezone('UTC',now()),UNIQUE(article_id,category_id))`,
 		`CREATE TABLE category_mapping(id serial PRIMARY KEY,ai_category varchar(100) NOT NULL UNIQUE,fixed_category varchar(50) NOT NULL,confidence_threshold double precision,description text,created_by varchar(100) DEFAULT 'system',usage_count integer DEFAULT 0,last_used timestamp,is_active boolean DEFAULT true,created_at timestamp,updated_at timestamp)`,
 		`CREATE TABLE daily_summaries(id serial PRIMARY KEY,date date NOT NULL,category varchar(100) NOT NULL,summary_text text NOT NULL,articles_count integer NOT NULL,created_at timestamp DEFAULT timezone('UTC',now()),updated_at timestamp)`,
@@ -88,9 +89,18 @@ func TestPostgresManagementSourceCategoryArticleAndSummaryContracts(t *testing.T
 	if _, err = r.CreateSource(ctx, management.SourceCreate{Name: "Fixture Source 2", SourceType: "telegram", URL: "https://fixture.invalid/channel"}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = pool.Exec(ctx, `INSERT INTO article_ingestion_source_runs(source_id,state,saved,fetched_at,error_code) VALUES
+ ($1,'succeeded',1,'2026-12-01',NULL),($1,'succeeded',1,'2026-12-08',NULL),
+ ($1,'failed',0,'2026-12-09','timeout'),($1,'succeeded',0,'2026-12-10',NULL),($1,'succeeded',0,'2026-12-15',NULL)`, sourceID); err != nil {
+		t.Fatal("receipt fixtures")
+	}
 	sources, err := r.Sources(ctx)
 	if err != nil || len(sources["sources"].([]map[string]any)) != 2 {
 		t.Fatalf("sources list: %#v %v", sources, err)
+	}
+	health := sources["sources"].([]map[string]any)[0]
+	if health["degraded"] != true || health["empty_runs"] != 2 || health["consecutive_failures"] != 0 || health["last_failure"] == nil || *health["last_error"].(*string) != "timeout" {
+		t.Fatal("receipt health")
 	}
 	interval := 900
 	updated, err := r.UpdateSource(ctx, sourceID, management.SourceUpdate{UpdateInterval: &interval})
@@ -383,3 +393,12 @@ func jsonRoundTrip(value any, target any) error {
 	return json.Unmarshal(encoded, target)
 }
 func ptrString(v string) *string { return &v }
+
+func TestSourceDegraded(t *testing.T) {
+	now := time.Now()
+	week := now.Add(-7 * 24 * time.Hour)
+	recent := week.Add(time.Minute)
+	if sourceDegraded(2, 0, false, nil, nil) || !sourceDegraded(3, 0, false, nil, nil) || sourceDegraded(0, 12, false, &week, &now) || sourceDegraded(0, 1, true, &recent, &now) || !sourceDegraded(0, 1, true, &week, &now) {
+		t.Fatal("source degradation thresholds")
+	}
+}

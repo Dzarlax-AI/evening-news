@@ -33,3 +33,7 @@ replace github.com/Dzarlax-AI/evening-news/go-worker => ../go-worker
 replace github.com/Dzarlax-AI/evening-news/go-execution => ../go-execution
 
 replace github.com/Dzarlax-AI/evening-news/go-tools => ../go-tools
+
+require github.com/Dzarlax-AI/evening-news/go/articlelink v0.0.0 // indirect
+
+replace github.com/Dzarlax-AI/evening-news/go/articlelink => ../go/articlelink

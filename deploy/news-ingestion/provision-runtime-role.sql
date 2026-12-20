@@ -57,6 +57,11 @@ GRANT SELECT ON :"news_schema".article_ingestion_runs TO news_ingestion_runtime;
 GRANT UPDATE (state, result, error_code, updated_at, finished_at)
 ON :"news_schema".article_ingestion_runs TO news_ingestion_runtime;
 GRANT SELECT, INSERT, UPDATE ON :"news_schema".article_ingestion_source_runs TO news_ingestion_runtime;
+-- Manual installations may provision the web role separately.
+SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='news_web_runtime') AS has_web_role \gset
+\if :has_web_role
+GRANT SELECT (source_id,run_id,state,saved,fetched_at,error_code) ON :"news_schema".article_ingestion_source_runs TO news_web_runtime;
+\endif
 GRANT SELECT, INSERT, UPDATE ON :"news_schema".source_collection_state TO news_ingestion_runtime;
 
 GRANT SELECT (id, source_id, title, source_title, url, content, summary, image_url,

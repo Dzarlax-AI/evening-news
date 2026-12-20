@@ -20,6 +20,7 @@ GRANT SELECT ON news.articles, news.sources, news.categories, news.article_categ
  news.ai_usage_tracking, news.extraction_attempts, news.processing_stats,
  news.background_jobs, news.background_worker_status,
  news.scheduler_occurrence_receipts TO news_web_runtime;
+GRANT SELECT (source_id,run_id,state,saved,fetched_at,error_code) ON news.article_ingestion_source_runs TO news_web_runtime;
 GRANT INSERT, UPDATE, DELETE ON news.sources TO news_web_runtime;
 GRANT INSERT, UPDATE ON news.categories TO news_web_runtime;
 GRANT INSERT, UPDATE, DELETE ON news.category_mapping TO news_web_runtime;
@@ -182,7 +183,7 @@ GRANT SELECT (id, title, source_title, url, content, summary, source_id,
 ON news.articles TO news_processing_runtime;
 GRANT UPDATE (title, content, summary, summary_processed, category_processed, ad_processed,
               is_advertisement, processing_attempts, processing_state, next_attempt_at,
-              last_processing_error, image_url, media_files, media_evidence, ad_confidence, ad_type,
+              last_processing_error, image_url, media_files, media_evidence, telegram_context, ad_confidence, ad_type,
               ad_reasoning, published_at, processed, completed_processing_claim)
 ON news.articles TO news_processing_runtime;
 GRANT SELECT ON news.sources, news.categories, news.category_mapping

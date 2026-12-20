@@ -50,8 +50,6 @@ var (
 	}
 )
 
-var extractionSkipDomains = []string{"t.me", "telegram.me", "twitter.com", "x.com", "instagram.com"}
-
 // shouldProcess ports SmartFilter's local content checks.
 func shouldProcess(title, content, rawURL, sourceType string, allowExtraction bool) (bool, string) {
 	trimmedContent := strings.TrimSpace(content)
@@ -126,16 +124,7 @@ func extractionURLPrefix(rawURL string) bool {
 	return strings.HasPrefix(rawURL, "http://") || strings.HasPrefix(rawURL, "https://")
 }
 
-func hasExtractionSkipDomain(rawURL string) bool {
-	lowerURL := lower(rawURL)
-	for _, domain := range extractionSkipDomains {
-		if strings.Contains(lowerURL, domain) {
-			return true
-		}
-	}
-	return false
-}
-
+func hasExtractionSkipDomain(rawURL string) bool { return !ExtractableURL(rawURL) }
 func isNavigationContent(text string) bool {
 	for _, pattern := range metadataNavPrefix {
 		if pattern.MatchString(text) {
@@ -179,7 +168,7 @@ func isMetadataContent(content string) bool {
 		return false
 	}
 	text := lower(strings.TrimSpace(content))
-	if metadataMinuteRead.MatchString(text) || metadataMonthDay.MatchString(text) || metadataDateRead.MatchString(text) ||
+	if metadataMinuteRead.MatchString(text) || (metadataMonthDay.MatchString(text) && len(strings.Fields(metadataMonthDay.ReplaceAllString(text, " "))) <= 2) || metadataDateRead.MatchString(text) ||
 		matchesPythonWordBoundaryPattern(text, metadataSubscribe) ||
 		containsUnicodeWordPhrase(text, metadataSubscribeRu) ||
 		matchesPythonWordBoundaryPattern(text, metadataShare) ||

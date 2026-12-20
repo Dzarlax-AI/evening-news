@@ -108,7 +108,7 @@ func TestFirstAndConcurrentFeedbackCountsOnce(t *testing.T) {
 		`CREATE TABLE ` + q + `.article_processing_runs(id uuid,job_id uuid,attempt_generation integer,envelope_sha256 text,state text)`,
 		`CREATE TABLE ` + q + `.article_processing_items(run_id uuid,article_id bigint,article_attempt integer,input_fingerprint text,state text)`,
 		`CREATE TABLE ` + q + `.articles(id bigint,processing_attempts integer,url text)`,
-		`CREATE TABLE ` + q + `.extraction_attempts(article_url text,domain text,extraction_strategy text,selector_used text,success boolean,content_length integer,quality_score double precision,extraction_time_ms integer,error_message text)`,
+		`CREATE TABLE ` + q + `.extraction_attempts(article_url text,domain text,extraction_strategy text,selector_used text,success boolean,content_length integer,quality_score double precision,extraction_time_ms integer,error_message text,created_at timestamp NOT NULL)`,
 		`CREATE TABLE ` + q + `.extraction_patterns(domain text,selector_pattern text,extraction_strategy text,success_count integer,failure_count integer,quality_score_avg double precision,content_length_avg integer,discovered_by text,is_stable boolean,consecutive_successes integer,consecutive_failures integer,first_success_at timestamp,last_success_at timestamp,updated_at timestamp,unique(domain,selector_pattern,extraction_strategy))`,
 		`CREATE FUNCTION ` + q + `.fence_article_processing_attempt(uuid,uuid,integer,text,uuid,integer,integer,uuid,timestamp) RETURNS TABLE(run_id uuid,run_state text) LANGUAGE sql AS $$ SELECT id,state FROM ` + q + `.article_processing_runs WHERE id=$1 AND job_id=$2 AND attempt_generation=$3 AND envelope_sha256=$4 FOR UPDATE $$`,
 	} {
