@@ -45,7 +45,7 @@ Paths in this table are relative to the repository root.
 | AI providers, usage and validation | `go-domain/airuntime`, `go-domain/callbacks`; the external go-ai module owns its provider adapter tests |
 | Editorial validation and delivery | `go-editorial/editorial`, `go-domain/digestworkflow`, `go-domain/telegramdelivery`: edition validation, persistence, unknown/partial outcomes and retry behavior |
 | Alerts and terminal events | `go-domain/terminalevents`: terminal/source event contracts and deduplication |
-| Database backups and HTTP restrictions | `go-domain/backup`, `go-domain/webbackend`: streaming, cancellation, worker-mode restrictions and role boundaries |
+| Private HTTP boundary | `go-domain/webbackend` checks authentication, request limits, streaming and cancellation. |
 | Schema bootstrap | `go-domain/migration`, `go-domain/cmd/news-migrate`: one-shot migration and PostgreSQL parity |
 | Worker heartbeat and lifecycle | `go-worker/internal/worker`, `go-background/internal/runtime`, `go-execution`: leases, generations, shutdown and durable execution |
 | Collection and persistence | `go-ingestion/internal/ingest`, `go-ingestion/internal/store`, `go/service`, `go/extractor`: eight-source fixture pipeline and source receipts |

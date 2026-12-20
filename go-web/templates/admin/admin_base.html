@@ -5,95 +5,85 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{template "page-title" .}} — Evening News</title>
-    <script>
-    (() => {
-        try {
-            const theme = localStorage.getItem('theme');
-            if (theme === 'dark' || theme === 'light') document.documentElement.setAttribute(theme + '-mode', '');
-        } catch (_) {}
-    })();
-    </script>
+<script>(function(){var s=null;try{s=localStorage.getItem('theme')}catch(e){}var d=document.documentElement;if(s==='dark'||(!s&&window.matchMedia('(prefers-color-scheme: dark)').matches))d.setAttribute('dark-mode','');else if(s==='light')d.setAttribute('light-mode','')})();</script>
     <link href="{{asset "css/dzarlax.css"}}" rel="stylesheet">
     <link href="{{asset "css/main.css"}}" rel="stylesheet">
     <link href="{{asset "css/admin.css"}}" rel="stylesheet">
     <script src="{{asset "js/admin-csrf.js"}}"></script>
     <script src="{{asset "js/locale.js"}}"></script>
-    <script src="{{asset "js/main.js"}}" defer></script>
-    {{template "admin-extra-css" .}}
+    <script src="{{asset "js/main.js"}}"></script>
 </head>
 <body class="admin-body">
-<div class="admin-shell">
-
-    <!-- ===================== SIDEBAR ===================== -->
-    <aside class="admin-sidenav">
-        <a href="/admin" class="sidenav-brand">
-            <span class="brand-icon">📰</span>
-            <span class="brand-text">
-                Evening News
-            </span>
-        </a>
-
-        <nav class="sidenav-nav" aria-label="Разделы админки">
-            <a href="/admin" class="sidenav-link{{if eq .ActiveMenu "dashboard"}} active{{end}}"{{if eq .ActiveMenu "dashboard"}} aria-current="page"{{end}}>
-                <span class="nav-icon" aria-hidden="true">📊</span>
-                <span>Дашборд</span>
-            </a>
-            <a href="/admin/topics" class="sidenav-link{{if eq .ActiveMenu "topics"}} active{{end}}"{{if eq .ActiveMenu "topics"}} aria-current="page"{{end}}><span class="nav-icon" aria-hidden="true">◌</span><span>Сюжеты</span></a>
-            <a href="/admin/related-feedback" class="sidenav-link{{if eq .ActiveMenu "related-feedback"}} active{{end}}"{{if eq .ActiveMenu "related-feedback"}} aria-current="page"{{end}}><span class="nav-icon" aria-hidden="true">🔗</span><span>Отзывы по связям</span></a>
-            <a href="/admin/sources" class="sidenav-link{{if eq .ActiveMenu "sources"}} active{{end}}"{{if eq .ActiveMenu "sources"}} aria-current="page"{{end}}>
-                <span class="nav-icon" aria-hidden="true">📰</span>
-                <span>Источники</span>
-            </a>
-            <a href="/admin/summaries" class="sidenav-link{{if eq .ActiveMenu "summaries"}} active{{end}}"{{if eq .ActiveMenu "summaries"}} aria-current="page"{{end}}>
-                <span class="nav-icon" aria-hidden="true">📄</span>
-                <span>Сводки</span>
-            </a>
-            <a href="/admin/categories" class="sidenav-link{{if eq .ActiveMenu "categories"}} active{{end}}"{{if eq .ActiveMenu "categories"}} aria-current="page"{{end}}>
-                <span class="nav-icon" aria-hidden="true">🏷️</span>
-                <span>Категории</span>
-            </a>
-            <a href="/admin/stats" class="sidenav-link{{if eq .ActiveMenu "stats"}} active{{end}}"{{if eq .ActiveMenu "stats"}} aria-current="page"{{end}}>
-                <span class="nav-icon" aria-hidden="true">📈</span>
-                <span>Статистика</span>
-            </a>
-            <a href="/admin/backup" class="sidenav-link{{if eq .ActiveMenu "backup"}} active{{end}}"{{if eq .ActiveMenu "backup"}} aria-current="page"{{end}}>
-                <span class="nav-icon" aria-hidden="true">💾</span>
-                <span>{{if .Managed}}Справка по бэкапу{{else}}Резервные копии{{end}}</span>
-            </a>
-            <a href="/admin/settings" class="sidenav-link{{if eq .ActiveMenu "settings"}} active{{end}}"{{if eq .ActiveMenu "settings"}} aria-current="page"{{end}}>
-                <span class="nav-icon" aria-hidden="true">&#9881;&#65039;</span>
-                <span>Настройки</span>
-            </a>
-        </nav>
-
-        <div class="sidenav-bottom">
-            <div class="sidenav-preferences">
-                <span data-language-switch></span>
-                <button id="admin-theme-toggle" class="admin-theme-toggle" type="button" aria-label="Тёмная тема">
-                    <span class="theme-light-icon" aria-hidden="true">☀</span>
-                    <span class="theme-dark-icon" aria-hidden="true">☾</span>
-                </button>
-            </div>
-            <a href="/" target="_blank" rel="noopener noreferrer" class="sidenav-link muted" aria-label="На сайт">
-                <span class="nav-icon" aria-hidden="true">↗</span>
-                <span>На сайт</span>
-            </a>
-        </div>
-    </aside>
-
-    <!-- ==================== CONTENT ==================== -->
-    <div class="admin-content-wrap">
-        <div class="admin-main">
-            {{template "content" .}}
-        </div>
-    </div>
-
+<nav class="navbar" aria-label="Разделы админки">
+<div class="nav-container">
+<div class="nav-brand">
+<a href="/admin/" aria-label="Evening News">
+<img class="brand-logo" src="{{asset "img/logo-64.png"}}" width="28" height="28" alt="">
+<span class="brand-full" aria-hidden="true">Evening News</span>
+</a>
 </div>
+<div class="nav-menu admin-tools">
+<a href="/" target="_blank" rel="noopener noreferrer">На сайт</a>
+<span data-language-switch></span>
+<button type="button" id="admin-theme-toggle" class="nav-icon-btn theme-btn" title="Переключить тему" aria-label="Переключить тему">
+<svg class="theme-moon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+</svg>
+<svg class="theme-sun" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+<circle cx="12" cy="12" r="4"/>
+<path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/>
+</g>
+</svg>
+</button>
+</div>
+<div class="nav-menu admin-sections">
+<a href="/admin/"{{if eq .ActiveMenu "dashboard"}} aria-current="page"{{end}}>Обзор</a>
+<a href="/admin/topics"{{if eq .ActiveMenu "topics" "related-feedback"}} aria-current="page"{{end}}>Сюжеты</a>
+<a href="/admin/summaries"{{if eq .ActiveMenu "summaries"}} aria-current="page"{{end}}>Выпуски</a>
+<a href="/admin/sources"{{if eq .ActiveMenu "sources"}} aria-current="page"{{end}}>Источники</a>
+<a href="/admin/categories"{{if eq .ActiveMenu "categories"}} aria-current="page"{{end}}>Категории</a>
+<a href="/admin/settings"{{if eq .ActiveMenu "settings"}} aria-current="page"{{end}}>Настройки</a>
+</div>
+</div>
+</nav>
+<main class="admin-main">
+    {{if ne .ActiveMenu "dashboard"}}<div id="background-worker-notice" role="status"></div>{{end}}
+    {{template "content" .}}
+</main>
+<div id="admin-notification" role="status" aria-atomic="true"></div>
+<dialog id="action-confirm" aria-labelledby="confirm-message">
+    <form method="dialog" class="stack">
+        <p id="confirm-message"></p>
+        <label hidden><input type="checkbox" id="confirm-option"> <span></span></label>
+        <div class="actions">
+            <button class="btn btn--ghost" value="cancel" autofocus>Отмена</button>
+            <button class="btn btn--primary" value="confirm" id="confirm-accept">Подтвердить</button>
+        </div>
+    </form>
+</dialog>
 {{template "admin-extra-js" .}}
 </body>
 </html>
 {{end}}
 
-{{define "page-title"}}Админка{{end}}
-{{define "admin-extra-css"}}{{end}}
+{{define "page-title"}}{{.Title}}{{end}}
 {{define "admin-extra-js"}}{{end}}
+
+{{define "settings-tabs"}}
+<nav class="admin-tabs" aria-label="Разделы настроек">
+    <a data-tab="schedule" href="/admin/settings#schedule">Расписание</a>
+    {{if .Managed}}<a data-tab="operational" href="/admin/settings#operational">Обработка</a>{{end}}
+    <a data-tab="ai" href="/admin/settings#ai">AI</a>
+    <a data-tab="telegram" href="/admin/settings#telegram">Telegram</a>
+    <a data-tab="viber" href="/admin/settings#viber">Viber</a>
+</nav>
+{{end}}
+
+{{define "story-tabs"}}
+<nav class="admin-tabs" aria-label="Режим просмотра">
+    <a id="topic-editions" href="/admin/topics#editions">Библиотека</a>
+    <a id="topic-ratings" href="/admin/topics#ratings">Оценки</a>
+    <a href="/admin/related-feedback"{{if eq .ActiveMenu "related-feedback"}} aria-current="location"{{end}}>Отзывы по связям</a>
+</nav>
+{{end}}

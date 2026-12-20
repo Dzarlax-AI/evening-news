@@ -66,7 +66,7 @@ func validatePayload(kind string, payload json.RawMessage) (json.RawMessage, err
 		return nil, ErrInvalidPayload
 	}
 	allowed := map[string]map[string]bool{
-		"news_processing": {"schedule_id": true, "scheduled_for": true, "timeout_seconds": true}, "news_digest": {"schedule_id": true, "scheduled_for": true, "run_processing": true, "send_telegram": true, "timeout_seconds": true}, "telegram_digest": {"schedule_id": true, "scheduled_for": true, "timeout_seconds": true}, "backup": {"schedule_id": true, "scheduled_for": true, "timeout_seconds": true}, "reprocess_failed": {"schedule_id": true, "scheduled_for": true, "limit": true, "dry_run": true, "timeout_seconds": true}, "article_reprocess": {"article_ids": true, "force": true, "reextract_media": true}, "summaries_generate": {}, "source_test": {"source_id": true}, "serbian_digest_retry": {"russian_edition_id": true}, "viber_digest_delivery": {"delivery_id": true},
+		"news_processing": {"schedule_id": true, "scheduled_for": true, "timeout_seconds": true}, "news_digest": {"schedule_id": true, "scheduled_for": true, "run_processing": true, "send_telegram": true, "timeout_seconds": true}, "telegram_digest": {"schedule_id": true, "scheduled_for": true, "timeout_seconds": true}, "reprocess_failed": {"schedule_id": true, "scheduled_for": true, "limit": true, "dry_run": true, "timeout_seconds": true}, "article_reprocess": {"article_ids": true, "force": true, "reextract_media": true}, "summaries_generate": {}, "source_test": {"source_id": true}, "serbian_digest_retry": {"russian_edition_id": true}, "viber_digest_delivery": {"delivery_id": true},
 	}[kind]
 	if allowed == nil {
 		return nil, ErrInvalidPayload
@@ -193,7 +193,7 @@ func safeResult(raw json.RawMessage) (json.RawMessage, error) {
 	if !ok || m == nil {
 		return nil, ErrInvalidPayload
 	}
-	allowed := map[string]bool{"status": true, "failure_reason": true, "success": true, "settled": true, "retryable": true, "articles_fetched": true, "articles_processed": true, "articles_summarized": true, "articles_categorized": true, "articles_requeued": true, "articles_rejected": true, "articles_retrying": true, "articles_exhausted": true, "total_candidates": true, "found_candidates": true, "processed": true, "improved": true, "summaries_generated": true, "parts_sent": true, "errors_count": true, "duration_seconds": true, "backup_bytes": true, "requeued_count": true, "dry_run": true, "connection_ok": true, "article_outcomes": true, "article_outcomes_total": true, "article_outcomes_omitted": true}
+	allowed := map[string]bool{"status": true, "failure_reason": true, "success": true, "settled": true, "retryable": true, "articles_fetched": true, "articles_processed": true, "articles_summarized": true, "articles_categorized": true, "articles_requeued": true, "articles_rejected": true, "articles_retrying": true, "articles_exhausted": true, "total_candidates": true, "found_candidates": true, "processed": true, "improved": true, "summaries_generated": true, "parts_sent": true, "errors_count": true, "duration_seconds": true, "requeued_count": true, "dry_run": true, "connection_ok": true, "article_outcomes": true, "article_outcomes_total": true, "article_outcomes_omitted": true}
 	if err := validateArticleOutcomes(m); err != nil {
 		return nil, err
 	}

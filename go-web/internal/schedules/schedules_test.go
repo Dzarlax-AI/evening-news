@@ -73,7 +73,7 @@ func TestSchedulerClientPaginationAndResponseValidation(t *testing.T) {
 		paths = append(paths, r.URL.RequestURI())
 		mu.Unlock()
 		if r.URL.Query().Get("cursor") == "second page&x" {
-			writeScheduleJSON(w, 200, map[string]any{"schedules": []any{scheduleResource("news:backup", "backup", "news-worker", 3)}, "next_cursor": nil})
+			writeScheduleJSON(w, 200, map[string]any{"schedules": []any{scheduleResource("news:reprocess_failed", "reprocess_failed", "news-worker", 3)}, "next_cursor": nil})
 			return
 		}
 		writeScheduleJSON(w, 200, map[string]any{"schedules": []any{scheduleResource("news:news_processing", "news_processing", "news-worker", 1)}, "next_cursor": "second page&x"})
@@ -94,12 +94,12 @@ func TestSchedulerClientPaginationAndResponseValidation(t *testing.T) {
 		t.Fatalf("pagination paths=%v", paths)
 	}
 
-	bad := scheduleResource("news:backup", "backup", "news-worker", 1)
+	bad := scheduleResource("news:reprocess_failed", "reprocess_failed", "news-worker", 1)
 	bad["extra"] = true
 	if err := ValidateScheduleResource(bad); err == nil {
 		t.Fatal("accepted a resource with extra fields")
 	}
-	bad = scheduleResource("news:backup", "backup", "news-worker", 1)
+	bad = scheduleResource("news:reprocess_failed", "reprocess_failed", "news-worker", 1)
 	bad["created_at"] = "2026-10-01T10:00:00+00:00"
 	if err := ValidateScheduleResource(bad); err == nil {
 		t.Fatal("accepted a non-canonical UTC timestamp")
@@ -170,17 +170,22 @@ func (j *jobsReader) Snapshot(_ context.Context, keys []string) (JobsSnapshot, e
 func TestScheduleRootFiltersOwnershipMergesJobsAndPreservesDSTTimestamp(t *testing.T) {
 	resources := []map[string]any{
 		scheduleResource("news:news_processing", "news_processing", "news-worker", 3),
-		scheduleResource("foreign:backup", "backup", "news-worker", 2),
-		scheduleResource("news:backup", "backup", "other-worker", 2),
-		scheduleResource("news:01", "backup", "news-worker", 4),
+		scheduleResource("foreign:reprocess_failed", "reprocess_failed", "news-worker", 2),
+		scheduleResource("news:reprocess_failed", "reprocess_failed", "other-worker", 2),
+		scheduleResource("news:01", "reprocess_failed", "news-worker", 4),
+		scheduleResource("news:backup", "backup", "news-worker", 1),
+		scheduleResource("news:17", "backup", "news-worker", 2),
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/schedules" {
-			if r.URL.Query().Get("cursor") != "" {
-				writeScheduleJSON(w, 200, map[string]any{"schedules": resources[2:], "next_cursor": nil})
-				return
+			switch r.URL.Query().Get("cursor") {
+			case "page-three":
+				writeScheduleJSON(w, 200, map[string]any{"schedules": resources[4:], "next_cursor": nil})
+			case "page-two":
+				writeScheduleJSON(w, 200, map[string]any{"schedules": resources[2:4], "next_cursor": "page-three"})
+			default:
+				writeScheduleJSON(w, 200, map[string]any{"schedules": resources[:2], "next_cursor": "page-two"})
 			}
-			writeScheduleJSON(w, 200, map[string]any{"schedules": resources[:2], "next_cursor": "page-two"})
 			return
 		}
 		http.NotFound(w, r)
@@ -193,6 +198,9 @@ func TestScheduleRootFiltersOwnershipMergesJobsAndPreservesDSTTimestamp(t *testi
 	jobs := &jobsReader{snapshot: JobsSnapshot{Latest: map[string]JobStatus{"news:news_processing": {CreatedAt: &created, FinishedAt: &finished, State: "failed", ErrorCode: "worker_error", Result: map[string]any{"duration_seconds": 12}}}, Running: map[string]bool{"news:news_processing": true}, LastSuccess: map[string]JobStatus{"news:news_processing": {FinishedAt: &successAt}}}}
 	clock := func() time.Time { return time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC) }
 	root := NewRoot(client, jobs, clock)
+	if _, err := root.Create(context.Background(), ScheduleCreateRequest{TaskName: "backup"}); err == nil {
+		t.Fatal("created retired schedule")
+	}
 	result, err := root.Settings(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +230,7 @@ func TestScheduleRootFiltersOwnershipMergesJobsAndPreservesDSTTimestamp(t *testi
 func TestScheduleRootMapsRevisionConflictAndUnknownOwner(t *testing.T) {
 	conflict := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/schedules" {
-			writeScheduleJSON(w, 200, map[string]any{"schedules": []any{scheduleResource("news:backup", "backup", "news-worker", 2)}, "next_cursor": nil})
+			writeScheduleJSON(w, 200, map[string]any{"schedules": []any{scheduleResource("news:reprocess_failed", "reprocess_failed", "news-worker", 2)}, "next_cursor": nil})
 			return
 		}
 		if r.Method == http.MethodPut {
@@ -234,19 +242,19 @@ func TestScheduleRootMapsRevisionConflictAndUnknownOwner(t *testing.T) {
 	defer conflict.Close()
 	client, _ := NewClient(ClientConfig{Endpoint: conflict.URL, Token: "t", AllowHTTP: true, Timeout: time.Second})
 	root := NewRoot(client, nil, nil)
-	_, err := root.Update(context.Background(), "backup", ScheduleUpdateRequest{})
+	_, err := root.Update(context.Background(), "reprocess_failed", ScheduleUpdateRequest{})
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Status != 409 || apiErr.Detail != "Schedule changed concurrently" {
 		t.Fatalf("conflict error=%v", err)
 	}
 
 	unknown := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeScheduleJSON(w, 200, map[string]any{"schedules": []any{scheduleResource("news:backup", "backup", "other-worker", 2)}, "next_cursor": nil})
+		writeScheduleJSON(w, 200, map[string]any{"schedules": []any{scheduleResource("news:reprocess_failed", "reprocess_failed", "other-worker", 2)}, "next_cursor": nil})
 	}))
 	defer unknown.Close()
 	client, _ = NewClient(ClientConfig{Endpoint: unknown.URL, Token: "t", AllowHTTP: true, Timeout: time.Second})
 	root = NewRoot(client, nil, nil)
-	_, err = root.Update(context.Background(), "backup", ScheduleUpdateRequest{})
+	_, err = root.Update(context.Background(), "reprocess_failed", ScheduleUpdateRequest{})
 	if !errors.As(err, &apiErr) || apiErr.Status != 404 {
 		t.Fatalf("unknown owner error=%v", err)
 	}
@@ -267,7 +275,7 @@ func TestScheduleRootReportsUnavailableServiceAndJobsReader(t *testing.T) {
 		t.Fatalf("unavailable service error=%v", err)
 	}
 
-	resource := scheduleResource("news:backup", "backup", "news-worker", 2)
+	resource := scheduleResource("news:reprocess_failed", "reprocess_failed", "news-worker", 2)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeScheduleJSON(w, 200, map[string]any{"schedules": []any{resource}, "next_cursor": nil})
 	}))
@@ -281,7 +289,7 @@ func TestScheduleRootReportsUnavailableServiceAndJobsReader(t *testing.T) {
 }
 
 func TestScheduleRootUpdateRetainsTimezoneAndRevision(t *testing.T) {
-	resource := scheduleResource("news:backup", "backup", "news-worker", 7)
+	resource := scheduleResource("news:reprocess_failed", "reprocess_failed", "news-worker", 7)
 	var putBody map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/v1/schedules" {
@@ -292,7 +300,7 @@ func TestScheduleRootUpdateRetainsTimezoneAndRevision(t *testing.T) {
 			decoder := json.NewDecoder(r.Body)
 			decoder.UseNumber()
 			_ = decoder.Decode(&putBody)
-			updated := scheduleResource("news:backup", "backup", "news-worker", 8)
+			updated := scheduleResource("news:reprocess_failed", "reprocess_failed", "news-worker", 8)
 			updated["calendar"] = putBody["calendar"]
 			updated["enabled"] = putBody["enabled"]
 			updated["payload"] = putBody["payload"]
@@ -305,7 +313,7 @@ func TestScheduleRootUpdateRetainsTimezoneAndRevision(t *testing.T) {
 	client, _ := NewClient(ClientConfig{Endpoint: server.URL, Token: "t", AllowHTTP: true, Timeout: time.Second})
 	root := NewRoot(client, nil, nil)
 	minute := 45
-	result, err := root.Update(context.Background(), "backup", ScheduleUpdateRequest{Minute: &minute})
+	result, err := root.Update(context.Background(), "reprocess_failed", ScheduleUpdateRequest{Minute: &minute})
 	if err != nil {
 		t.Fatal(err)
 	}

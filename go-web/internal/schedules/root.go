@@ -12,7 +12,7 @@ import (
 )
 
 var serviceOperations = map[string]struct{}{
-	"news_processing": {}, "news_digest": {}, "telegram_digest": {}, "backup": {}, "reprocess_failed": {},
+	"news_processing": {}, "news_digest": {}, "telegram_digest": {}, "reprocess_failed": {},
 }
 
 type APIError struct {
@@ -506,7 +506,7 @@ func serviceResourceBody(request any, current map[string]any, taskName string) (
 }
 
 func validatePayload(kind string, payload map[string]any) (map[string]any, error) {
-	allowed := map[string]map[string]bool{"news_processing": {"schedule_id": true, "scheduled_for": true, "timeout_seconds": true}, "news_digest": {"schedule_id": true, "scheduled_for": true, "run_processing": true, "send_telegram": true, "timeout_seconds": true}, "telegram_digest": {"schedule_id": true, "scheduled_for": true, "timeout_seconds": true}, "backup": {"schedule_id": true, "scheduled_for": true, "timeout_seconds": true}, "reprocess_failed": {"schedule_id": true, "scheduled_for": true, "limit": true, "dry_run": true, "timeout_seconds": true}}
+	allowed := map[string]map[string]bool{"news_processing": {"schedule_id": true, "scheduled_for": true, "timeout_seconds": true}, "news_digest": {"schedule_id": true, "scheduled_for": true, "run_processing": true, "send_telegram": true, "timeout_seconds": true}, "telegram_digest": {"schedule_id": true, "scheduled_for": true, "timeout_seconds": true}, "reprocess_failed": {"schedule_id": true, "scheduled_for": true, "limit": true, "dry_run": true, "timeout_seconds": true}}
 	fields, ok := allowed[kind]
 	if !ok {
 		return nil, errors.New("unsupported operation")

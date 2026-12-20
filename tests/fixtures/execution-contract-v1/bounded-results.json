@@ -25,11 +25,6 @@
     "expected":{"status":"success","success":true,"parts_sent":2,"duration_seconds":0.75}
   },
   {
-    "kind":"backup",
-    "input":{"status":"success","backup_bytes":1536,"duration_seconds":0.4},
-    "expected":{"status":"success","backup_bytes":1536,"duration_seconds":0.4}
-  },
-  {
     "kind":"reprocess_failed",
     "input":{"status":"dry_run","processed":4,"improved":1,"errors":["fixture error"]},
     "expected":{"status":"dry_run","errors_count":1,"articles_processed":4,"processed":4,"improved":1,"dry_run":true}

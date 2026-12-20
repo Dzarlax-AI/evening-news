@@ -50,7 +50,7 @@
     const td = document.createElement('td');
     td.className = 'related-feedback-article';
     const link = document.createElement('a');
-    link.href = sr ? `/sr/article/${id}` : `/article/${id}`;
+    link.href = `/article/${id}?locale=ru`;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.textContent = title || `#${id}`;
@@ -75,6 +75,8 @@
     activeRequest = controller;
 
     statusEl.textContent = sr ? 'Učitavanje…' : 'Загрузка…';
+    emptyEl.hidden = tableEl.hidden = true;
+    prevBtn.hidden = nextBtn.hidden = retryBtn.hidden = true;
     prevBtn.disabled = true;
     nextBtn.disabled = true;
     retryBtn.disabled = true;
@@ -90,7 +92,8 @@
       const data = await response.json() as RelatedFeedbackResponse;
       if (controller.signal.aborted) return;
 
-      const items = Array.isArray(data?.items) ? data.items : [];
+      if (!Array.isArray(data?.items)) throw Error('Invalid feedback');
+      const items = data.items;
       const total = typeof data?.total === 'number' ? data.total : items.length;
 
       retryBtn.hidden = true;
@@ -98,7 +101,7 @@
       if (items.length === 0) {
         tableEl.hidden = true;
         emptyEl.hidden = total !== 0;
-        statusEl.textContent = sr ? `Ukupno prijava: ${total}` : `Всего отзывов: ${total}`;
+        statusEl.textContent = total === 0 ? '' : (sr ? 'Nema više prijava.' : 'Больше отзывов нет.');
       } else {
         emptyEl.hidden = true;
         for (const item of items) {
@@ -113,9 +116,12 @@
 
           const scoreTd = document.createElement('td');
           scoreTd.className = 'related-feedback-score';
-          scoreTd.textContent = typeof item.similarity_score === 'number' ? item.similarity_score.toFixed(3) : '—';
+          scoreTd.textContent = typeof item.similarity_score === 'number' ? Math.round(item.similarity_score * 100) + ' %' : '—';
           tr.append(scoreTd);
 
+          Array.from(tr.cells).forEach((cell, index) => {
+            cell.dataset.label = tableEl.tHead!.rows[0].cells[index].textContent || '';
+          });
           bodyEl.append(tr);
         }
         tableEl.hidden = false;
@@ -126,6 +132,7 @@
           : `Показано ${from}–${to} из ${total}`;
       }
 
+      prevBtn.hidden = nextBtn.hidden = !offset && items.length >= total;
       prevBtn.disabled = offset <= 0;
       nextBtn.disabled = offset + items.length >= total;
     } catch (err) {

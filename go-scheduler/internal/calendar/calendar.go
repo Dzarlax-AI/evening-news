@@ -56,7 +56,11 @@ func Validate(s model.Calendar) error {
 	return nil
 }
 
-func ValidateResource(key, target, operation string, payload map[string]any, targets map[string]model.Target) error {
+func Retired(target, operation string) bool {
+	return target == "news-worker" && operation == "backup"
+}
+
+func ValidateResource(key, target, operation string, enabled bool, payload map[string]any, targets map[string]model.Target) error {
 	if !keyPattern.MatchString(key) {
 		return errors.New("invalid schedule key")
 	}
@@ -66,7 +70,7 @@ func ValidateResource(key, target, operation string, payload map[string]any, tar
 	if _, ok := targets[target]; !ok {
 		return errors.New("unknown target alias")
 	}
-	if !operationPattern.MatchString(operation) {
+	if !operationPattern.MatchString(operation) || (enabled && Retired(target, operation)) {
 		return errors.New("invalid operation")
 	}
 	if payload == nil {

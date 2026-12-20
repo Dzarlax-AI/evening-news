@@ -22,7 +22,6 @@ import (
 	"github.com/Dzarlax-AI/evening-news/go-domain/airuntime"
 	"github.com/Dzarlax-AI/evening-news/go-domain/apnspush"
 	"github.com/Dzarlax-AI/evening-news/go-domain/authority"
-	"github.com/Dzarlax-AI/evening-news/go-domain/backup"
 	"github.com/Dzarlax-AI/evening-news/go-domain/callbacks"
 	"github.com/Dzarlax-AI/evening-news/go-domain/credentialstore"
 	"github.com/Dzarlax-AI/evening-news/go-domain/digestworkflow"
@@ -70,11 +69,9 @@ func poolBudgetFrom(get func(string) string) (int32, error) {
 		return 0, errors.New("invalid database budget")
 	}
 	if size+overflow > 15 {
-		return 14, nil
+		return 15, nil
 	}
-	// pg_dump opens one connection outside pgx. Keep it inside the original
-	// total budget even while the singleton guard occupies a pool connection.
-	return int32(size + overflow - 1), nil
+	return int32(size + overflow), nil
 }
 
 type requests struct {
@@ -258,9 +255,6 @@ func run() error {
 		return errors.New("domain identity unavailable")
 	}
 	ops := domainops.New(appCtx, jobToken, instance, guard, execution, pool, runtime)
-	backupService := backup.New(".", config.DatabaseURL)
-	backupService.Managed = source.managed
-	ops.Backup = backupService
 	mediaService := media.New()
 	mediaService.MaxBytes = mediaLimit
 	ops.Media = mediaService
@@ -341,7 +335,7 @@ func run() error {
 		web.RuntimeConfiguration(w, r)
 	})
 	mux.Handle("/internal/v1/job-configuration", jobConfigurationHandler{pool: pool, guard: guard, token: jobToken})
-	mux.Handle("/internal/web/v1/", webbackend.Boundary{Token: source.get("WEB_BACKEND_TOKEN"), Worker: worker, Next: web.Handler()})
+	mux.Handle("/internal/web/v1/", webbackend.Boundary{Token: source.get("WEB_BACKEND_TOKEN"), Next: web.Handler()})
 	terminal := terminalevents.New(jobToken, pool, guard, execution, func(ctx context.Context, title, message string) bool {
 		result, err := runtime.SendServiceTest(ctx, "🚨 <b>"+title+"</b>\n\n"+message)
 		return err == nil && result.State == telegramdelivery.Sent

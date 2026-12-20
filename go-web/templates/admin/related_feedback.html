@@ -1,10 +1,11 @@
 {{define "page-title"}}Отзывы по связям{{end}}
 {{define "content"}}
 <header class="admin-page-header">
-    <h1>Отзывы по связям</h1>
-    <div id="related-feedback-status" class="topics-status" role="status">Загрузка…</div>
+    <h1>Сюжеты</h1>
 </header>
-<section class="card" aria-label="Список отзывов по связанным новостям">
+{{template "story-tabs" .}}
+<div id="related-feedback-status" class="topics-status" role="status">Загрузка…</div>
+<section aria-label="Список отзывов по связанным новостям">
     <div class="related-feedback-wrap">
         <table class="related-feedback-table" id="related-feedback-table" hidden>
             <thead>

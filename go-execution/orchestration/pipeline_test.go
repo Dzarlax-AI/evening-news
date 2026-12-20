@@ -284,8 +284,6 @@ func domainResult(op string, input json.RawMessage) any {
 		return map[string]any{"success": true, "parts_sent": 2, "parts_total": 2, "rich_message": false}
 	case "source_test":
 		return map[string]any{"success": false}
-	case "backup":
-		return map[string]any{"backup_bytes": 1234}
 	case "stats_publish":
 		return map[string]any{"published": true}
 	case "media_refresh":
@@ -379,7 +377,6 @@ func TestPipelineAllJobKindsAndOrdering(t *testing.T) {
 		{"telegram_digest", `{}`, []string{"summary_status", "summaries_generate", "digest_prepare", "digest_publish"}},
 		{"summaries_generate", `{}`, []string{"summaries_generate"}},
 		{"serbian_digest_retry", `{"russian_edition_id":"10000000-0000-4000-8000-000000000001"}`, []string{"serbian_digest_retry"}},
-		{"backup", `{}`, []string{"backup"}},
 		{"reprocess_failed", `{"limit":20,"dry_run":true}`, []string{"processing"}},
 		{"article_reprocess", `{"article_ids":[2,1],"force":true,"reextract_media":true}`, []string{"media_refresh", "media_refresh", "processing"}},
 		{"source_test", `{"source_id":7}`, []string{"source_test"}},
@@ -502,7 +499,7 @@ func TestDomainLostAckReconcilesWithoutResend(t *testing.T) {
 	sum := sha256.Sum256(raw)
 	fp := hex.EncodeToString(sum[:])
 	_ = fp
-	result, err := d.Execute(context.Background(), testFence(), "backup", "backup", map[string]any{})
+	result, err := d.Execute(context.Background(), testFence(), "summary_status", "summary_status", map[string]any{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,7 +521,7 @@ func TestDomainRetriesConfirmed429WithoutReceiptLookup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := d.Execute(context.Background(), testFence(), "backup", "backup", map[string]any{})
+	result, err := d.Execute(context.Background(), testFence(), "summary_status", "summary_status", map[string]any{})
 	if err != nil || len(result) == 0 {
 		t.Fatalf("confirmed 429 retry failed: result=%s err=%v", result, err)
 	}
@@ -545,7 +542,7 @@ func TestDomainRepeated429WaitHonorsContextCancellation(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	_, err = d.Execute(ctx, testFence(), "backup", "backup", map[string]any{})
+	_, err = d.Execute(ctx, testFence(), "summary_status", "summary_status", map[string]any{})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("result=%v want context deadline exceeded", err)
 	}
@@ -566,7 +563,7 @@ func TestDomainLostAckRejectsMismatchedSucceededReceipt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = d.Execute(context.Background(), testFence(), "backup", "backup", map[string]any{})
+			_, err = d.Execute(context.Background(), testFence(), "summary_status", "summary_status", map[string]any{})
 			if err == nil {
 				t.Fatalf("mismatched succeeded receipt after lost POST acknowledgement was accepted (%s)", field)
 			}
@@ -615,7 +612,7 @@ func TestDomainRejectsForeignReceiptAndInstancePin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = d.ExecutePinned(ctx, testFence(), "50000000-0000-4000-8000-000000000005", "backup", "backup", map[string]any{}); err == nil {
+	if _, err = d.ExecutePinned(ctx, testFence(), "50000000-0000-4000-8000-000000000005", "summary_status", "summary_status", map[string]any{}); err == nil {
 		t.Fatal("expected 404/unknown operation")
 	}
 	if status.DomainInstanceID != testInstance {
@@ -649,7 +646,7 @@ func TestDomainOperationIDWireVector(t *testing.T) {
 	if got != fixture.OperationID {
 		t.Fatalf("operation id vector changed: %s", got)
 	}
-	if got == operationUUID(testFence(), "backup", "other") || got == operationUUID(testFence(), "stats_publish", "backup") {
+	if got == operationUUID(testFence(), "summary_status", "other") || got == operationUUID(testFence(), "stats_publish", "summary_status") {
 		t.Fatal("logical operation identity was not included in operation id")
 	}
 }
@@ -692,7 +689,7 @@ func TestDomainRejectsForeignOperationReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = d.Execute(context.Background(), testFence(), "backup", "backup", map[string]any{})
+	_, err = d.Execute(context.Background(), testFence(), "summary_status", "summary_status", map[string]any{})
 	if err == nil {
 		t.Fatal("foreign receipt accepted")
 	}
@@ -878,7 +875,10 @@ func TestDomainPollingCancellationDoesNotResubmit(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { _, e := d.Execute(ctx, testFence(), "backup", "backup", map[string]any{}); done <- e }()
+	go func() {
+		_, e := d.Execute(ctx, testFence(), "summary_status", "summary_status", map[string]any{})
+		done <- e
+	}()
 	time.Sleep(40 * time.Millisecond)
 	cancel()
 	err = <-done

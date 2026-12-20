@@ -138,7 +138,10 @@ func TestGenericAlertSuppression(t *testing.T) {
 		{"news_digest", "failed", "failure", true, true},
 		{"telegram_digest", "failed", "failure", false, false},
 		{"telegram_digest", "failed", "failure", true, true},
-		{"backup", "failed", "failure", true, false},
+		{"source_test", "failed", "failure", true, false},
+		{"backup", "failed", "failure", true, true},
+		{"backup", "failed", "failure", false, true},
+		{"backup", "succeeded", "recovery", false, true},
 	} {
 		if got := suppressGenericAlert(tc.kind, tc.state, tc.notification, tc.watchdog); got != tc.want {
 			t.Errorf("%s/%s %s watchdog=%v got %v", tc.kind, tc.state, tc.notification, tc.watchdog, got)

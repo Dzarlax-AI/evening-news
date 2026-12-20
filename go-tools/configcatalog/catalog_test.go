@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -41,6 +42,14 @@ func discover(root string) (map[string][]string, error) {
 			return err
 		}
 		if d.IsDir() {
+			// A local preview is not shipped. Keep scanning it if any of
+			// its files enter the index or Git metadata is unavailable.
+			if path == filepath.Join(root, "go-web", "cmd", "zz-adminpreview") {
+				tracked, err := exec.Command("git", "-C", path, "ls-files", "--", ".").Output()
+				if err == nil && len(tracked) == 0 {
+					return filepath.SkipDir
+				}
+			}
 			if path != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "archive" || d.Name() == "vendor" || d.Name() == "node_modules") {
 				return filepath.SkipDir
 			}

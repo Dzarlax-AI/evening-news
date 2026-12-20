@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -18,12 +17,11 @@ import (
 
 type Boundary struct {
 	Token           string
-	Worker          bool
 	Next            http.Handler
 	timeoutOverride time.Duration
 }
 
-// deadlineWriter streams responses without buffering the backup archive. Once
+// deadlineWriter streams responses without buffering the entire body. Once
 // the deadline wins, late handler writes are rejected and cannot race a 504.
 type deadlineWriter struct {
 	mu               sync.Mutex
@@ -119,26 +117,9 @@ func (b Boundary) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reject(w, 401, "Unauthorized")
 		return
 	}
-	if b.Worker && r.Method == http.MethodPost {
-		switch r.URL.Path {
-		case "/internal/web/v1/backups/upload":
-			reject(w, 409, "Backup uploads are disabled in worker mode; use offline maintenance with the worker stopped.")
-			return
-		case "/internal/web/v1/backups/cleanup":
-			reject(w, 409, "Backup cleanup is disabled in worker mode; use offline maintenance with the worker stopped.")
-			return
-		case "/internal/web/v1/backups/restore":
-			reject(w, 409, "Restore is disabled in worker mode; stop the worker and use offline maintenance.")
-			return
-		}
-	}
-	upload := r.Method == http.MethodPost && r.URL.Path == "/internal/web/v1/backups/upload"
 	limit := int64(64 * 1024)
 	timeout := 70 * time.Second
-	if upload {
-		limit = 64*1024*1024 + 64*1024
-		timeout = 120 * time.Second
-	} else if r.Method == http.MethodGet {
+	if r.Method == http.MethodGet {
 		timeout = 120 * time.Second
 	}
 	if b.timeoutOverride > 0 {
@@ -168,44 +149,18 @@ func (b Boundary) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	r = r.WithContext(ctx)
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(timeout))
-	if upload {
-		temp, err := os.CreateTemp("", "news-private-upload-*")
-		if err != nil {
-			reject(w, 500, "Request body is unavailable")
-			return
+	data, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if err != nil {
+		if timedOut(err, ctx) {
+			reject(w, 504, timeoutDetail(r.Method))
 		}
-		name := temp.Name()
-		defer func() { temp.Close(); os.Remove(name) }()
-		n, err := io.CopyBuffer(temp, io.LimitReader(r.Body, limit+1), make([]byte, 64*1024))
-		if err != nil {
-			if timedOut(err, ctx) {
-				reject(w, 504, timeoutDetail(r.Method))
-			}
-			return
-		}
-		if n > limit {
-			reject(w, 413, "Request body exceeds limit")
-			return
-		}
-		if _, err = temp.Seek(0, io.SeekStart); err != nil {
-			reject(w, 500, "Request body is unavailable")
-			return
-		}
-		r.Body = io.NopCloser(temp)
-	} else {
-		data, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
-		if err != nil {
-			if timedOut(err, ctx) {
-				reject(w, 504, timeoutDetail(r.Method))
-			}
-			return
-		}
-		if int64(len(data)) > limit {
-			reject(w, 413, "Request body exceeds limit")
-			return
-		}
-		r.Body = io.NopCloser(bytes.NewReader(data))
+		return
 	}
+	if int64(len(data)) > limit {
+		reject(w, 413, "Request body exceeds limit")
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(data))
 	// The body has been fully captured. Leaving the socket read deadline in
 	// place can cancel an otherwise active request while its handler runs.
 	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
@@ -240,7 +195,7 @@ func (b Boundary) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			output.expired = true
 			output.mu.Unlock()
 		}
-		// Keep the outer request tracker and upload staging alive until the
+		// Keep the outer request tracker alive until the
 		// handler actually exits, including when it ignores cancellation.
 		<-done
 	}

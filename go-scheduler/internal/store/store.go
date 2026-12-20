@@ -25,6 +25,7 @@ import (
 var (
 	ErrNotFound               = errors.New("not found")
 	ErrConflict               = errors.New("revision conflict")
+	ErrRetiredKey             = errors.New("schedule key has an outstanding retired occurrence")
 	ErrImportConflict         = errors.New("import conflict")
 	ErrImportPaused           = errors.New("import requires pause")
 	ErrLeaseLost              = errors.New("dispatch lease lost")
@@ -192,11 +193,27 @@ func (s *Store) ListSchedules(ctx context.Context, limit int, cursor string) ([]
 	return result, next, nil
 }
 
+// The unique outbox slot survives schedule deletion. Never discard an old
+// occurrence or acknowledge it on behalf of the consumer to free that slot.
+func (s *Store) checkScheduleKey(ctx context.Context, tx pgx.Tx, key, target, operation string) error {
+	if calendar.Retired(target, operation) {
+		return nil
+	}
+	var occupied bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+s.outbox+` WHERE schedule_key=$1 AND status<>'accepted' AND `+retiredOperation+`)`, key).Scan(&occupied); err != nil {
+		return err
+	}
+	if occupied {
+		return ErrRetiredKey
+	}
+	return nil
+}
+
 func (s *Store) PutSchedule(ctx context.Context, key string, mutation model.Mutation, targets map[string]model.Target, now time.Time) (model.Schedule, bool, error) {
 	if err := calendar.Validate(mutation.Calendar); err != nil {
 		return model.Schedule{}, false, err
 	}
-	if err := calendar.ValidateResource(key, mutation.Target, mutation.Operation, mutation.Payload, targets); err != nil {
+	if err := calendar.ValidateResource(key, mutation.Target, mutation.Operation, mutation.Enabled, mutation.Payload, targets); err != nil {
 		return model.Schedule{}, false, err
 	}
 	var next *time.Time
@@ -230,6 +247,9 @@ func (s *Store) PutSchedule(ctx context.Context, key string, mutation model.Muta
 			}
 			return model.Schedule{}, false, err
 		}
+		if err := s.checkScheduleKey(ctx, tx, key, mutation.Target, mutation.Operation); err != nil {
+			return model.Schedule{}, false, err
+		}
 		if err := tx.Commit(ctx); err != nil {
 			return model.Schedule{}, false, err
 		}
@@ -241,6 +261,12 @@ func (s *Store) PutSchedule(ctx context.Context, key string, mutation model.Muta
 	}
 	if mutation.ExpectedRevision != current.Revision {
 		return model.Schedule{}, false, ErrConflict
+	}
+	// An operator may still disable a definition repurposed before upgrade.
+	if mutation.Enabled || current.Target != mutation.Target || current.Operation != mutation.Operation {
+		if err := s.checkScheduleKey(ctx, tx, key, mutation.Target, mutation.Operation); err != nil {
+			return model.Schedule{}, false, err
+		}
 	}
 	same, err := sameConfig(ctx, tx, s.schedules, current, mutation)
 	if err != nil {
@@ -354,7 +380,7 @@ func (s *Store) Import(ctx context.Context, expectedControl int64, items []Impor
 		if err := calendar.Validate(item.Calendar); err != nil {
 			return ImportResult{}, err
 		}
-		if err := calendar.ValidateResource(item.Key, item.Target, item.Operation, item.Payload, targets); err != nil {
+		if err := calendar.ValidateResource(item.Key, item.Target, item.Operation, item.Enabled, item.Payload, targets); err != nil {
 			return ImportResult{}, err
 		}
 		if !item.Enabled && item.NextDueAt != nil {
@@ -386,6 +412,9 @@ func (s *Store) Import(ctx context.Context, expectedControl int64, items []Impor
 	result := ImportResult{ControlRevision: control.Revision, Created: []string{}, Unchanged: []string{}}
 	for _, item := range items {
 		current, readErr := scanSchedule(tx.QueryRow(ctx, `SELECT schedule_key,revision,enabled,calendar,target_alias,operation,payload,next_due_at,created_at,updated_at FROM `+s.schedules+` WHERE schedule_key=$1 FOR UPDATE`, item.Key))
+		if err := s.checkScheduleKey(ctx, tx, item.Key, item.Target, item.Operation); err != nil {
+			return ImportResult{}, err
+		}
 		if errors.Is(readErr, pgx.ErrNoRows) {
 			cal, _ := json.Marshal(item.Calendar)
 			payload, _ := json.Marshal(item.Payload)
@@ -424,6 +453,12 @@ type Claimed struct {
 	Attempt     int
 }
 
+// Retired News schedules and their unacknowledged occurrences remain in
+// storage. Exclude them before pagination, capacity checks and lease selection.
+// Other consumers may still use the same opaque operation name.
+const retiredOperation = `(target_alias='news-worker' AND operation='backup')`
+const activeOperation = `NOT ` + retiredOperation
+
 func (s *Store) GenerateDue(ctx context.Context, now time.Time, limit, maxOutbox int) (int, error) {
 	now = now.UTC().Truncate(time.Microsecond)
 	tx, err := s.Pool.Begin(ctx)
@@ -447,7 +482,7 @@ func (s *Store) GenerateDue(ctx context.Context, now time.Time, limit, maxOutbox
 	}
 	availableAt = availableAt.UTC().Truncate(time.Microsecond)
 	var outstanding int64
-	if err = tx.QueryRow(ctx, `SELECT count(*) FROM `+s.outbox+` WHERE status<>'accepted'`).Scan(&outstanding); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM `+s.outbox+` WHERE `+activeOperation+` AND status<>'accepted'`).Scan(&outstanding); err != nil {
 		return 0, err
 	}
 	if outstanding >= int64(maxOutbox) {
@@ -459,7 +494,7 @@ func (s *Store) GenerateDue(ctx context.Context, now time.Time, limit, maxOutbox
 	if free := maxOutbox - int(outstanding); limit > free {
 		limit = free
 	}
-	rows, err := tx.Query(ctx, `SELECT s.schedule_key,s.revision,s.calendar,s.target_alias,s.operation,s.payload,s.next_due_at FROM `+s.schedules+` s WHERE s.enabled AND s.next_due_at IS NOT NULL AND s.next_due_at<=$1 AND NOT EXISTS (SELECT 1 FROM `+s.outbox+` o WHERE o.schedule_key=s.schedule_key AND o.status<>'accepted') ORDER BY s.next_due_at,s.schedule_key LIMIT $2 FOR UPDATE OF s SKIP LOCKED`, now.UTC(), limit)
+	rows, err := tx.Query(ctx, `SELECT s.schedule_key,s.revision,s.calendar,s.target_alias,s.operation,s.payload,s.next_due_at FROM `+s.schedules+` s WHERE `+activeOperation+` AND s.enabled AND s.next_due_at IS NOT NULL AND s.next_due_at<=$1 AND NOT EXISTS (SELECT 1 FROM `+s.outbox+` o WHERE o.schedule_key=s.schedule_key AND o.status<>'accepted') ORDER BY s.next_due_at,s.schedule_key LIMIT $2 FOR UPDATE OF s SKIP LOCKED`, now.UTC(), limit)
 	if err != nil {
 		return 0, err
 	}
@@ -537,7 +572,7 @@ func (s *Store) Claim(ctx context.Context, _ time.Time, lease time.Duration, lim
 		return nil, err
 	}
 	dbNow = dbNow.UTC().Truncate(time.Microsecond)
-	rows, err := tx.Query(ctx, `SELECT occurrence_id::text,schedule_key,schedule_revision,scheduled_for,target_alias,operation,payload,attempts FROM `+s.outbox+` WHERE ((status='pending' AND available_at<=$1) OR (status='leased' AND lease_until<=$1)) ORDER BY available_at,created_at,occurrence_id LIMIT $2 FOR UPDATE SKIP LOCKED`, dbNow, limit)
+	rows, err := tx.Query(ctx, `SELECT occurrence_id::text,schedule_key,schedule_revision,scheduled_for,target_alias,operation,payload,attempts FROM `+s.outbox+` WHERE `+activeOperation+` AND ((status='pending' AND available_at<=$1) OR (status='leased' AND lease_until<=$1)) ORDER BY available_at,created_at,occurrence_id LIMIT $2 FOR UPDATE SKIP LOCKED`, dbNow, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -643,12 +678,16 @@ func (s *Store) RetryBlocked(ctx context.Context, id string, now time.Time) (str
 	}
 	defer tx.Rollback(ctx)
 	var status string
-	err = tx.QueryRow(ctx, `SELECT status FROM `+s.outbox+` WHERE occurrence_id=$1::uuid FOR UPDATE`, id).Scan(&status)
+	var active bool
+	err = tx.QueryRow(ctx, `SELECT status, `+activeOperation+` FROM `+s.outbox+` WHERE occurrence_id=$1::uuid FOR UPDATE`, id).Scan(&status, &active)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrOccurrenceNotFound
 	}
 	if err != nil {
 		return "", err
+	}
+	if !active {
+		return status, ErrOccurrenceNotRetryable
 	}
 	switch status {
 	case "accepted":
@@ -689,7 +728,7 @@ type Status struct {
 
 func (s *Store) GetStatus(ctx context.Context) (Status, error) {
 	var st Status
-	err := s.Pool.QueryRow(ctx, `SELECT c.paused,c.revision,ss.last_tick_at,ss.last_dispatch_at,(SELECT count(*) FROM `+s.outbox+` WHERE status<>'accepted') FROM `+s.control+` c CROSS JOIN `+s.state+` ss WHERE c.id=1 AND ss.id=1`).Scan(&st.Paused, &st.ControlRevision, &st.LastTickAt, &st.LastDispatchAt, &st.PendingOutbox)
+	err := s.Pool.QueryRow(ctx, `SELECT c.paused,c.revision,ss.last_tick_at,ss.last_dispatch_at,(SELECT count(*) FROM `+s.outbox+` WHERE `+activeOperation+` AND status<>'accepted') FROM `+s.control+` c CROSS JOIN `+s.state+` ss WHERE c.id=1 AND ss.id=1`).Scan(&st.Paused, &st.ControlRevision, &st.LastTickAt, &st.LastDispatchAt, &st.PendingOutbox)
 	return st, err
 }
 

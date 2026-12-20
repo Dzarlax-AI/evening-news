@@ -34,7 +34,7 @@ type ManagementConfig struct {
 type managementHandler struct{ cfg ManagementConfig }
 
 // RegisterManagement registers only completed command/query routes. Heavy provider-backed
-// analysis, backup, telegram settings and other unowned APIs remain unregistered.
+// analysis, telegram settings and other unowned APIs remain unregistered.
 func RegisterManagement(mux *http.ServeMux, cfg ManagementConfig) {
 	h := &managementHandler{cfg: cfg}
 	admin := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, RequireAPIAdmin(cfg.Auth, fn)) }
@@ -73,8 +73,6 @@ func RegisterManagement(mux *http.ServeMux, cfg ManagementConfig) {
 	admin("GET /api/v1/summaries/{summaryID}", h.summary)
 	admin("POST /api/v1/summaries/generate", h.generateSummaries)
 	admin("GET /api/v1/jobs/{jobID}", h.job)
-	admin("POST /api/v1/backup", h.createBackup)
-	admin("POST /api/v1/backup/sync", h.createBackup)
 	admin("POST /api/v1/telegram/send-digest", h.sendDigest)
 	admin("GET /api/v1/telegram/settings", h.telegramSettings)
 	admin("POST /api/v1/telegram/settings", h.updateTelegramSettings)
@@ -172,11 +170,6 @@ func (h *managementHandler) approveAIMapping(w http.ResponseWriter, r *http.Requ
 	}
 	in := management.MappingRequest{AICategory: request.AICategory, FixedCategory: request.ApprovedFixedCategory, ConfidenceThreshold: request.ConfidenceThreshold, Description: request.Description}
 	h.run(w, r, 200, func(ctx context.Context) (any, error) { return h.cfg.Service.ApproveAIMapping(ctx, in) })
-}
-func (h *managementHandler) createBackup(w http.ResponseWriter, r *http.Request) {
-	h.enqueue(w, r, func(ctx context.Context, key string) (any, error) {
-		return h.cfg.Service.EnqueueJob(ctx, "backup", map[string]any{}, key)
-	})
 }
 func (h *managementHandler) sendDigest(w http.ResponseWriter, r *http.Request) {
 	h.enqueue(w, r, func(ctx context.Context, key string) (any, error) {

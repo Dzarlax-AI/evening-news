@@ -40,9 +40,9 @@ Machine-readable OpenAPI 3.1 description: [`go-scheduler-openapi.yaml`](go-sched
 
 Calendar `type` is one of `daily`, `weekly`, `hourly`, or `interval`; `timezone` must be a valid IANA TZ database name. `weekdays` uses ISO values 1=Monday through 7=Sunday, is optional for `daily` and `hourly`, required and non-empty for `weekly`, and forbidden for `interval`. `daily` requires `hour` (0–23) and `minute` (0–59); `weekly` requires the same; `hourly` requires `minute` (0–59); `interval` requires `interval_minutes` (1–1440). Fields not applicable to the chosen type are rejected. Weekday arrays must contain unique integers in ascending order.
 
-`operation` is an opaque consumer-defined string matching `[A-Za-z0-9][A-Za-z0-9._:-]{0,127}`. Scheduler validates structure and limits only; it does not whitelist domain operations or interpret payload fields. `target_alias` must exist in the service's startup allowlist.
+`operation` is an opaque consumer-defined string matching `[A-Za-z0-9][A-Za-z0-9._:-]{0,127}`. The scheduler validates structure and limits without interpreting payload fields. `target_alias` must exist in the service's startup allowlist.
 
-For the existing News consumer, the operation names are `news_processing`, `news_digest`, `telegram_digest`, `backup`, and `reprocess_failed`. These are examples of opaque values, not a scheduler allowlist. Payload fields for that consumer follow its own validation; examples include `news_digest` with `run_processing` and `send_telegram` booleans, or `reprocess_failed` with `limit` (1–100) and `dry_run` boolean. The scheduler does not validate those fields.
+For the existing News consumer, the operation names are `news_processing`, `news_digest`, `telegram_digest`, and `reprocess_failed`. The scheduler treats operation names as opaque except for the [retired News operation](go-scheduler.md#retired-backup-schedules), which it accepts only when disabled for the News target. PUT and import reject activation with `422 invalid_schedule`. Other targets retain opaque operation names. Payload fields for that consumer follow its own validation; examples include `news_digest` with `run_processing` and `send_telegram` booleans, or `reprocess_failed` with `limit` (1–100) and `dry_run` boolean. The scheduler does not validate those fields.
 
 ## CRUD endpoints
 
@@ -93,7 +93,7 @@ Emergency pause state, body `{"expected_revision":<integer>,"paused":true}`. Ini
 
 ### `GET /v1/status`
 
-Returns `200` with `{"paused":<boolean>,"control_revision":<integer>,"last_tick_at":"<RFC3339Nano UTC or null>","last_dispatch_at":"<RFC3339Nano UTC or null>","pending_outbox":<non-negative integer>}`. `pending_outbox` counts every non-accepted row, including pending, leased, and blocked. This is an authenticated operational status endpoint. It reports scheduler acceptance/dispatch state, never consumer execution success.
+Returns `200` with `{"paused":<boolean>,"control_revision":<integer>,"last_tick_at":"<RFC3339Nano UTC or null>","last_dispatch_at":"<RFC3339Nano UTC or null>","pending_outbox":<non-negative integer>}`. `pending_outbox` counts pending, leased and blocked occurrences except those of the retired News operation. This is an authenticated operational status endpoint. It reports scheduler acceptance/dispatch state, never consumer execution success.
 
 ### Health
 
@@ -111,7 +111,8 @@ Unauthenticated build metadata returns `200` `{"version":"1","build_id":"<id>"}`
 - `409 revision_conflict`: expected revision does not match current state.
 - `409 import_requires_pause`: import attempted while scheduling is not paused.
 - `409 import_conflict`: one or more imported keys conflict with existing configuration.
-- `409 occurrence_not_retryable`: accepted occurrence cannot be explicitly replayed.
+- `409 retired_schedule_key` means an unaccepted retired occurrence holds the unique slot for this key. Use a fresh key for a replacement, including after a delete. This applies to PUT and import. An existing definition can still be disabled in place with its current target and operation.
+- `409 occurrence_not_retryable` prevents replay of accepted or retired occurrences.
 - `404 occurrence_not_found`: occurrence does not exist.
 - `405 method_not_allowed`: method is unsupported for the route.
 - `404 not_found`: route does not exist.
@@ -164,7 +165,7 @@ At startup the service requires `SCHEDULER_DATABASE_URL` using PostgreSQL `postg
 
 `SCHEDULER_TARGET_ALIASES` is a comma-separated, unique list of aliases matching `[a-z0-9][a-z0-9-]{0,62}`. For each alias, the service reads `SCHEDULER_TARGET_<ALIAS_WITH_HYPHENS_REPLACED_BY_UNDERSCORES>_URL` and `_TOKEN` from process environment. URLs must be absolute URLs without userinfo or fragments. HTTPS is required by default. Static HTTP targets are allowed only when `SCHEDULER_ALLOW_HTTP_TARGETS=true`, for private fixture/deployment networks; user-supplied URLs remain forbidden. Redirect following is always disabled. The target token is sent only to that alias's configured origin. These values are never part of schedule resources or logs. The service does not resolve user-controlled hosts, execute commands, or make requests to URLs from payloads.
 
-`SCHEDULER_MAX_OUTBOX` bounds all non-accepted occurrences (pending, leased, and blocked), defaults to 10000, and accepts 100–100000. When full, occurrence creation stops without advancing due schedules; dispatch of existing work may continue to free capacity. A persisted invalid calendar causes that generation transaction to fail closed, without creating an occurrence or advancing any schedule; readiness remains false until the data is corrected.
+`SCHEDULER_MAX_OUTBOX` bounds the same non-accepted occurrences counted by `pending_outbox`, defaults to 10000, and accepts 100–100000. When full, occurrence creation stops without advancing due schedules; dispatch of existing work may continue to free capacity. A persisted invalid calendar causes that generation transaction to fail closed, without creating an occurrence or advancing any schedule; readiness remains false until the data is corrected.
 
 The database login is provisioned externally with privileges only on the scheduler schema. Startup migrations create/use tables only in that schema and fail on an invalid identifier or insufficient privileges. Credentials are read from environment, excluded from errors/logs, and never returned by status or health endpoints.
 
@@ -207,7 +208,7 @@ Authenticated, bounded inventory for rollback and operations. Query parameters: 
 
 ### `POST /v1/occurrences/{occurrence_id}/retry`
 
-Operator action for a blocked delivery after its target configuration or receiver has been corrected. Requires the scheduler API bearer token and an empty JSON object body `{}`. For `blocked`, transitions the same occurrence and unchanged envelope to `pending` with `available_at` set to now; attempt history is retained. For `pending` or `leased`, returns `200` `{"occurrence_id":"<uuid>","status":"<current status>"}` without changing state. For `accepted`, returns `409` `occurrence_not_retryable`; accepted work is never replayed. Unknown occurrence returns `404` `occurrence_not_found`.
+Operator action for a blocked delivery after its target configuration or receiver has been corrected. Retired News occurrences in any state return `409` `occurrence_not_retryable`. Requires the scheduler API bearer token and an empty JSON object body `{}`. For `blocked`, transitions the same occurrence and unchanged envelope to `pending` with `available_at` set to now; attempt history is retained. For `pending` or `leased`, returns `200` `{"occurrence_id":"<uuid>","status":"<current status>"}` without changing state. For `accepted`, returns `409` `occurrence_not_retryable`; accepted work is never replayed. Unknown occurrence returns `404` `occurrence_not_found`.
 
 ## Calendar compatibility
 

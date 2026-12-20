@@ -16,8 +16,6 @@ interface JevCredentialMetadata { provider: string; revision: number; configured
   let busy = false;
   const render = (): void => {
     badge.textContent = metadata ? (metadata.configured ? text('Ключ настроен', 'Ključ je podešen') : text('Ключ не настроен', 'Ključ nije podešen')) : text('Статус неизвестен', 'Status nije poznat');
-    badge.classList.toggle('tg-status-ok', Boolean(metadata?.configured));
-    badge.classList.toggle('tg-status-unknown', !metadata?.configured);
     save.disabled = busy || !metadata; remove.disabled = busy || !metadata?.configured; refresh.disabled = busy;
   };
   async function load(): Promise<boolean> {
@@ -52,7 +50,9 @@ interface JevCredentialMetadata { provider: string; revision: number; configured
     } finally { busy = false; render(); }
   }
   el<HTMLFormElement>('jev-form').addEventListener('submit', event => { event.preventDefault(); void update('PUT'); });
-  remove.addEventListener('click', () => { void update('DELETE'); });
+  remove.addEventListener('click', async () => {
+    if (await window.NewsAggregator.confirmAction(text('Удалить ключ TypeSafe Jev?', 'Obrisati ključ za TypeSafe Jev?'))) void update('DELETE');
+  });
   refresh.addEventListener('click', () => { void load(); });
-  void load();
+  root.addEventListener('toggle', () => { void load(); }, {once: true});
 })();

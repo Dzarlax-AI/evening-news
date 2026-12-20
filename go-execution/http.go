@@ -378,7 +378,7 @@ func defaultTimeout(kind string) int {
 	switch kind {
 	case "telegram_digest":
 		return 600
-	case "backup", "reprocess_failed":
+	case "reprocess_failed":
 		return 1800
 	case "source_test":
 		return 300

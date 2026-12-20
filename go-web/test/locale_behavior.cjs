@@ -8,7 +8,9 @@ const path = require('node:path');
   const buttons=[]; let confirmed = 0, navigated = '';
   const host = {dataset:{}, classList:{add(){}}, setAttribute(){}, append(el){buttons.push(el);}};
   class Element { constructor(editable=false){this.editable=editable;} matches(){return this.editable;} closest(){return null;} }
+  const fields = [];
   const document = {
+    querySelectorAll: () => fields,
     documentElement:{lang:'sr-Latn'}, cookie:'',
     addEventListener(name, fn){(listeners[name] ||= []).push(fn);},
     querySelector(selector){return selector === '[data-language-switch]' ? host : null;},
@@ -32,13 +34,22 @@ const path = require('node:path');
   assert.match(other.detail,/fixture_code/);
   assert.doesNotMatch(window.presentError(new Error('raw network error')),/raw network error/);
   for(const fn of listeners.DOMContentLoaded) fn();
-  for(const fn of listeners.input) fn({target:new Element(true)});
+  const field = Object.assign(new Element(true), {type:'text', value:'original'});
+  const form = {querySelectorAll: () => [field]};
+  fields.push(field, Object.assign(new Element(true), {type:'checkbox',checked:false,defaultChecked:false}));
+  window.acceptForm(form);
+  field.value = 'draft';
+  window.NewsAggregator = {confirmAction: async message => {assert.match(message, /nesačuvane/); confirmed++;return false;}};
   assert.deepEqual(buttons.map(b=>b.textContent),['RU','SR']);
   assert.equal(buttons[1].className,'lang-btn active');
   assert.equal(buttons[1].attrs['aria-pressed'],'true');
   buttons[1].events.click();assert.equal(confirmed,0);
-  buttons[0].events.click();
+  await buttons[0].events.click();
   assert.equal(confirmed,1);assert.equal(navigated,'');assert.equal(document.cookie,'');
+  window.acceptForm(form);
+  await buttons[0].events.click();
+  assert.equal(confirmed, 1);assert.match(navigated, /locale=ru/);
+  fields.length = 0;
   const pairedButtons=[]; let pairedNavigation = '', missingAlerts = 0;
   const pairedListeners = {};
   const pairedHost = {dataset:{editionSwitch:'true',localeRu:'/digest/2026-10-26?edition=ru-id&locale=ru',localeSr:'/digest/2026-10-26?edition=sr-id&locale=sr-Latn'},classList:{add(){}},setAttribute(){},append(el){pairedButtons.push(el);}};
@@ -77,36 +88,54 @@ const path = require('node:path');
   assert.equal(switchNavigation,'https://example.test/search?q=x');
   assert.match(switchDocument.cookie,/news_locale=ru/);
   const settings = fs.readFileSync(path.join(__dirname, '../templates/admin/settings.html'), 'utf8');
-  const tabCode = settings.slice(settings.indexOf('function switchSettingsTab('), settings.indexOf('let operationalSettings'));
+  const script = settings.match(/<script>([\s\S]*?)<\/script>/)[1];
   for (const readable of [true, false]) {
-    const tabs = ['telegram', 'ai'];
-    const panels = Object.fromEntries(tabs.map(name => ['settings-tab-' + name, { style: {} }]));
-    let init;
+    const tabs = ['schedule', 'telegram', 'ai', 'operational', 'viber'];
+    const panels = Object.fromEntries(tabs.map(name => ['settings-tab-' + name, {id:'settings-tab-' + name}]));
+    let init, onHash;
     const called = [];
+    const location = {hash: ''};
     const settingsContext = vm.createContext({
       document: {
+        documentElement: {lang:'ru'},
         addEventListener(name, fn) { if (name === 'DOMContentLoaded') init = fn; },
-        getElementById(id) { return panels[id]; },
+        getElementById(id) { return id.startsWith('settings-tab-') ? panels[id] : {addEventListener(){}}; },
         querySelectorAll(selector) { return selector === '.settings-panel' ? Object.values(panels) : []; },
       },
+      window: {addEventListener(name, fn) { if (name === 'hashchange') onHash = fn; }},
+      location,
+      history: {replaceState(_, title, hash) { location.hash = hash; }},
       localStorage: {
         getItem() {
           if (!readable) throw new Error('Storage is disabled');
           return 'ai';
         },
         setItem() { throw new Error('Storage quota exceeded'); },
-      },
-      managedSettings: true,
+      }
+    });
+    vm.runInContext(script, settingsContext);
+    Object.assign(settingsContext, {
       tgLoadSettings: () => called.push('telegram'),
       schLoadAll: () => called.push('schedule'),
       aiLoad: () => called.push('ai'),
       operationalLoad: () => called.push('operational'),
     });
-    vm.runInContext(tabCode, settingsContext);
     init();
-    assert.deepEqual(called, ['telegram', 'schedule', 'ai', 'operational']);
-    assert.equal(panels[readable ? 'settings-tab-ai' : 'settings-tab-telegram'].style.display, 'block');
-    vm.runInContext("switchSettingsTab('ai')", settingsContext);
-    assert.equal(panels['settings-tab-ai'].style.display, 'block');
+    const first = readable ? 'ai' : 'schedule';
+    assert.equal(location.hash, '#' + first);
+    assert.deepEqual(called, [first]);
+    assert.equal(panels['settings-tab-' + first].hidden, false);
+    location.hash = '#telegram';
+    onHash();
+    assert.equal(panels['settings-tab-telegram'].hidden, false);
+    assert.equal(panels['settings-tab-' + first].hidden, true);
+    location.hash = '#operational';
+    onHash();
+    location.hash = '#telegram';
+    onHash();
+    assert.deepEqual(called, [first, 'telegram', 'operational'], 'explicit hashes take priority and preserve unsaved fields');
+    location.hash = '#missing';
+    onHash();
+    assert.equal(panels['settings-tab-schedule'].hidden, false);
   }
 })().catch(error=>{console.error(error);process.exit(1);});

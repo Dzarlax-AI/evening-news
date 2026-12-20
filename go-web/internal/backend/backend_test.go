@@ -7,9 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -101,7 +99,6 @@ func TestEveryTypedOperationMatchesRegisteredPrivateExecutorRoute(t *testing.T) 
 	tests := []struct {
 		name, method, path, body string
 		call                     func(*Client) error
-		multipart                bool
 	}{
 		{name: "analyze categories", method: http.MethodPost, path: "/categories/ai-category-analysis",
 			body: `{"limit":3,"include_examples":true,"confidence_threshold":0.7}`,
@@ -117,33 +114,6 @@ func TestEveryTypedOperationMatchesRegisteredPrivateExecutorRoute(t *testing.T) 
 			call: func(c *Client) error { _, err := c.TestTelegram(context.Background()); return err }},
 		{name: "telegram settings updated", method: http.MethodPost, path: "/telegram/settings-updated", body: `{}`,
 			call: func(c *Client) error { return c.TelegramSettingsUpdated(context.Background()) }},
-		{name: "backup list", method: http.MethodGet, path: "/backups",
-			call: func(c *Client) error { _, err := c.ListBackups(context.Background()); return err }},
-		{name: "backup download", method: http.MethodGet, path: "/backups/fixture.tar.gz",
-			call: func(c *Client) error {
-				d, err := c.DownloadBackup(context.Background(), "fixture.tar.gz")
-				if err == nil {
-					err = d.Body.Close()
-				}
-				return err
-			}},
-		{name: "backup upload", method: http.MethodPost, path: "/backups/upload", multipart: true,
-			call: func(c *Client) error {
-				_, err := c.UploadBackup(context.Background(), "fixture.tar.gz", strings.NewReader("archive"), int64(len("archive")))
-				return err
-			}},
-		{name: "backup restore", method: http.MethodPost, path: "/backups/restore", body: `{"filename":"fixture.tar.gz"}`,
-			call: func(c *Client) error { _, err := c.RestoreBackup(context.Background(), "fixture.tar.gz"); return err }},
-		{name: "backup cleanup", method: http.MethodPost, path: "/backups/cleanup", body: `{"keep_count":2}`,
-			call: func(c *Client) error { _, err := c.CleanupBackups(context.Background(), 2); return err }},
-		{name: "backup schedule get", method: http.MethodGet, path: "/backups/schedule",
-			call: func(c *Client) error { _, err := c.BackupSchedule(context.Background()); return err }},
-		{name: "backup schedule update", method: http.MethodPut, path: "/backups/schedule",
-			body: `{"enabled":true,"frequency":"daily","time":"02:00","keep_count":5}`,
-			call: func(c *Client) error {
-				_, err := c.UpdateBackupSchedule(context.Background(), BackupScheduleRequest{Enabled: true, Frequency: "daily", Time: "02:00", KeepCount: 5})
-				return err
-			}},
 		{name: "process monitor", method: http.MethodGet, path: "/system/process-monitor",
 			call: func(c *Client) error { _, err := c.ProcessMonitor(context.Background()); return err }},
 		{name: "process cleanup", method: http.MethodPost, path: "/system/process-monitor/cleanup", body: `{}`,
@@ -167,33 +137,18 @@ func TestEveryTypedOperationMatchesRegisteredPrivateExecutorRoute(t *testing.T) 
 				if got := req.Header.Get("Authorization"); got != "Bearer private-token" {
 					t.Errorf("authorization = %q", got)
 				}
-				if tc.multipart {
-					if !strings.HasPrefix(req.Header.Get("Content-Type"), "multipart/form-data; boundary=") {
-						t.Errorf("upload Content-Type = %q", req.Header.Get("Content-Type"))
-					}
-					var data []byte
-					data, readErr := io.ReadAll(req.Body)
-					if readErr != nil || !strings.Contains(string(data), `name="file"`) || !strings.Contains(string(data), "fixture.tar.gz") || !strings.Contains(string(data), "archive") {
-						t.Errorf("upload body invalid (read error %v)", readErr)
-					}
-				} else {
-					var data []byte
-					var readErr error
-					if req.Body != nil {
-						data, readErr = io.ReadAll(req.Body)
-					}
-					if readErr != nil {
-						t.Errorf("read request body: %v", readErr)
-					}
-					if string(data) != tc.body {
-						t.Errorf("request body = %q, want %q", data, tc.body)
-					}
+				var data []byte
+				var readErr error
+				if req.Body != nil {
+					data, readErr = io.ReadAll(req.Body)
+				}
+				if readErr != nil {
+					t.Errorf("read request body: %v", readErr)
+				}
+				if string(data) != tc.body {
+					t.Errorf("request body = %q, want %q", data, tc.body)
 				}
 				resp := response(http.StatusOK, `{"success":true}`)
-				if tc.name == "backup download" {
-					resp = response(http.StatusOK, "archive")
-					resp.ContentLength = int64(len("archive"))
-				}
 				return resp, nil
 			})
 			if err := tc.call(client); err != nil {
@@ -289,15 +244,15 @@ func TestClientDoesNotFollowRedirectsOrRetry(t *testing.T) {
 	}
 }
 
-func TestClientBoundsJSONAndPreservesRestoreConflictStatus(t *testing.T) {
+func TestClientBoundsJSONAndPreservesNotImplementedStatus(t *testing.T) {
 	client, err := NewClient(Config{BaseURL: "http://backend.internal", Token: "token"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	client.http.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
-		return response(http.StatusNotImplemented, `{"detail":"restore is not implemented"}`), nil
+		return response(http.StatusNotImplemented, `{"detail":"operation is not implemented"}`), nil
 	})
-	_, err = client.RestoreBackup(context.Background(), "backup.tar.gz")
+	_, err = client.RunMigrations(context.Background())
 	apiErr, ok := err.(*APIError)
 	if !ok || apiErr.Status != http.StatusNotImplemented {
 		t.Fatalf("error=%#v", err)
@@ -306,79 +261,14 @@ func TestClientBoundsJSONAndPreservesRestoreConflictStatus(t *testing.T) {
 	client.http.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return response(http.StatusOK, strings.Repeat("x", maxJSONResponse+1)), nil
 	})
-	_, err = client.ListBackups(context.Background())
+	_, err = client.ProcessMonitor(context.Background())
 	apiErr, ok = err.(*APIError)
 	if !ok || apiErr.Status != http.StatusBadGateway {
 		t.Fatalf("error=%#v", err)
 	}
 }
 
-func TestUploadStreamsMultipartWithBound(t *testing.T) {
-	client, err := NewClient(Config{BaseURL: "http://backend.internal", Token: "token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	client.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if !strings.HasPrefix(req.Header.Get("Content-Type"), "multipart/form-data; boundary=") {
-			t.Errorf("content type = %q", req.Header.Get("Content-Type"))
-		}
-		body, readErr := io.ReadAll(req.Body)
-		if readErr != nil {
-			t.Fatal(readErr)
-		}
-		if !strings.Contains(string(body), "name=\"file\"") || !strings.Contains(string(body), "test.tar.gz") || !strings.Contains(string(body), "archive bytes") {
-			t.Errorf("multipart body missing expected form data")
-		}
-		return response(http.StatusOK, `{"success":true}`), nil
-	})
-	got, err := client.UploadBackup(context.Background(), "test.tar.gz", strings.NewReader("archive bytes"), 13)
-	if err != nil || !json.Valid(got) {
-		t.Fatalf("result=%s err=%v", got, err)
-	}
-}
-
-func TestCanceledUploadStopsWithoutRetry(t *testing.T) {
-	client, err := NewClient(Config{BaseURL: "http://backend.internal", Token: "token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var calls atomic.Int32
-	started := make(chan struct{})
-	client.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		calls.Add(1)
-		var buf [64]byte
-		_, _ = req.Body.Read(buf[:])
-		close(started)
-		<-req.Context().Done()
-		return nil, req.Context().Err()
-	})
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		_, err := client.UploadBackup(ctx, "test.tar.gz", strings.NewReader("archive-data"), 12)
-		done <- err
-	}()
-	select {
-	case <-started:
-	case <-time.After(2 * time.Second):
-		cancel()
-		t.Fatal("backend request did not start")
-	}
-	cancel()
-	select {
-	case err := <-done:
-		if !errors.Is(err, ErrUnavailable) {
-			t.Fatalf("error = %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("canceled upload did not stop")
-	}
-	if calls.Load() != 1 {
-		t.Fatalf("expected one request, got %d", calls.Load())
-	}
-}
-
-func TestClientRequiresTokenAndSafeFilename(t *testing.T) {
+func TestClientRequiresTokenAndOrigin(t *testing.T) {
 	for _, base := range []string{"http://backend.internal/internal/web/v1", "http://backend.internal/%2e", "http://backend.internal?token=secret"} {
 		if _, err := NewClient(Config{BaseURL: base, Token: "t"}); err == nil {
 			t.Fatalf("expected non-origin backend URL to fail closed")
@@ -386,22 +276,6 @@ func TestClientRequiresTokenAndSafeFilename(t *testing.T) {
 	}
 	if _, err := NewClient(Config{BaseURL: "http://127.0.0.1:8000"}); err == nil {
 		t.Fatal("expected absent token to fail closed")
-	}
-	client, err := NewClient(Config{BaseURL: "http://127.0.0.1:8000", Token: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.DownloadBackup(context.Background(), "../secret.tar.gz"); err == nil {
-		t.Fatal("expected traversal rejection")
-	}
-}
-
-func TestUploadLimit(t *testing.T) {
-	client, _ := NewClient(Config{BaseURL: "http://127.0.0.1:8000", Token: "t"})
-	_, err := client.UploadBackup(context.Background(), "large.tar.gz", strings.NewReader("x"), MaxBackupBytes+1)
-	apiErr, ok := err.(*APIError)
-	if !ok || apiErr.Status != http.StatusRequestEntityTooLarge {
-		t.Fatalf("error = %#v", err)
 	}
 }
 

@@ -32,7 +32,7 @@ VERTICAL_FAILURE_REASONS = {
 VERTICAL_STAGES = {
     "web_auth_and_source_crud", "source_collection_and_selector_learning",
     "idle_and_active_shutdown", "default_digest", "lease_loss_and_unknown_delivery",
-    "rate_limit_delivery", "partial_delivery_replay", "backup_strict_restore", "image_identity",
+    "rate_limit_delivery", "partial_delivery_replay", "image_identity",
 }
 
 

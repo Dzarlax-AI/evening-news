@@ -57,11 +57,12 @@
   let listRequest: AbortController | undefined;
   let detailRequest: AbortController | undefined;
 
-  function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = ''): HTMLElementTagNameMap[K] {
-    const element = document.createElement(tag);
-    element.textContent = text;
-    element.className = className;
-    return element;
+  const {el: node, button: action} = window.NewsAggregator;
+
+  function detailError(panel: HTMLElement, retry: () => void) {
+    window.NewsAggregator.loadError(panel, retry);
+    panel.querySelector('button')?.focus({preventScroll: true});
+    panel.scrollIntoView({block: 'nearest'});
   }
 
   const date = (value?: string) => value ? new Date(value).toLocaleString(locale) : '—';
@@ -120,7 +121,7 @@
     status.textContent = loading;
     list.replaceChildren();
     list.setAttribute('aria-busy', 'true');
-    detail.replaceChildren(node('p', sr ? 'Izaberite temu.' : 'Выберите сюжет.', 'topics-empty'));
+    detail.replaceChildren(node('p', sr ? 'Izaberite priču.' : 'Выберите сюжет.', 'topics-empty'));
     detail.removeAttribute('aria-busy');
     prev.disabled = true;
     next.disabled = true;
@@ -148,7 +149,7 @@
       next.disabled = count < pageSize;
     } catch (_) {
       if (request.signal.aborted) return;
-      status.textContent = sr ? 'Učitavanje tema nije uspelo. Pokušajte ponovo.' : 'Не удалось загрузить сюжеты. Попробуйте ещё раз.';
+      window.NewsAggregator.loadError(status, load);
     } finally {
       if (!request.signal.aborted) {
         prev.disabled = offset === 0;
@@ -170,7 +171,7 @@
       if (request.signal.aborted) return;
       const topic = data.topics[0];
       if (!topic) {
-        detail.replaceChildren(node('p', sr ? 'Tema nije pronađena.' : 'Сюжет не найден.', 'topics-empty'));
+        detail.replaceChildren(node('p', sr ? 'Priča nije pronađena.' : 'Сюжет не найден.', 'topics-empty'));
         return;
       }
       const heading = node('h2', topic.title);
@@ -198,7 +199,7 @@
       }
     } catch (_) {
       if (!request.signal.aborted) {
-        detail.replaceChildren(node('p', sr ? 'Učitavanje hronologije nije uspelo.' : 'Не удалось загрузить историю.', 'topics-empty'));
+        detailError(detail, () => show(id, button));
       }
     } finally {
       if (!request.signal.aborted) detail.removeAttribute('aria-busy');
@@ -352,7 +353,7 @@
     const archive = 'counts' in data ? data : undefined;
     const cutoff = Math.min(instant(data.ends_at), Date.now());
     const lag = Math.max(0, Math.round((cutoff - instant(data.through)) / 60000));
-    const money = (amount: number, digits = 4) => Number.isFinite(amount) ? '$' + amount.toFixed(digits) : '—';
+    const money = window.NewsAggregator.formatUSD;
     const indicators = [
       [tr('Начало · Белград', 'Početak · Beograd'), moment(data.started_at)],
       [tr('Окончание · Белград', 'Kraj · Beograd'), moment(data.ends_at)],
@@ -364,7 +365,7 @@
     ];
     if (libraryMode && data.confirmed_usd !== undefined && data.reserved_usd !== undefined) {
       indicators.push([tr('Подтверждено', 'Potvrđeno'), money(data.confirmed_usd)],
-        [tr('В резерве', 'Rezervisano'), money(data.reserved_usd, 9)]);
+        [tr('В резерве', 'Rezervisano'), money(data.reserved_usd)]);
     }
     stats.replaceChildren();
     for (const [label, value] of indicators) {
@@ -391,7 +392,7 @@
   }
 
   const groupLabels = {
-    ready: tr('Сюжеты', 'Teme'),
+    ready: tr('Сюжеты', 'Priče'),
     revived: tr('Возобновившиеся', 'Ponovo aktivne'),
     forming: tr('Формируются', 'U nastajanju'),
     review: tr('На проверке', 'Za proveru'),
@@ -497,7 +498,7 @@
       const row = node('div', '', 'topics-entry');
       row.append(node('strong', item?.title || '№ ' + link.article_id));
       if (link.revived) row.append(node('span', revived, 'topic-state'));
-      if (link.event_date) row.append(node('div', tr('Дата события · ', 'Datum događaja · ') + link.event_date, 'topics-meta'));
+      if (link.event_date) row.append(node('div', tr('Дата события · ', 'Datum događaja · ') + displayDay(link.event_date), 'topics-meta'));
       row.append(node('p', link.reason), source(item || { id: link.article_id, title: '' }));
       if (link.evidence) row.append(node('blockquote', link.evidence));
       if (link.anchors?.length) row.append(node('div', link.anchors.join(' · '), 'topics-meta'));
@@ -508,7 +509,7 @@
       }
       if (link.related) {
         const target = linkedStories.find(s => s.id === link.related);
-        row.append(node('div', tr('Связанный сюжет', 'Povezana tema')), linkStory(target || { id: link.related, title: '' }));
+        row.append(node('div', tr('Связанный сюжет', 'Povezana priča')), linkStory(target || { id: link.related, title: '' }));
       }
       if (link.confirmed) row.append(node('div', tr('Связь подтверждена', 'Veza je potvrđena'), 'topics-meta'));
       if (data.state === 'finished' && data.current_run && !libraryFilters.has('as_of') && story.revision && (link.can_confirm || link.can_detach)) {
@@ -519,7 +520,7 @@
           const button = node('button', text, 'btn btn--secondary');
           button.type = 'button';
           button.addEventListener('click', async () => {
-            if (reviewPending || library !== data || !window.confirm(text + '?')) return;
+            if (reviewPending || library !== data || !await window.NewsAggregator.confirmAction(text + '?') || library !== data) return;
             reviewPending = true;
             actions.querySelectorAll('button').forEach(b => b.disabled = true);
             result.textContent = loading;
@@ -576,7 +577,7 @@
       }
     }
     const target = related.find(t => t.id === story.merged_into);
-    if (target) pilotDetail.append(node('p', tr('Основной сюжет', 'Glavna tema')), linkStory(target));
+    if (target) pilotDetail.append(node('p', tr('Основной сюжет', 'Glavna priča')), linkStory(target));
     const select = node('select', '', 'admin-input');
     const label = node('label', tr('Редакция · Белград', 'Izdanje · Beograd'), 'pilot-edition');
     versions.forEach((v, i) => select.prepend(new Option('№ ' + (i + 1) + ' · ' + moment(v.at), String(i))));
@@ -600,7 +601,7 @@
           tr('На момент редакции', 'U trenutku izdanja')), node('p', edition.status));
         content.append(node('p', edition.intro, 'pilot-intro'), status);
         if (edition.issues?.length) {
-          content.append(node('h3', tr('Вопросы по сюжету', 'Pitanja o temi')));
+          content.append(node('h3', tr('Вопросы по сюжету', 'Pitanja o priči')));
           for (const issue of edition.issues) {
             const row = node('div', '', 'topics-entry');
             row.append(node('strong', issue.name), node('p', issue.text));
@@ -755,7 +756,7 @@
     try {
       const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: request.signal });
       if (!request.signal.aborted && libraryMode && response.status === 404) {
-        pilotStatus.textContent = tr('Сюжет не найден на выбранную дату.', 'Tema nije pronađena za izabrani datum.');
+        pilotStatus.textContent = tr('Сюжет не найден на выбранную дату.', 'Priča nije pronađena za izabrani datum.');
         return;
       }
       if (!response.ok) throw new Error('Stories unavailable');
@@ -837,11 +838,11 @@
     const day = params.get('as_of');
     libraryNote.replaceChildren();
     if (id) {
-      const back = node('a', tr('Все сюжеты', 'Sve teme'));
+      const back = node('a', tr('Все сюжеты', 'Sve priče'));
       back.href = libraryHref();
       libraryNote.append(back, ' · ');
     }
-    libraryNote.append((day ? tr('На конец дня ', 'Na kraju dana ') + day + ' · ' : '') +
+    libraryNote.append((day ? tr('На конец дня ', 'Na kraju dana ') + displayDay(day) + ' · ' : '') +
       tr('Реконструкция по доступным материалам. Сводки могли измениться. Время указано по Белграду.',
         'Rekonstrukcija na osnovu dostupnih vesti. Sažeci su se možda promenili. Vreme je prikazano po Beogradu.'));
     // Do not show a later snapshot while an earlier date is loading or unavailable.
@@ -983,7 +984,7 @@
       return a;
     };
     const meta = node('p', '', 'topics-meta');
-    meta.append(link(p.id, tr('Открыть сюжет', 'Otvori temu')), ' · v' + p.revision + ' · ' + (p.marked ? markedLabel : controlLabel));
+    meta.append(link(p.id, tr('Открыть сюжет', 'Otvori priču')), ' · v' + p.revision + ' · ' + (p.marked ? markedLabel : controlLabel));
     card.append(meta);
     if (p.caution) {
       summary.append(' · ' + tr('Есть замечание', 'Napomena'));
@@ -1026,15 +1027,15 @@
     }
     if (changed) {
       after.append(node('p', v.action === 'merge' ? tr('Отдельная карточка закроется', 'Posebna kartica bi se zatvorila') :
-        tr('Останутся в исходном сюжете', 'Ostaju u prvobitnoj temi') + ' · ' + ids(retained)));
-      after.append(p.target ? link(p.target, p.target_title) : node('strong', tr('Новый сюжет', 'Nova tema')));
+        tr('Останутся в исходном сюжете', 'Ostaju u prvobitnoj priči') + ' · ' + ids(retained)));
+      after.append(p.target ? link(p.target, p.target_title) : node('strong', tr('Новый сюжет', 'Nova priča')));
       after.append(node('p', tr('Добавятся', 'Dodaju se') + ' · ' + ids(transferred)));
       if (v.shared?.length) after.append(node('p', tr('Общие источники', 'Zajednički izvori') + ' · ' + ids(v.shared)));
       if (v.dependent?.length) after.append(node('p', tr('Зависимые продолжения', 'Povezani nastavci') + ' · ' + ids(v.dependent)));
       if (v.keys?.length) after.append(node('p', tr('Пересмотреть ключевые события', 'Proveriti ključne događaje') + ' · ' + ids(v.keys)));
-      after.append(node('p', tr('Введение, статус и короткую версию затронутых сюжетов потребуется отредактировать.', 'Treba urediti uvod, status i kratku verziju zahvaćenih tema.')));
+      after.append(node('p', tr('Введение, статус и короткую версию затронутых сюжетов потребуется отредактировать.', 'Treba urediti uvod, status i kratku verziju zahvaćenih priča.')));
     } else {
-      after.append(node('p', tr('Состав сюжета без изменений.', 'Sastav teme ostaje isti.')));
+      after.append(node('p', tr('Состав сюжета без изменений.', 'Sastav priče ostaje isti.')));
     }
     const columns = node('div', '', 'proposal-columns');
     columns.append(before, after);
@@ -1078,19 +1079,10 @@
   type RateCounts = {yes:number;no:number};
   type Ratings = {articles:RateCounts;stories:RateCounts;revisions:string[];reasons:Record<string,number>;complaints:{story_id:number;article_id:number;title:string;revision:string;reason:string;count:number}[]};
   const editionPanel=node('section','','edition-panel');
-  const modes=byId('topic-mode-pilot').parentElement!;
-  const archiveRoutes=node('details');
-  const archiveTitle=node('summary',tr('Архив запусков','Arhiva pokretanja'));
-  const oldRoutes=node('div','','topic-modes');
-  byId('topic-mode-library').textContent=tr('Прежняя библиотека','Prethodna biblioteka');
-  oldRoutes.append(...Array.from(modes.children));
-  archiveRoutes.append(archiveTitle,oldRoutes);
-  function tab(hash:string,title:string){
-    const a=node('a',title);a.href='#'+hash;modes.append(a);return a;
-  }
-  const libraryTab=tab('editions',tr('Библиотека','Biblioteka'));
-  const ratingsTab=tab('ratings',tr('Оценки','Ocene'));
-  modes.append(archiveRoutes);
+  const archiveRoutes = byId<HTMLDetailsElement>('archive-routes');
+  const oldRoutes = archiveRoutes.querySelector('.topic-modes')!;
+  const libraryTab = byId('topic-editions');
+  const ratingsTab = byId('topic-ratings');
   byId('topics-current').before(editionPanel);
   let editionRequest: AbortController|undefined;
   const reasonLabels:Record<string,string>={
@@ -1098,6 +1090,15 @@
     duplicate:tr('Повтор','Ponavljanje'),missing:tr('Не хватает новости','Nedostaje vest'),
     unhelpful:tr('Не помогло','Nije korisno')
   };
+  function displayDay(day: string) {
+    const d = new Date(day + 'T00:00:00Z');
+    if (!Number.isFinite(d.getTime())) return '—';
+    return d.toLocaleDateString(locale, {
+      day: 'numeric', month: 'long', timeZone: 'UTC',
+      year: d.getUTCFullYear() === new Date().getUTCFullYear() ? undefined : 'numeric'
+    });
+  }
+
   function editionMode(){
     editionRequest?.abort();
     const [view,queryString]=location.hash.slice(1).split('?');
@@ -1128,9 +1129,6 @@
       field.name=k;field.value=options.get(k)||pairs[0][0];
       label.append(field);form.append(label);return field;
     }
-    function action(t:string,fn:()=>void){
-      const b=node('button',t,'btn btn--secondary');b.type='button';b.onclick=fn;return b;
-    }
     function navigate(p:URLSearchParams){
       const hash=(ratings?'#ratings':'#editions')+(p.size?'?'+p:'');
       if(hash===location.hash)editionMode();else location.hash=hash;
@@ -1149,11 +1147,11 @@
       select(tr('Показывать','Prikaži'),'group',[['stories',tr('Сюжеты','Priče')],['standalone',tr('Отдельные статьи','Pojedinačne vesti')]]);
       select(tr('Порядок','Redosled'),'sort',[['latest',tr('По обновлению','Po promeni')],['size',tr('Крупнейшие','Najveće')],['complaints',tr('Больше жалоб','Najviše prijava')]]);
     }
-    dates.append(node('summary',ratings?tr('Даты отзывов · Белград','Datumi ocena · Beograd'):tr('Даты и срез · Белград','Datumi i presek · Beograd')));
+    dates.append(node('summary',ratings?tr('Даты отзывов · Белград','Datumi ocena · Beograd'):tr('Выбрать даты','Izaberi datume')));
     const from=input(ratings?tr('С','Od'):tr('Активность с','Aktivnost od'),'from','date',dates);
     const to=input(ratings?tr('По','Do'):tr('Активность по','Aktivnost do'),'to','date',dates);
     const asOf=ratings?undefined:input(tr('На конец дня','Do kraja dana'),'as_of','date',dates);
-    if(!ratings)dates.append(node('small',tr('Период выбирает активные сюжеты. Срез скрывает последующие события.','Period bira aktivne priče. Presek skriva kasnije događaje.')));
+    if(!ratings)dates.append(node('small',tr('Показываем сюжеты за выбранный период. Можно скрыть события после указанного дня. Время белградское.','Prikazujemo priče iz izabranog perioda. Možete sakriti događaje nakon izabranog dana. Vreme je beogradsko.')));
     dates.open=!!(from.value||to.value||asOf?.value);
     const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Belgrade'}).format(new Date());
     if(range){
@@ -1175,24 +1173,38 @@
     }
     function valid(){
       if((from.value&&to.value&&from.value>to.value)||(asOf?.value&&(to.value>asOf.value||from.value>asOf.value))){
-        dates.open=true;msg.textContent=tr('Проверьте порядок дат и дату среза.','Proverite redosled datuma i datum preseka.');return false
+        dates.open=true;msg.textContent=tr('Проверьте порядок дат.','Proverite redosled datuma.');return false
       }
       return true
     }
     form.onsubmit=e=>{e.preventDefault();if(valid())navigate(params())};
+    const unavailable = new Error('edition_unavailable');
     async function request<T>(path:string){
       const r=await fetch('/api/v1/'+path,{cache:'no-store',signal:req.signal});
+      if (r.status === 404 && path.startsWith('story-editions?') &&
+          (await r.json()).error?.code === 'edition_unavailable') throw unavailable;
       if(!r.ok||req.signal.aborted)throw Error();
       const data:T=await r.json();if(req.signal.aborted)throw Error();return data;
     }
-    function failure(){
-      if(!req.signal.aborted)msg.textContent=tr('Не удалось загрузить данные. Проверьте доступ и повторите запрос.','Učitavanje nije uspelo. Proverite pristup i pokušajte ponovo.');
+    function failure(error: unknown){
+      if (req.signal.aborted) return;
+      if (error === unavailable) msg.textContent = tr('В библиотеке пока нет сюжетов.', 'U biblioteci još nema priča.');
+      else window.NewsAggregator.loadError(msg, editionMode);
     }
     async function showDetail(panel:HTMLElement,id:number,revision:string,article:number,day:string){
       const query=new URLSearchParams({revision});
       if(day)query.set('as_of',day);
+      panel.setAttribute('aria-live', 'polite');
       panel.textContent=loading;
-      const card=await request<EditionDetail>('story-editions/'+id+'?'+query);
+      let card: EditionDetail;
+      try {
+        card = await request<EditionDetail>('story-editions/' + id + '?' + query);
+      } catch {
+        if (req.signal.aborted || !panel.isConnected) return;
+        detailError(panel, () => void showDetail(panel, id, revision, article, day));
+        return;
+      }
+      if (!panel.isConnected) return;
       panel.replaceChildren(node('h2',card.title),node('small',tr('Версия ','Verzija ')+card.revision));
       const groups=new Map<number,HTMLElement>();
       let target:HTMLElement=panel;
@@ -1205,11 +1217,15 @@
         }
         const entry=node('div','','topics-entry');
         const link=node('a',item.title+' ↗');link.href='/article/'+item.id+'?locale=ru';link.target='_blank';link.rel='noopener noreferrer';
-        entry.append(node('small',(item.approx?'≈ ':'')+item.day+' · '+tr('Жалоб ','Prijave ')+item.complaints),node('br'),link,node('p',item.reason,'topics-meta'));
+        entry.append(node('small',(item.approx?'≈ ':'')+displayDay(item.day)+' · '+tr('Жалоб ','Prijave ')+item.complaints),node('br'),link,node('p',item.reason,'topics-meta'));
         if(item.id===article){entry.classList.add('edition-highlight');target=entry}
         group.append(entry)
       }
-      if(article||matchMedia('(max-width:760px)').matches)target.scrollIntoView({block:'start'});
+      if (article || matchMedia('(max-width:760px)').matches) {
+        target.tabIndex = -1;
+        target.focus({preventScroll: true});
+        target.scrollIntoView({block: 'start'});
+      }
     }
     async function read(){
       if(!valid())return;
@@ -1217,15 +1233,16 @@
       if(ratings){
         const data=await request<Ratings>('story-ratings?'+p);
         for(const rev of data.revisions||[])if(rev!==options.get('revision'))revision!.add(new Option(rev,rev));
-        msg.textContent=from.value+' — '+to.value+' · '+tr('Белград · последняя оценка с каждой установки','Beograd · poslednja ocena po instalaciji');
+        msg.textContent=displayDay(from.value)+' — '+displayDay(to.value)+' · '+tr('Белград · последняя оценка с каждой установки','Beograd · poslednja ocena po instalaciji');
         const stats=node('div','','edition-stats');
         for(const [label,r] of [[tr('Связь статей','Povezanost vesti'),data.articles],[tr('Полезность сюжетов','Korisnost priča'),data.stories]] as const){
-          const total=r.yes+r.no,box=node('section','','card');
+          const total=r.yes+r.no,box=node('section');
           box.append(node('h3',label),node('h2',total?Math.round(100*r.yes/total)+'%':'—'),node('p',tr('Положительных ','Pozitivne ')+r.yes+' / '+total+' · '+tr('Отрицательных ','Negativne ')+r.no));stats.append(box)
         }
-        result.append(stats,node('h3',tr('Причины','Razlozi')));
+        result.append(stats);
+        if (Object.keys(data.reasons || {}).length) result.append(node('h3',tr('Причины','Razlozi')));
         for(const [k,n] of Object.entries(data.reasons||{}))result.append(node('p',(reasonLabels[k]||tr('Без уточнения','Bez razloga'))+' · '+n));
-        const layout=node('div','','topics-layout'),rows=node('div','','topics-list'),panel=node('section','','topics-detail card');
+        const layout=node('div','','topics-layout'),rows=node('div','','topics-list'),panel=node('section','','topics-detail');
         const issues=data.complaints||[];
         result.append(node('h3',tr('Что проверить','Za proveru')),layout);layout.append(rows,panel);
         panel.hidden=true;
@@ -1233,27 +1250,34 @@
         for(const c of issues){
           const row=node('button','','topic-row');
           row.append(node('strong',c.title,'topic-row-title'),node('small',(reasonLabels[c.reason]||tr('Без уточнения','Bez razloga'))+' · '+c.count+' · '+c.revision));
-          row.onclick=()=>{panel.hidden=false;const next=node('section');panel.replaceChildren(next);void showDetail(next,c.story_id,c.revision,c.article_id,'').catch(failure)};
+          row.addEventListener('click', () => {
+            rows.querySelectorAll('.topic-row').forEach(r => r.setAttribute('aria-pressed', String(r === row)));
+            panel.hidden = false;
+            const next = node('section');
+            panel.replaceChildren(next);
+            void showDetail(next, c.story_id, c.revision, c.article_id, '').catch(failure);
+          });
           rows.append(row)
         }
       }else{
         p.set('offset',String(page));
         const data=await request<{revision:string;total:number;stories:EditionRow[]}>('story-editions?'+p);
-        msg.textContent=tr('Найдено ','Pronađeno ')+data.total+' · '+data.revision+(asOf?.value?' · '+asOf.value:'');
-        const layout=node('div','','topics-layout'),rows=node('div','','topics-list'),panel=node('section','','topics-detail card');
+        msg.textContent=tr('Найдено ','Pronađeno ')+data.total+(asOf?.value?' · '+displayDay(asOf.value):'');
+        const layout=node('div','','topics-layout'),rows=node('div','','topics-list'),panel=node('section','','topics-detail');
         result.append(layout);layout.append(rows,panel);
-        panel.textContent=tr('Выберите сюжет.','Izaberite priču.');
+        panel.hidden=true;
         for(const s of data.stories||[]){
           const row=node('button','','topic-row');
-          row.append(node('small',s.day),node('strong',s.title,'topic-row-title'),node('small',tr('Событий ','Događaji ')+s.events+' · '+tr('Статей ','Vesti ')+s.articles+' · '+tr('Жалоб ','Prijave ')+s.complaints));
-          row.onclick=()=>{
+          row.append(node('small',displayDay(s.day)),node('strong',s.title,'topic-row-title'),node('small',tr('Событий ','Događaji ')+s.events+' · '+tr('Статей ','Vesti ')+s.articles+' · '+tr('Жалоб ','Prijave ')+s.complaints));
+          row.addEventListener('click', () => {
             rows.querySelectorAll('.topic-row').forEach(r=>r.setAttribute('aria-pressed',String(r===row)));
+            panel.hidden=false;
             const next=node('section');panel.replaceChildren(next);
-            void showDetail(next,s.id,data.revision,0,p.get('as_of')||'').catch(failure)
-          };
+            void showDetail(next,s.id,data.revision,0,p.get('as_of')||'').catch(failure);
+          });
           rows.append(row)
         }
-        if(!data.total)panel.textContent=tr('Нет результатов. Измените фильтры.','Nema rezultata. Promenite filtere.');
+        if(!data.total)msg.textContent=tr('Нет результатов. Измените фильтры.','Nema rezultata. Promenite filtere.');
         const pager=node('div','','topics-pagination');
         const move=(n:number)=>{const target=new URLSearchParams(options);target.set('offset',String(n));navigate(target)};
         if(page>0)pager.append(action(tr('Назад','Nazad'),()=>move(Math.max(0,page-30))));
@@ -1315,7 +1339,7 @@
         libraryID = undefined;
         libraryFilters = new URLSearchParams();
         pilotList.removeAttribute('aria-busy');
-        pilotStatus.textContent = tr('Проверьте номер сюжета и дату.', 'Proverite broj teme i datum.');
+        pilotStatus.textContent = tr('Проверьте номер сюжета и дату.', 'Proverite broj priče i datum.');
         pilotRefresh.disabled = true;
         libraryNote.replaceChildren();
         return;

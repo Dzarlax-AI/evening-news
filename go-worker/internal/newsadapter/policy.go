@@ -13,7 +13,7 @@ type Adapter struct{}
 
 func (Adapter) KnownKind(kind string) bool {
 	switch kind {
-	case "news_processing", "news_digest", "telegram_digest", "backup", "reprocess_failed", "article_reprocess", "summaries_generate", "source_test", "serbian_digest_retry", "viber_digest_delivery":
+	case "news_processing", "news_digest", "telegram_digest", "reprocess_failed", "article_reprocess", "summaries_generate", "source_test", "serbian_digest_retry", "viber_digest_delivery":
 		return true
 	default:
 		return false

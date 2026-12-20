@@ -22,7 +22,10 @@ func TestValidationAndPrivateArtifact(t *testing.T) {
 	if e := validateItem(item); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := payload("backup", Object{"keep_days": 14, "api_token": "secret"}, false); e == nil {
+	if _, e := payload("backup", Object{}, false); e == nil {
+		t.Fatal("retired schedule accepted")
+	}
+	if _, e := payload("news_processing", Object{"api_token": "secret"}, false); e == nil {
 		t.Fatal("secret accepted")
 	}
 	record, e := rollbackRecord(Object{"schedule_key": "news:42", "enabled": true, "calendar": item["calendar"], "target_alias": "news-worker", "operation": "news_digest", "payload": item["payload"], "next_due_at": item["next_due_at"], "revision": 7}, Object{"state": "succeeded", "result_status": "success", "created_at": "2026-10-23T16:00:00Z", "finished_at": "2026-10-23T16:02:00Z"})
@@ -45,7 +48,10 @@ func fixtureDB(t *testing.T) string {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Fatal("TEST_DATABASE_URL required")
+		if os.Getenv("CI") != "" {
+			t.Fatal("TEST_DATABASE_URL required in CI")
+		}
+		t.Skip("requires isolated loopback TEST_DATABASE_URL")
 	}
 	u, e := url.Parse(dsn)
 	if e != nil || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") {
@@ -75,6 +81,7 @@ func fixtureDB(t *testing.T) string {
 	}
 	defer db.Close(ctx)
 	sql := `CREATE TABLE schedule_settings(id integer,task_name text,enabled boolean,schedule_type text,hour integer,minute integer,weekdays json,timezone text,task_config json,next_run timestamp,last_run timestamp,last_finished_at timestamp,last_success_at timestamp,last_status text,last_duration_seconds numeric); CREATE TABLE background_jobs(id uuid,kind text,state text,schedule_key text,occurrence_id uuid,scheduled_for timestamp,created_at timestamp,finished_at timestamp,result jsonb); INSERT INTO schedule_settings VALUES(42,'news_digest',true,'interval',9,0,'[]','Europe/Belgrade','{"interval_minutes":45,"run_processing":false,"send_telegram":true,"timeout_seconds":120}','2026-10-23 17:30:19.728869','2026-10-23 16:00:00','2026-10-23 16:02:00','2026-10-23 16:02:00','success',120.5); INSERT INTO background_jobs VALUES('10000000-0000-4000-8000-000000000001','news_digest','succeeded','news:42','20000000-0000-4000-8000-000000000002','2026-10-23 17:30:19.728869','2026-10-23 16:00:00','2026-10-23 16:02:00','{"status":"success"}')`
+	sql += `; INSERT INTO schedule_settings(id,task_name,enabled) VALUES(43,'backup',true)`
 	if _, e = db.Exec(ctx, sql); e != nil {
 		t.Fatal(e)
 	}

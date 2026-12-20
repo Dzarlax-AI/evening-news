@@ -61,7 +61,7 @@ func TestSettingsRecoverySchedulesNoReplay(t *testing.T) {
 			t.Fatal("scheduler schema initialization failed")
 		}
 		stores = append(stores, s)
-		apis = append(apis, &API{Store: s, Token: "fixture-control-token", Targets: map[string]model.Target{"worker": {URL: "https://fixture.invalid", Token: "fixture-receiver-token"}}})
+		apis = append(apis, &API{Store: s, Token: "fixture-control-token", Targets: map[string]model.Target{"news-worker": {}, "worker": {URL: "https://fixture.invalid", Token: "fixture-receiver-token"}}})
 	}
 	request := func(a *API, method, path string, payload []byte) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(string(payload)))
@@ -76,6 +76,13 @@ func TestSettingsRecoverySchedulesNoReplay(t *testing.T) {
 		if w.Code != 201 {
 			t.Fatal("source schedule create failed")
 		}
+	}
+	// Seed an enabled definition from an older installation.
+	if _, err := stores[0].Pool.Exec(ctx, `INSERT INTO scheduler_service.schedules
+ (schedule_key, revision, enabled, calendar, target_alias, operation, payload, next_due_at)
+ SELECT 'news:3',1,true,calendar,'news-worker','backup','{}',next_due_at
+ FROM scheduler_service.schedules WHERE schedule_key='news:1'`); err != nil {
+		t.Fatal("retired schedule fixture failed")
 	}
 	// Read only the exact documented definition export; do not copy live store rows.
 	path, e := filepath.Abs("../../../deploy/recovery/export-schedules.sql")
@@ -97,7 +104,7 @@ func TestSettingsRecoverySchedulesNoReplay(t *testing.T) {
 		Format    string           `json:"format"`
 		Schedules []map[string]any `json:"schedules"`
 	}
-	if json.Unmarshal(out, &doc) != nil || doc.Format != "news-schedules-v1" || len(doc.Schedules) != 2 {
+	if json.Unmarshal(out, &doc) != nil || doc.Format != "news-schedules-v1" || len(doc.Schedules) != 3 {
 		t.Fatal("definition export invalid")
 	}
 	for _, definition := range doc.Schedules {
@@ -119,6 +126,14 @@ func TestSettingsRecoverySchedulesNoReplay(t *testing.T) {
 		}
 		if w = request(apis[1], http.MethodPut, "/v1/schedules/"+key, body); w.Code != 409 {
 			t.Fatal("clean-target schedule replay did not conflict")
+		}
+		if key == "news:3" {
+			definition["enabled"] = true
+			definition["expected_revision"] = s.Revision
+			body, _ = json.Marshal(definition)
+			if request(apis[1], http.MethodPut, "/v1/schedules/"+key, body).Code != 422 {
+				t.Fatal("retired schedule activation was not rejected")
+			}
 		}
 	}
 	w := request(apis[1], "GET", "/v1/status", nil)

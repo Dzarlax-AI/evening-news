@@ -17,6 +17,7 @@ import (
 
 	"github.com/Dzarlax-AI/evening-news/go-worker/internal/config"
 	"github.com/Dzarlax-AI/evening-news/go-worker/internal/executor"
+	"github.com/Dzarlax-AI/evening-news/go-worker/internal/newsadapter"
 	"github.com/Dzarlax-AI/evening-news/go-worker/internal/store"
 )
 
@@ -382,6 +383,18 @@ func (s *fakeQueueStore) Finish(_ context.Context, _ store.Job, state string, re
 }
 func (s *fakeQueueStore) FinishRecovered(ctx context.Context, job store.Job, state string, result map[string]any, code *string) error {
 	return s.Finish(ctx, job, state, result, code)
+}
+
+func TestRetiredBackupFinishesWithoutExecutor(t *testing.T) {
+	db := &fakeQueueStore{}
+	w := fakeWorker(nil, db, time.Second)
+	w.policy = newsadapter.Adapter{}
+	if err := w.runJob(context.Background(), store.Job{Kind: "backup", AttemptGeneration: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if db.finishCount != 1 || db.finishState != "failed" || db.finishCode == nil || *db.finishCode != "invalid_job" {
+		t.Fatalf("retired job not settled once: count=%d state=%s", db.finishCount, db.finishState)
+	}
 }
 
 type allowAllPolicy struct{}

@@ -1,14 +1,13 @@
 const assert = require('node:assert/strict');
-const {execFileSync} = require('node:child_process');
+const render = require('./render-admin.cjs');
 const fs = require('node:fs');
 const http = require('node:http');
-const os = require('node:os');
 const path = require('node:path');
 const {after, before, test} = require('node:test');
 const {chromium} = require('playwright');
 
 const repo = path.resolve(__dirname, '../..');
-const artifacts = path.resolve(repo, '../../outputs');
+const artifacts = path.resolve(repo, 'outputs/viber-settings');
 const secret = 'synthetic-viber-channel-token-never-display';
 const replacementSecret = 'synthetic-replacement-token-never-display';
 let browser;
@@ -35,25 +34,6 @@ const json = (res, status, value) => {
 };
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-function renderSettings(locale) {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'viber-settings-render-'));
-  const source = `package main
-import (
-  "html/template"
-  "os"
-)
-type pageData struct { Managed bool; Locale string; ActiveMenu string; AdminUser string }
-func main() {
-  t := template.New("admin").Funcs(template.FuncMap{"not": func(v bool) bool { return !v }})
-  template.Must(t.ParseFiles(${JSON.stringify(path.join(repo, 'go-web/templates/admin/admin_base.html'))}, ${JSON.stringify(path.join(repo, 'go-web/templates/admin/settings.html'))}))
-  if err := t.ExecuteTemplate(os.Stdout, "admin-base", pageData{Managed:true, Locale:${JSON.stringify(locale)}, ActiveMenu:"settings", AdminUser:"synthetic-admin"}); err != nil { panic(err) }
-}`;
-  const file = path.join(temp, 'render.go');
-  fs.writeFileSync(file, source);
-  try { return execFileSync('go', ['run', file], {cwd: repo, encoding: 'utf8'}); }
-  finally { fs.rmSync(temp, {recursive: true, force: true}); }
-}
-
 function startServer() {
   state = {config: initialConfig(), credential: {provider: 'viber', revision: 0, configured: false}, superadmins: [
     {id: 'sender-a', name: 'Synthetic Sender A'}, {id: 'sender-b', name: 'Synthetic Sender B'}
@@ -68,12 +48,17 @@ function startServer() {
   server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname.startsWith('/api/')) {
+      if (req.method !== 'GET') assert.equal(req.headers['x-csrf-token'], '1');
       let body = '';
       for await (const chunk of req) body += chunk;
       const input = body ? JSON.parse(body) : {};
       if (req.method === 'GET' && url.pathname === '/api/v1/configuration/viber') {
         requestCounts.configGet++;
-        if (state.callbackArrived) state.config.webhook_ready = true;
+        if (forcedConflicts.delete('refresh')) return json(res, 503, {detail: 'unavailable'});
+        if (state.callbackArrived) {
+          state.config.webhook_ready = true;
+          state.callbackArrived = false;
+        }
         return json(res, 200, state.config);
       }
       if (req.method === 'GET' && url.pathname === '/api/v1/credentials/viber') {
@@ -111,7 +96,7 @@ function startServer() {
         await delay(70);
         if (forcedConflicts.delete('connect') || input.expected_revision !== state.config.revision) return json(res, 409, {detail: 'stale revision'});
         state.config = {...state.config, revision: state.config.revision + 1, webhook_ready: false};
-        state.callbackArrived = true;
+        state.callbackArrived = false;
         return json(res, 200, state.config);
       }
       if (req.method === 'POST' && url.pathname === '/api/v1/viber/test') {
@@ -150,9 +135,11 @@ function startServer() {
       }
       // Existing settings-page scripts issue unrelated reads; they stay isolated to synthetic data.
       if (req.method === 'GET') {
+        if (url.pathname.endsWith('/process/status')) return json(res, 200, {worker_available:true});
         if (url.pathname.includes('telegram')) return json(res, 200, {revision: 1, chat_id: '', service_chat_id: '', serbian_chat_id: '', serbian_delivery_enabled: false});
         if (url.pathname.includes('credentials/telegram')) return json(res, 200, {configured: false});
-        if (url.pathname.includes('schedule')) return json(res, 200, []);
+        if (url.pathname.endsWith('/schedule/settings')) return json(res, 200, {settings: []});
+        if (url.pathname.endsWith('/schedule/status')) return json(res, 200, {enabled_tasks: 0, scheduler_service: {paused: false}});
         if (url.pathname.includes('/ai/')) return json(res, 200, {});
         if (url.pathname.includes('operational')) return json(res, 200, {});
       }
@@ -161,7 +148,7 @@ function startServer() {
     if (url.pathname === '/admin/settings') {
       const locale = url.searchParams.get('locale') === 'sr-Latn' ? 'sr-Latn' : 'ru';
       res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'});
-      return res.end(renderSettings(locale));
+      return res.end(render('settings',locale));
     }
     if (url.pathname.startsWith('/static/css/')) {
       const file = path.join(repo, 'web/static/css', path.basename(url.pathname));
@@ -177,9 +164,10 @@ function startServer() {
       res.writeHead(200, {'Content-Type': 'text/javascript; charset=utf-8'});
       return res.end(fs.readFileSync(path.join(repo, 'web/static/js/locale.js')));
     }
-    if (url.pathname === '/static/js/admin-csrf.js' || url.pathname === '/static/js/main.js') {
+    if (['/static/js/admin-csrf.js', '/static/js/main.js', '/static/js/jev-settings.js'].includes(url.pathname)) {
       res.writeHead(200, {'Content-Type': 'text/javascript; charset=utf-8'});
-      return res.end("window.managedSettings=false;window.readApiResponse=async response=>response.json();");
+      if (url.pathname.endsWith('/main.js')) return res.end(render('main.js',url.searchParams.get('locale')));
+      return res.end(fs.readFileSync(path.join(repo, 'web/static/js', path.basename(url.pathname))));
     }
     res.writeHead(404); res.end();
   });
@@ -192,15 +180,15 @@ function startServer() {
 before(async () => {
   assert.ok(fs.existsSync(path.join(repo, 'web/static/js/viber-settings.js')), 'build the TypeScript bundle before running this test');
   await startServer();
-  browser = await chromium.launch({headless: true, args: ['--no-sandbox']});
+  browser = await chromium.launch({headless: true, executablePath: process.env.BROWSER_PATH, args: ['--no-sandbox']});
   page = await browser.newPage({viewport: {width: 1440, height: 1000}, colorScheme: 'light'});
   await page.route('**/*', route => {
     const requestURL = route.request().url();
     return requestURL.startsWith(origin) ? route.continue() : route.abort();
   });
   await page.goto(`${origin}/admin/settings?locale=ru`);
-  await page.waitForSelector('#viber-refresh', {state: 'attached'});
-  await page.locator('.settings-tab').filter({hasText: 'Viber'}).click();
+  await page.locator('[data-tab="viber"]').click();
+  await page.waitForSelector('#viber-refresh');
 });
 
 after(async () => {
@@ -252,6 +240,7 @@ test('verification and connect conflicts refresh state without duplicate POSTs; 
   assert.equal(state.config.webhook_ready, false, 'registration response is not callback confirmation');
   assert.equal(await page.locator('#viber-enable').isDisabled(), true);
 
+  state.callbackArrived = true;
   const callbackReload = page.waitForResponse(response => response.url().includes('/api/v1/configuration/viber') && response.request().method() === 'GET');
   await page.locator('#viber-refresh').click();
   await callbackReload;
@@ -259,6 +248,22 @@ test('verification and connect conflicts refresh state without duplicate POSTs; 
   assert.equal(state.config.webhook_ready, true, 'synthetic callback becomes visible after reload');
   assert.equal(await page.locator('#viber-enable').isDisabled(), false);
   assert.equal(await page.locator('#viber-test').isDisabled(), false);
+});
+
+test('failed conflict refresh locks Viber mutations until a successful read', async () => {
+  for (const operation of ['verify', 'connect']) {
+    forcedConflicts.add(operation);
+    forcedConflicts.add('refresh');
+    const before = requestCounts[operation];
+    await page.click('#viber-' + operation);
+    await page.locator('[data-viber-status]').filter({hasText:'не удалось обновить'}).waitFor();
+    assert.equal(requestCounts[operation], before + 1);
+    for (const action of ['verify', 'connect', 'test', 'save-token', 'enable']) {
+      assert.equal(await page.isDisabled('#viber-' + action), true);
+    }
+    await page.click('#viber-refresh');
+    await page.locator('#viber-connect:enabled').waitFor();
+  }
 });
 
 test('token replacement discovers new senders before reusing the saved sender ID', async () => {
@@ -289,6 +294,7 @@ test('token replacement discovers new senders before reusing the saved sender ID
 
   await page.locator('#viber-connect').click();
   await page.getByText('Webhook зарегистрирован.', {exact: false}).waitFor();
+  state.callbackArrived = true;
   const callbackReload = page.waitForResponse(response => response.url().includes('/api/v1/configuration/viber') && response.request().method() === 'GET');
   await page.locator('#viber-refresh').click();
   await callbackReload;
@@ -300,10 +306,18 @@ test('manual test works with automatic delivery off and posts once with a reques
   const button = page.locator('#viber-test');
   assert.equal(await button.isDisabled(), false, 'a verified channel and callback are enough to enable manual testing');
   const before = requestCounts.test;
+  const live = await page.locator('[data-viber-status]').elementHandle();
   await button.click();
+  assert.match(await page.locator('#confirm-message').innerText(), /на сербском.*channel-123/);
+  await page.keyboard.press('Escape');
+  assert.equal(requestCounts.test, before, 'cancelling the confirmation must not queue a test');
+  await button.click();
+  await page.locator('#confirm-accept').click();
   await page.waitForFunction(() => document.querySelector('#viber-test')?.disabled === true);
   await page.locator('#viber-test').dispatchEvent('click');
   await page.getByText('Viber подтвердил приём тестового сообщения.', {exact: true}).waitFor();
+  assert.ok(await live.evaluate(node => node.isConnected));
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'viber-test');
   assert.equal(requestCounts.test, before + 1, 'a second click while the first request is pending does not POST again');
   assert.equal(state.config.delivery_enabled, false, 'manual testing does not enable automation');
   assert.equal(testRequestIds[before].length, 36);
@@ -314,20 +328,23 @@ test('test POST CAS and 503 refresh never retry; a possible duplicate requires e
   const beforeConflict = requestCounts.test;
   nextTestStatus = 409;
   await page.locator('#viber-test').click();
+  await page.locator('#confirm-accept').click();
   await page.getByText('Настройки изменились. Состояние обновлено; тест автоматически не повторялся.', {exact: true}).waitFor();
   assert.equal(requestCounts.test, beforeConflict + 1);
 
   const before503 = requestCounts.test;
   nextTestStatus = 503;
   await page.locator('#viber-test').click();
+  await page.locator('#confirm-accept').click();
   await page.getByText('Результат тестового сообщения не подтверждён. Настройки обновлены; новая попытка может создать дубликат.', {exact: true}).waitFor();
   assert.equal(requestCounts.test, before503 + 1, 'a 503 is not automatically retried');
   assert.equal(state.config.last_test.state, 'unknown');
   assert.equal(await page.locator('#viber-settings').innerText().then(text => text.includes('synthetic-secret-message-token')), false);
 
-  page.once('dialog', dialog => dialog.accept());
   const beforeConfirmedAttempt = requestCounts.test;
   await page.locator('#viber-test').click();
+  assert.match(await page.locator('#confirm-message').innerText(), /дубликат/);
+  await page.locator('#confirm-accept').click();
   await page.getByText('Viber подтвердил приём тестового сообщения.', {exact: true}).waitFor();
   assert.equal(requestCounts.test, beforeConfirmedAttempt + 1, 'the user-confirmed retry is a separate request');
   assert.notEqual(testRequestIds[before503], testRequestIds[beforeConfirmedAttempt], 'each deliberate attempt gets a fresh request ID');
@@ -398,12 +415,15 @@ test('preview renders exact returned parts as text, shows both budgets, and neve
 });
 
 test('Serbian labels localize the Viber controls without leaking Russian strings', async () => {
+  state.config.last_delivery = {state:'delivery_unknown',parts_sent:0,parts_total:1};
   const srPage = await browser.newPage({viewport: {width: 1024, height: 900}, locale: 'sr-Latn-RS'});
   await srPage.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
-  await srPage.goto(`${origin}/admin/settings?locale=sr-Latn`);
+  await srPage.goto(`${origin}/admin/settings?locale=sr-Latn#viber`);
   await srPage.waitForSelector('#viber-refresh', {state: 'attached'});
   const labels = await srPage.locator('#viber-settings').innerText();
   assert.match(labels, /Status veze/);
+  assert.match(labels, /Dostava nije potvrđena · 0\/1 deo/);
+  assert.doesNotMatch(labels, /delivery_unknown/);
   assert.match(labels, /Token za kanal/);
   assert.match(labels, /Pošalji probnu poruku/);
   assert.doesNotMatch(labels, /Токен|Настройки|Канал проверен/);
@@ -412,32 +432,48 @@ test('Serbian labels localize the Viber controls without leaking Russian strings
 });
 
 test('keyboard focus and six responsive light/dark views render without horizontal overflow', async () => {
-  fs.mkdirSync(artifacts, {recursive: true});
+  const capture = process.env.VIBER_QA_ARTIFACTS === '1';
+  if (capture) fs.mkdirSync(artifacts, {recursive: true});
   await page.reload();
   await page.waitForSelector('#viber-refresh', {state: 'attached'});
-  await page.waitForFunction(() => document.querySelector('#settings-tab-viber')?.getAttribute('style')?.includes('block'));
+  await page.waitForSelector('#settings-tab-viber');
   const views = [
-    [1440, 'desktop'], [768, 'tablet'], [390, 'mobile']
+    [1440, 'desktop'], [768, 'tablet'], [375, 'mobile']
   ];
   for (const [width, label] of views) {
     for (const scheme of ['light', 'dark']) {
       await page.setViewportSize({width, height: 1000});
       await page.emulateMedia({colorScheme: scheme});
-      await page.screenshot({path: path.join(artifacts, `viber-settings-${label}-${scheme}.png`), fullPage: true});
+      if (capture) await page.screenshot({path: path.join(artifacts, `viber-settings-${label}-${scheme}.png`), fullPage: true});
       const dimensions = await page.evaluate(() => ({scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth}));
       assert.ok(dimensions.scroll <= dimensions.client + 1, `${label} ${scheme} overflows horizontally: ${JSON.stringify(dimensions)}`);
     }
   }
-  await page.setViewportSize({width: 390, height: 844});
-  await page.locator('.settings-tab').first().focus();
+  await page.setViewportSize({width: 375, height: 844});
+  await page.locator('[data-tab]').first().focus();
   await page.keyboard.press('Tab');
   const focus = await page.evaluate(() => ({tag: document.activeElement?.tagName, label: document.activeElement?.textContent?.trim()}));
-  assert.equal(focus.tag, 'BUTTON');
-  assert.ok(focus.label, 'tab navigation should land on a labeled button');
-  fs.writeFileSync(path.join(artifacts, 'viber-settings-qa.json'), JSON.stringify({
+  assert.equal(focus.tag, 'A');
+  assert.ok(focus.label, 'tab navigation should land on a labeled link');
+  if (capture) fs.writeFileSync(path.join(artifacts, 'viber-settings-qa.json'), JSON.stringify({
     result: 'passed', browser: 'Chromium headless', api: 'localhost synthetic mock only',
     checks: ['credential mask and clear', 'token replacement and sender rediscovery', 'CAS refresh without retry', 'sender selection', 'webhook gate', 'manual test while auto delivery is off', 'request ID and duplicate guard', 'test 409 and 503 behavior', 'confirmed retry after unknown', '422 rejection after reload', '503 ambiguity after reload', 'preview parts and budgets', 'RU/SR labels', 'responsive light/dark', 'keyboard focus'],
     screenshots: views.flatMap(([, label]) => ['light', 'dark'].map(scheme => `viber-settings-${label}-${scheme}.png`)),
     requests: requestCounts
   }, null, 2) + '\n');
+});
+
+test('receipts remain scoped to the channel and are reloaded after successful changes', async () => {
+  state.config.last_delivery = {state:'completed',parts_sent:2,parts_total:2};
+  state.config.last_test = {state:'sent',request_id:'old'};
+  await page.locator('#viber-refresh').click();
+  await page.getByText('Доставлено · 2/2 части').waitFor();
+  await page.getByText('Отправлено и подтверждено').waitFor();
+  state.config.last_delivery = {state:'delivery_unknown',parts_sent:0,parts_total:1};
+  await page.locator('#viber-enable').click();
+  await page.getByText('Доставка не подтверждена · 0/1 часть').waitFor();
+  state.config = {...state.config, channel_id:'new-channel',last_test:null,last_delivery:null};
+  await page.locator('#viber-refresh').click();
+  await page.getByText('Тестовых сообщений пока нет.').waitFor();
+  assert.doesNotMatch(await page.locator('#viber-last-test').innerText(), /подтверждено/);
 });

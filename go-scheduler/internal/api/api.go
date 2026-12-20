@@ -177,7 +177,7 @@ func (a *API) schedule(w http.ResponseWriter, r *http.Request, key string) {
 			return
 		}
 		mutation := model.Mutation{ExpectedRevision: *body.Expected, Enabled: *body.Enabled, Calendar: body.Calendar, Target: body.Target, Operation: body.Operation, Payload: body.Payload}
-		if *body.Expected < 0 || calendar.ValidateResource(key, body.Target, body.Operation, body.Payload, a.Targets) != nil {
+		if *body.Expected < 0 || calendar.ValidateResource(key, body.Target, body.Operation, *body.Enabled, body.Payload, a.Targets) != nil {
 			writeAPIError(w, http.StatusUnprocessableEntity, "invalid_schedule", "invalid schedule configuration", nil)
 			return
 		}
@@ -189,6 +189,10 @@ func (a *API) schedule(w http.ResponseWriter, r *http.Request, key string) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		item, created, err := a.Store.PutSchedule(ctx, key, mutation, a.Targets, time.Now().UTC())
+		if errors.Is(err, store.ErrRetiredKey) {
+			writeAPIError(w, http.StatusConflict, "retired_schedule_key", "retired occurrence still occupies this key; use a fresh schedule key", nil)
+			return
+		}
 		if errors.Is(err, store.ErrConflict) {
 			current := int64(0)
 			if found, e := a.Store.GetSchedule(ctx, key); e == nil {
@@ -333,7 +337,7 @@ func (a *API) importSchedules(w http.ResponseWriter, r *http.Request) {
 			writeAPIError(w, http.StatusBadRequest, "invalid_json", "invalid import item", nil)
 			return
 		}
-		if calendar.Validate(item.Calendar) != nil || calendar.ValidateResource(item.Key, item.Target, item.Operation, item.Payload, a.Targets) != nil {
+		if calendar.Validate(item.Calendar) != nil || calendar.ValidateResource(item.Key, item.Target, item.Operation, *item.Enabled, item.Payload, a.Targets) != nil {
 			writeAPIError(w, http.StatusUnprocessableEntity, "invalid_schedule", "invalid imported schedule", nil)
 			return
 		}
@@ -369,6 +373,10 @@ func (a *API) importSchedules(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	result, err := a.Store.Import(ctx, *raw.Expected, items, a.Targets, time.Now().UTC())
+	if errors.Is(err, store.ErrRetiredKey) {
+		writeAPIError(w, http.StatusConflict, "retired_schedule_key", "retired occurrence still occupies this key; use a fresh schedule key", nil)
+		return
+	}
 	if errors.Is(err, store.ErrImportPaused) {
 		writeAPIError(w, http.StatusConflict, "import_requires_pause", "scheduler must be paused before import", nil)
 		return
@@ -452,7 +460,11 @@ func (a *API) retry(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	if errors.Is(err, store.ErrOccurrenceNotRetryable) {
-		writeAPIError(w, http.StatusConflict, "occurrence_not_retryable", "accepted occurrence cannot be replayed", nil)
+		message := "accepted occurrence cannot be replayed"
+		if status != "accepted" {
+			message = "retired occurrence cannot be replayed"
+		}
+		writeAPIError(w, http.StatusConflict, "occurrence_not_retryable", message, nil)
 		return
 	}
 	if err != nil {

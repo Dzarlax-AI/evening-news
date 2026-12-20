@@ -175,7 +175,7 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/cmd/news-domain/main.go:284",
+      "go-domain/cmd/news-domain/main.go:278",
       "go-domain/cmd/news-domain/runtime_config.go:25",
       "go-domain/cmd/news-migrate/main.go:26"
     ],
@@ -197,7 +197,7 @@
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
       "go-background/cmd/news-background/runtime_config.go:14",
-      "go-domain/cmd/news-domain/main.go:175",
+      "go-domain/cmd/news-domain/main.go:172",
       "go-domain/cmd/news-domain/runtime_config.go:25",
       "go-domain/cmd/news-domain/runtime_config.go:26",
       "go-processing/runner/runner.go:96"
@@ -511,7 +511,7 @@
       "go-background/cmd/news-background/runtime_config.go:13",
       "go-processing/runner/runner.go:177",
       "deploy/news-processing/compose.processing.yml:15",
-      "deploy/compose/development.yml:185"
+      "deploy/compose/development.yml:184"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -529,7 +529,7 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/cmd/news-domain/main.go:290",
+      "go-domain/cmd/news-domain/main.go:284",
       "go-domain/cmd/news-domain/runtime_config.go:25",
       "go-web/internal/config/config.go:146",
       "go-web/internal/config/config.go:52"
@@ -857,7 +857,7 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/cmd/news-domain/main.go:63",
+      "go-domain/cmd/news-domain/main.go:62",
       "go-domain/cmd/news-domain/runtime_config.go:25"
     ],
     "class": "runtime",
@@ -876,7 +876,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
-      "deploy/compose/development.yml:227"
+      "deploy/compose/development.yml:226"
     ],
     "class": "compose_input",
     "managed_roles": []
@@ -892,7 +892,7 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/cmd/news-domain/main.go:57",
+      "go-domain/cmd/news-domain/main.go:56",
       "go-domain/cmd/news-domain/runtime_config.go:25"
     ],
     "class": "runtime",
@@ -1340,7 +1340,7 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/cmd/news-domain/main.go:179",
+      "go-domain/cmd/news-domain/main.go:176",
       "go-domain/cmd/news-domain/runtime_config.go:25"
     ],
     "class": "runtime",
@@ -1396,7 +1396,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-domain/cmd/news-domain/main.go:460",
+      "go-domain/cmd/news-domain/main.go:454",
       "go-domain/cmd/news-domain/runtime_config.go:25",
       "go-processing/runner/runner.go:122"
     ],
@@ -1499,7 +1499,7 @@
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
       "go-background/cmd/news-background/runtime_config.go:14",
-      "go-domain/cmd/news-domain/main.go:268",
+      "go-domain/cmd/news-domain/main.go:262",
       "go-domain/cmd/news-domain/runtime_config.go:25",
       "go-domain/cmd/news-domain/runtime_config.go:26",
       "go-ingestion/runner/runner.go:47",
@@ -1542,7 +1542,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-domain/cmd/news-domain/main.go:268",
+      "go-domain/cmd/news-domain/main.go:262",
       "go-domain/cmd/news-domain/runtime_config.go:25",
       "go-domain/cmd/news-domain/runtime_config.go:26",
       "go-ingestion/runner/runner.go:46",
@@ -1566,7 +1566,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-domain/cmd/news-domain/main.go:448",
+      "go-domain/cmd/news-domain/main.go:442",
       "go-domain/cmd/news-domain/runtime_config.go:25",
       "go-processing/runner/runner.go:121"
     ],
@@ -2070,7 +2070,7 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/cmd/news-domain/main.go:370",
+      "go-domain/cmd/news-domain/main.go:364",
       "go-domain/cmd/news-domain/runtime_config.go:25"
     ],
     "class": "runtime",
@@ -2109,7 +2109,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-domain/cmd/news-domain/healthcheck.go:31",
-      "go-domain/cmd/news-domain/main.go:374",
+      "go-domain/cmd/news-domain/main.go:368",
       "go-domain/cmd/news-domain/runtime_config.go:25"
     ],
     "class": "runtime",
@@ -2151,7 +2151,7 @@
       "go-background/cmd/news-background/runtime_config.go:14",
       "go-background/internal/config/config.go:81",
       "go-domain/cmd/news-domain/healthcheck.go:27",
-      "go-domain/cmd/news-domain/main.go:175",
+      "go-domain/cmd/news-domain/main.go:172",
       "go-domain/cmd/news-domain/runtime_config.go:25",
       "go-domain/cmd/news-domain/runtime_config.go:26",
       "go-ingestion/runner/runner.go:49",
@@ -2382,22 +2382,6 @@
     "managed_roles": []
   },
   {
-    "key": "NEWS_BACKUP_MATCH_PG_MAJOR",
-    "owner": "domain",
-    "type": "string",
-    "default": "empty; disabled",
-    "secret": false,
-    "store": "runtime process environment",
-    "reload": "process startup; restart or recreate after changing environment",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "explicit value, then component default; see source locations for validation",
-    "sources": [
-      "go-domain/backup/create.go:51"
-    ],
-    "class": "runtime",
-    "managed_roles": []
-  },
-  {
     "key": "NEWS_BROWSER_CONTROLLER_IPS",
     "owner": "deployment profile",
     "type": "string",
@@ -2619,7 +2603,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "explicit value, then component default; see source locations for validation",
     "sources": [
-      "go-tools/cmd/vertical-fixture-gate/main.go:1399"
+      "go-tools/cmd/vertical-fixture-gate/main.go:1312"
     ],
     "class": "fixture_only",
     "managed_roles": []
@@ -2636,7 +2620,7 @@
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
       "deploy/news-ingestion/compose.ingestion.yml:35",
-      "deploy/config/full.env.example:218"
+      "deploy/config/full.env.example:216"
     ],
     "class": "compose_input",
     "managed_roles": []
@@ -2846,7 +2830,7 @@
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
       "deploy/news-processing/compose.processing.yml:49",
-      "deploy/config/full.env.example:242"
+      "deploy/config/full.env.example:240"
     ],
     "class": "compose_input",
     "managed_roles": []
@@ -3243,8 +3227,8 @@
     "migration": "profile-specific container output; preserve only if its actual consumer requires it",
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
-      "deploy/compose/development.yml:225",
-      "deploy/compose/development.yml:262"
+      "deploy/compose/development.yml:224",
+      "deploy/compose/development.yml:261"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -3260,8 +3244,8 @@
     "migration": "profile-specific container output; preserve only if its actual consumer requires it",
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
-      "deploy/compose/development.yml:227",
-      "deploy/compose/development.yml:264"
+      "deploy/compose/development.yml:226",
+      "deploy/compose/development.yml:263"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -3293,8 +3277,8 @@
     "migration": "profile-specific container output; preserve only if its actual consumer requires it",
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
-      "deploy/compose/development.yml:226",
-      "deploy/compose/development.yml:263"
+      "deploy/compose/development.yml:225",
+      "deploy/compose/development.yml:262"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -3428,7 +3412,7 @@
       "deploy/compose/development.yml:8",
       "deploy/compose/development.yml:53",
       "deploy/compose/development.yml:71",
-      "deploy/compose/development.yml:149"
+      "deploy/compose/development.yml:148"
     ],
     "class": "compose_input",
     "managed_roles": []
@@ -3628,7 +3612,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
-      "deploy/compose/development.yml:264"
+      "deploy/compose/development.yml:263"
     ],
     "class": "compose_input",
     "managed_roles": []
@@ -4322,10 +4306,10 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/cmd/news-domain/main.go:306",
+      "go-domain/cmd/news-domain/main.go:300",
       "go-domain/cmd/news-domain/runtime_config.go:25",
       "go-domain/cmd/news-domain/runtime_config.go:26",
-      "go-web/internal/backend/backend.go:114",
+      "go-web/internal/backend/backend.go:92",
       "go-web/internal/config/config.go:149",
       "go-web/internal/config/config.go:52",
       "go-web/internal/config/config.go:53"
@@ -4347,7 +4331,7 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-web/internal/backend/backend.go:113",
+      "go-web/internal/backend/backend.go:91",
       "go-web/internal/config/config.go:148",
       "go-web/internal/config/config.go:52",
       "go-web/internal/config/config.go:53"

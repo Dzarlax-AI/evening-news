@@ -72,8 +72,15 @@ func TestLocalizedETagAndCanonical(t *testing.T) {
 }
 
 func TestSerbianAdminCatalogInventory(t *testing.T) {
+	b, err := os.ReadFile("../../../web/static/js/main.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if regexp.MustCompile(`[А-Яа-яЁё]`).MatchString(translateUISource(string(b), "sr-Latn")) {
+		t.Error("untranslated shared script")
+	}
 	cyrillic := regexp.MustCompile(`[А-Яа-яЁё]+`)
-	for _, name := range []string{"admin_base.html", "topics.html", "categories.html", "sources.html", "summaries.html", "settings.html", "backup.html", "stats.html", "dashboard.html"} {
+	for _, name := range []string{"admin_base.html", "topics.html", "categories.html", "sources.html", "summaries.html", "settings.html", "related_feedback.html", "dashboard.html"} {
 		path := "../../templates/admin/" + name
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -83,6 +90,25 @@ func TestSerbianAdminCatalogInventory(t *testing.T) {
 		if matches := cyrillic.FindAllString(text, -1); len(matches) > 0 {
 			t.Errorf("%s has untranslated source: %v", name, matches)
 		}
+	}
+}
+
+func TestSerbianAdminContextLabels(t *testing.T) {
+	for page, want := range map[string]string{
+		"sources":  `data-filter="all">Svi `,
+		"topics":   `value="active">Aktivne<`,
+		"settings": "Resetuj provajdera i modele",
+	} {
+		source, err := os.ReadFile("../../templates/admin/" + page + ".html")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(translateUISource(string(source), "sr-Latn"), want) {
+			t.Errorf("%s lacks %q", page, want)
+		}
+	}
+	if translateUISource("Все категории", "sr-Latn") != "Sve kategorije" {
+		t.Error("source filter must not change category gender")
 	}
 }
 
@@ -96,6 +122,9 @@ func TestLocaleClientBehavior(t *testing.T) {
 		args     []string
 		timezone string
 	}{
+		{"admin records", []string{"--test", "../../test/admin_records.test.cjs"}, ""},
+		{"dashboard", []string{"--test", "../../test/dashboard.test.cjs"}, ""},
+		{"schedules", []string{"--test", "../../test/schedules.test.cjs"}, ""},
 		{"locale behavior", []string{"../../test/locale_behavior.cjs"}, ""},
 		{"summaries date", []string{"--test", "../../test/summaries_date.test.cjs"}, "Pacific/Kiritimati"},
 	} {

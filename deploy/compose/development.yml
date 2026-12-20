@@ -129,7 +129,6 @@ services:
         condition: service_healthy
     volumes:
       - app_cache:/app/cache
-      - app_backups:/app/backups
       - executor_logs:/app/logs
     restart: unless-stopped
     healthcheck:
@@ -276,4 +275,3 @@ volumes:
   scheduler_postgres18_data:
   app_cache:
   executor_logs:
-  app_backups:

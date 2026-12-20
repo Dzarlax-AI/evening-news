@@ -16,7 +16,9 @@ This ledger describes the HTTP surface of the local Go web service by responsibi
 
 Auth and small public status routes are registered by the auth component: `POST /auth/login`, `GET /auth/me`, `POST /auth/refresh`, `GET /auth/security-status`, `POST /auth/logout`, `GET /auth-status`, and `GET /api/public/admin-check`.
 
-Admin HTML pages are served under `/admin`, including dashboard, sources, summaries, stats, backup, categories, and settings. The managed `/admin/backup` page contains operator guidance and no upload/restore/autobackup controls; manual profiles retain the existing page. The backup API remains a partial application-data export, not the operator settings bundle. HTML access accepts configured Basic authentication or trusted ForwardAuth according to the local web configuration. API auth accepts configured Bearer, admin-cookie, or Basic credentials, plus trusted identity where enabled. Cookie-authenticated mutations use the HTTP middleware's origin checks. See the auth package tests for exact challenge, role, cookie, lockout, and cross-site behavior.
+Admin navigation groups Overview, Stories, Editions, Sources, Categories and Settings. Overview has a summary at `/admin/` and AI spending at `/admin/#costs`. The authenticated `/admin/backup` bookmark redirects to `/admin/settings`. The authenticated `/admin/stats` redirect opens spending and preserves the locale query. Stories groups the library and ratings at `/admin/topics` with `/admin/related-feedback`. The old schedule and Telegram pages redirect to the corresponding Settings tabs. Editions at `/admin/summaries` handles generation and delivery.
+
+HTML access accepts configured Basic authentication or trusted ForwardAuth according to the local web configuration. API auth accepts configured Bearer, admin-cookie, or Basic credentials, plus trusted identity where enabled. Cookie-authenticated mutations use the HTTP middleware's origin checks. See the auth package tests for exact challenge, role, cookie, lockout, and cross-site behavior.
 
 ## Management routes
 
@@ -35,7 +37,6 @@ Management APIs require an API admin principal. CRUD operations write through pa
 | Category approval | `POST /api/v1/categories/ai-category-mapping/approve` | Upsert/reactivate mapping and refresh executor cache |
 | Schedule facade | `GET/POST /api/v1/schedule/settings`, `PUT/DELETE /api/v1/schedule/settings/{task_name}`, `GET /api/v1/schedule/status` | Authenticated facade to the scheduler service |
 | System | `GET /api/v1/system/info` | Go runtime/build/disk information |
-| Backup creation | `POST /api/v1/backup`, `/api/v1/backup/sync` | Both queue a durable `backup` job |
 
 ## Private-backend operations exposed through the web API
 
@@ -45,17 +46,11 @@ These public management routes require API admin authorization and call an expli
 |---|---|---|
 | `POST /api/v1/categories/ai-category-analysis` | Category analysis | Worker mode returns the executor's 409 rather than calling AI from the web process |
 | `POST /api/v1/telegram/test` | Telegram diagnostic | Calls the executor-owned provider integration |
-| `GET /api/v1/backup`, `/api/v1/backups` | Backup list | Returns filename, exact byte size, admin display fields, and timestamp |
-| `GET /api/v1/backup/download/{filename}` | Backup download | Streams a bounded known-length file; unsafe names are rejected before backend access |
-| `POST /api/v1/backup/upload` | Backup upload | Multipart is size-bounded and streamed; disabled with 409 in worker mode |
-| `POST /api/v1/backup/restore` | Backup restore | Disabled with 409 in worker mode; executor does not invent archive extraction behavior |
-| `POST /api/v1/backup/cleanup` | Backup cleanup | Disabled with 409 in worker mode |
-| `GET/POST /api/v1/backup/schedule` | Backup schedule | Reads or updates the existing schedule response contract |
 | `GET /api/v1/system/process-monitor` | Process status | Returns process-monitor/worker status from the executor boundary |
 | `POST /api/v1/system/process-monitor/cleanup` | Process cleanup | Returns 409 because browser process cleanup belongs to the Go collector |
 | `POST /api/v1/system/migrations/run` | Migration operation | Delegates through the restricted private operation |
 
-The private Python executor uses `/internal/web/v1/*` routes and `WEB_BACKEND_TOKEN`. These are service-to-service operations, not public routes and not a generic reverse proxy. The executor also retains fixed job operations for AI and delivery. No Gemini or Telegram provider credential is required by the Go web process.
+The private Go domain service uses `/internal/web/v1/*` routes and `WEB_BACKEND_TOKEN`. These are service-to-service operations, not public routes and not a generic reverse proxy. The executor also retains fixed job operations for AI and delivery. No Gemini or Telegram provider credential is required by the Go web process.
 
 ## Separate command endpoints
 
@@ -79,4 +74,4 @@ cd go-web
 go test ./internal/backend ./internal/auth ./internal/httpui ./internal/jobs ./internal/management ./internal/repositories ./internal/schedules
 ```
 
-`httpui.TestFrozenRouteInventoryMatchesAssembledMux` sends requests through the assembled handlers and compares matched `Request.Pattern` values with the retained Python registration inventory. It normalizes route parameter names and checks method handling; it is not a static list comparison. PostgreSQL repository integration tests skip without `TEST_DATABASE_URL` and refuse non-loopback hosts. They create disposable schemas and must not use a production or shared database.
+`httpui.TestFrozenRouteInventoryMatchesAssembledMux` sends requests through the assembled handlers and compares matched `Request.Pattern` values with the retained route inventory. It normalizes route parameter names and checks method handling; it is not a static list comparison. PostgreSQL repository integration tests skip without `TEST_DATABASE_URL` and refuse non-loopback hosts. They create disposable schemas and must not use a production or shared database.

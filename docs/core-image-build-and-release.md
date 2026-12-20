@@ -18,7 +18,7 @@ browser builds retain their own responsibilities and release paths.
 ## Historical migration acceptance
 
 A previous Go-only migration candidate passed its PostgreSQL 16 and 17 image
-gates, including pipeline, delivery faults, shutdown, strict backup/restore and
+gates, including pipeline, delivery faults, shutdown and
 final web checks. That historical gate wrote a receipt only after every phase,
 image identity check and cleanup succeeded. Subsequent changes require fresh
 CI evidence for the exact source revision. This record describes the earlier
