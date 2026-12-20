@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Dzarlax-AI/evening-news/go-domain/credentialstore"
 	"github.com/jackc/pgx/v5"
@@ -30,6 +31,7 @@ var ErrUnavailable = errors.New("push service unavailable")
 var installationID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 type Service struct {
+	fcm                   bool
 	Pool                  *pgxpool.Pool
 	Key                   []byte
 	KeyID, InstallationID string
@@ -41,10 +43,11 @@ type Service struct {
 	story   storyScanState
 }
 type Registration struct {
-	InstallationID string `json:"installation_id"`
-	DeviceToken    string `json:"device_token"`
-	Locale         string `json:"locale"`
-	Environment    string `json:"environment"`
+	Platform       *string `json:"platform,omitempty"`
+	InstallationID string  `json:"installation_id"`
+	DeviceToken    string  `json:"device_token"`
+	Locale         string  `json:"locale"`
+	Environment    string  `json:"environment"`
 	// Digest is optional: nil keeps the stored value (true on creation).
 	Digest *bool `json:"digest,omitempty"`
 }
@@ -74,12 +77,33 @@ func (s *Service) now() time.Time {
 func (s *Service) valid() bool {
 	return s != nil && s.Pool != nil && len(s.Key) == 32 && s.KeyID != "" && s.InstallationID != "" && len(s.IPHashKey) >= 32
 }
+func (in Registration) provider() string {
+	if in.Platform == nil || *in.Platform == "ios" {
+		return "apns"
+	}
+	if *in.Platform == "android" {
+		return "fcm"
+	}
+	return ""
+}
+func (in Registration) tokenBucket(hash []byte) []byte {
+	if in.provider() == "fcm" {
+		return digestKey("fcm-token", hash)
+	}
+	return digestKey("token", hash)
+}
 func validRegistration(in Registration) bool {
 	if !installationID.MatchString(in.InstallationID) || (in.Locale != "ru" && in.Locale != "sr-Latn") || (in.Environment != "sandbox" && in.Environment != "production") || len(in.DeviceToken) < 2 || len(in.DeviceToken) > 1024 || len(in.DeviceToken)%2 != 0 {
 		return false
 	}
-	_, err := hex.DecodeString(in.DeviceToken)
-	return err == nil && strings.ToLower(in.DeviceToken) == in.DeviceToken
+	token, err := hex.DecodeString(in.DeviceToken)
+	if err != nil || strings.ToLower(in.DeviceToken) != in.DeviceToken {
+		return false
+	}
+	if in.provider() == "fcm" {
+		return in.Environment == "production" && utf8.Valid(token)
+	}
+	return in.provider() == "apns"
 }
 func capabilityHash(v string) ([]byte, bool) {
 	if len(v) != 43 {
@@ -212,7 +236,7 @@ func (s *Service) Register(ctx context.Context, in Registration, capability, can
 	}
 	token, _ := hex.DecodeString(in.DeviceToken)
 	tokenHash := sha256.Sum256(token)
-	if err := s.admit(ctx, canonicalIP, rateLimit{digestKey("installation", []byte(in.InstallationID)), 12, time.Hour}, rateLimit{digestKey("token", tokenHash[:]), 24, time.Hour}); err != nil {
+	if err := s.admit(ctx, canonicalIP, rateLimit{digestKey("installation", []byte(in.InstallationID)), 12, time.Hour}, rateLimit{in.tokenBucket(tokenHash[:]), 24, time.Hour}); err != nil {
 		return zero, 429, err
 	}
 	tx, err := s.Pool.Begin(ctx)
@@ -225,10 +249,10 @@ func (s *Service) Register(ctx context.Context, in Registration, capability, can
 		return zero, 0, ErrUnavailable
 	}
 	var storedCap, storedToken []byte
-	var state, locale, env string
+	var state, locale, env, storedProvider string
 	var version int64
 	var challengeExpires *time.Time
-	err = tx.QueryRow(ctx, `SELECT capability_hash,token_hash,state,locale,environment,subscription_version,challenge_expires_at FROM push_installations WHERE installation_id=$1 FOR UPDATE`, in.InstallationID).Scan(&storedCap, &storedToken, &state, &locale, &env, &version, &challengeExpires)
+	err = tx.QueryRow(ctx, `SELECT capability_hash,token_hash,state,locale,environment,provider,subscription_version,challenge_expires_at FROM push_installations WHERE installation_id=$1 FOR UPDATE`, in.InstallationID).Scan(&storedCap, &storedToken, &state, &locale, &env, &storedProvider, &version, &challengeExpires)
 	if err == nil {
 		if subtleConstant(storedCap, capHash) != 1 {
 			return zero, 0, ErrUnauthorized
@@ -236,7 +260,7 @@ func (s *Service) Register(ctx context.Context, in Registration, capability, can
 		if state == "disabled" || state == "invalid" {
 			return Status{in.InstallationID, state, version, nil}, 409, ErrConflict
 		}
-		if bytesEqual(storedToken, tokenHash[:]) && locale == in.Locale && env == in.Environment {
+		if storedProvider == in.provider() && bytesEqual(storedToken, tokenHash[:]) && locale == in.Locale && env == in.Environment {
 			if state == "pending" && challengeExpires != nil && challengeExpires.After(s.now()) {
 				var attemptCount int
 				if err = tx.QueryRow(ctx, `UPDATE push_installations SET challenge_attempts=challenge_attempts+1 WHERE installation_id=$1 AND challenge_attempts<8 RETURNING challenge_attempts`, in.InstallationID).Scan(&attemptCount); errors.Is(err, pgx.ErrNoRows) {
@@ -247,7 +271,7 @@ func (s *Service) Register(ctx context.Context, in Registration, capability, can
 				} else if err != nil {
 					return zero, 0, ErrUnavailable
 				}
-				_, err = tx.Exec(ctx, `UPDATE push_challenges SET state='pending',next_attempt_at=$3,lease_id=NULL,lease_until=NULL,updated_at=$3 WHERE installation_id=$1 AND subscription_version=$2 AND expires_at>$3 AND state IN ('accepted','unknown','retry_wait') AND attempts<5`, in.InstallationID, version, s.now())
+				_, err = tx.Exec(ctx, `UPDATE push_challenges SET state='pending',next_attempt_at=$3,lease_id=NULL,lease_until=NULL,updated_at=$3 WHERE installation_id=$1 AND subscription_version=$2 AND expires_at>$3 AND (state='accepted' OR ($4='apns' AND state IN ('unknown','retry_wait'))) AND attempts<5`, in.InstallationID, version, s.now(), storedProvider)
 				if err != nil {
 					return zero, 0, ErrUnavailable
 				}
@@ -279,16 +303,16 @@ func (s *Service) Register(ctx context.Context, in Registration, capability, can
 	nonceHash := sha256.Sum256([]byte(nonceText))
 	// PostgreSQL timestamps retain microseconds; return the exact persisted expiry.
 	expires := s.now().Add(10 * time.Minute).Truncate(time.Microsecond)
-	provider := aadProvider(in.InstallationID, 1)
-	envelope, err := credentialstore.Seal(s.Key, s.KeyID, s.InstallationID, provider, token)
+	binding := routeAAD(in.provider(), in.InstallationID, 1)
+	envelope, err := credentialstore.Seal(s.Key, s.KeyID, s.InstallationID, binding, token)
 	if err != nil {
 		return zero, 0, ErrUnavailable
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO push_installations(installation_id,capability_hash,token_hash,token_envelope_version,token_key_id,token_nonce,token_ciphertext,locale,environment,state,subscription_version,challenge_hash,challenge_expires_at,version_changed_at,digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',1,$10,$11,$12,$13)`, in.InstallationID, capHash, tokenHash[:], envelope.Version, envelope.KeyID, envelope.Nonce, envelope.Ciphertext, in.Locale, in.Environment, nonceHash[:], expires, s.now(), in.Digest == nil || *in.Digest)
+	_, err = tx.Exec(ctx, `INSERT INTO push_installations(installation_id,capability_hash,token_hash,token_envelope_version,token_key_id,token_nonce,token_ciphertext,locale,environment,state,subscription_version,challenge_hash,challenge_expires_at,version_changed_at,digest,provider) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',1,$10,$11,$12,$13,$14)`, in.InstallationID, capHash, tokenHash[:], envelope.Version, envelope.KeyID, envelope.Nonce, envelope.Ciphertext, in.Locale, in.Environment, nonceHash[:], expires, s.now(), in.Digest == nil || *in.Digest, in.provider())
 	if err != nil {
 		return zero, 0, ErrUnavailable
 	}
-	challengeEnvelope, sealErr := credentialstore.Seal(s.Key, s.KeyID, s.InstallationID, "apns-nonce:"+in.InstallationID+":1", []byte(nonceText))
+	challengeEnvelope, sealErr := credentialstore.Seal(s.Key, s.KeyID, s.InstallationID, in.provider()+"-nonce:"+in.InstallationID+":1", []byte(nonceText))
 	if sealErr != nil {
 		return zero, 0, ErrUnavailable
 	}
@@ -296,7 +320,7 @@ func (s *Service) Register(ctx context.Context, in Registration, capability, can
 	if uuidErr != nil {
 		return zero, 0, ErrUnavailable
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO push_challenges(installation_id,subscription_version,nonce_hash,nonce_envelope_version,nonce_key_id,nonce_nonce,nonce_ciphertext,environment,state,apns_id,expires_at) VALUES($1,1,$2,$3,$4,$5,$6,$7,'pending',$8,$9)`, in.InstallationID, nonceHash[:], challengeEnvelope.Version, challengeEnvelope.KeyID, challengeEnvelope.Nonce, challengeEnvelope.Ciphertext, in.Environment, challengeID, expires)
+	_, err = tx.Exec(ctx, `INSERT INTO push_challenges(installation_id,subscription_version,nonce_hash,nonce_envelope_version,nonce_key_id,nonce_nonce,nonce_ciphertext,environment,state,apns_id,expires_at,provider) VALUES($1,1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,$10)`, in.InstallationID, nonceHash[:], challengeEnvelope.Version, challengeEnvelope.KeyID, challengeEnvelope.Nonce, challengeEnvelope.Ciphertext, in.Environment, challengeID, expires, in.provider())
 	if err != nil {
 		return zero, 0, ErrUnavailable
 	}
@@ -317,7 +341,7 @@ func (s *Service) Update(ctx context.Context, id string, in Registration, capabi
 	}
 	token, _ := hex.DecodeString(in.DeviceToken)
 	tokenHash := sha256.Sum256(token)
-	if err := s.admit(ctx, canonicalIP, rateLimit{digestKey("installation", []byte(id)), 20, time.Hour}, rateLimit{digestKey("token", tokenHash[:]), 24, time.Hour}); err != nil {
+	if err := s.admit(ctx, canonicalIP, rateLimit{digestKey("installation", []byte(id)), 20, time.Hour}, rateLimit{in.tokenBucket(tokenHash[:]), 24, time.Hour}); err != nil {
 		return z, err
 	}
 	th := tokenHash
@@ -330,10 +354,10 @@ func (s *Service) Update(ctx context.Context, id string, in Registration, capabi
 		return z, ErrUnavailable
 	}
 	var ch, oldToken []byte
-	var state, locale, env string
+	var state, locale, env, storedProvider string
 	var version int64
 	var currentExpiry *time.Time
-	err = tx.QueryRow(ctx, `SELECT capability_hash,token_hash,state,locale,environment,subscription_version,challenge_expires_at FROM push_installations WHERE installation_id=$1 FOR UPDATE`, id).Scan(&ch, &oldToken, &state, &locale, &env, &version, &currentExpiry)
+	err = tx.QueryRow(ctx, `SELECT capability_hash,token_hash,state,locale,environment,provider,subscription_version,challenge_expires_at FROM push_installations WHERE installation_id=$1 FOR UPDATE`, id).Scan(&ch, &oldToken, &state, &locale, &env, &storedProvider, &version, &currentExpiry)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return z, ErrUnauthorized
 	}
@@ -343,7 +367,7 @@ func (s *Service) Update(ctx context.Context, id string, in Registration, capabi
 	if subtleConstant(ch, capHash) != 1 {
 		return z, ErrUnauthorized
 	}
-	if version != expected {
+	if version != expected || storedProvider != in.provider() {
 		return Status{id, state, version, currentExpiry}, ErrConflict
 	}
 	// digest never changes the subscription version or the ownership proof.
@@ -372,7 +396,7 @@ func (s *Service) Update(ctx context.Context, id string, in Registration, capabi
 	}
 	newVersion := version + 1
 	// Every subscription version has its own AAD, including locale-only changes.
-	envelope, eerr := credentialstore.Seal(s.Key, s.KeyID, s.InstallationID, aadProvider(id, newVersion), token)
+	envelope, eerr := credentialstore.Seal(s.Key, s.KeyID, s.InstallationID, routeAAD(storedProvider, id, newVersion), token)
 	if eerr != nil {
 		return z, ErrUnavailable
 	}
@@ -397,7 +421,7 @@ func (s *Service) Update(ctx context.Context, id string, in Registration, capabi
 		expiry := s.now().Add(10 * time.Minute).Truncate(time.Microsecond)
 		challengeExpiresVal = expiry
 		statusExpiry = &expiry
-		ce, eerr := credentialstore.Seal(s.Key, s.KeyID, s.InstallationID, "apns-nonce:"+id+":"+strconv.FormatInt(newVersion, 10), []byte(nonceText))
+		ce, eerr := credentialstore.Seal(s.Key, s.KeyID, s.InstallationID, storedProvider+"-nonce:"+id+":"+strconv.FormatInt(newVersion, 10), []byte(nonceText))
 		if eerr != nil {
 			return z, ErrUnavailable
 		}
@@ -405,7 +429,7 @@ func (s *Service) Update(ctx context.Context, id string, in Registration, capabi
 		if uuidErr != nil {
 			return z, ErrUnavailable
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO push_challenges(installation_id,subscription_version,nonce_hash,nonce_envelope_version,nonce_key_id,nonce_nonce,nonce_ciphertext,environment,state,apns_id,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10)`, id, newVersion, nh[:], ce.Version, ce.KeyID, ce.Nonce, ce.Ciphertext, in.Environment, challengeID, expiry)
+		_, err = tx.Exec(ctx, `INSERT INTO push_challenges(installation_id,subscription_version,nonce_hash,nonce_envelope_version,nonce_key_id,nonce_nonce,nonce_ciphertext,environment,state,apns_id,expires_at,provider) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11)`, id, newVersion, nh[:], ce.Version, ce.KeyID, ce.Nonce, ce.Ciphertext, in.Environment, challengeID, expiry, storedProvider)
 		if err != nil {
 			return z, ErrUnavailable
 		}
@@ -602,19 +626,19 @@ func (s *Service) Canary(ctx context.Context, in CanaryRequest, canonicalIP stri
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return z, 0, ErrUnavailable
 	}
-	var enabled bool
-	if err = tx.QueryRow(ctx, `SELECT sender_enabled FROM push_cutover WHERE id=1`).Scan(&enabled); err != nil || !enabled {
-		return z, 0, ErrUnavailable
-	}
-	var locale, environment string
+	var locale, environment, provider string
 	var version int64
 	var tokenHash []byte
-	err = tx.QueryRow(ctx, `SELECT locale,environment,subscription_version,token_hash FROM push_installations WHERE installation_id=$1 AND state='active' FOR UPDATE`, in.InstallationID).Scan(&locale, &environment, &version, &tokenHash)
+	err = tx.QueryRow(ctx, `SELECT locale,environment,subscription_version,token_hash,provider FROM push_installations WHERE installation_id=$1 AND state='active' FOR UPDATE`, in.InstallationID).Scan(&locale, &environment, &version, &tokenHash, &provider)
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return z, 0, ErrUnavailable
 		}
 		return z, 0, ErrConflict
+	}
+	var enabled bool
+	if err = tx.QueryRow(ctx, senderGate, provider).Scan(&enabled); err != nil || !enabled {
+		return z, 0, ErrUnavailable
 	}
 	var day time.Time
 	var editionLocale string
@@ -632,7 +656,7 @@ func (s *Service) Canary(ctx context.Context, in CanaryRequest, canonicalIP stri
 	if err != nil {
 		return z, 0, ErrUnavailable
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO push_deliveries(id,event_id,installation_id,subscription_version,edition_id,edition_date,locale,token_hash,environment,kind,state,apns_id,idempotency_key) VALUES($1,NULL,$2,$3,$4,$5,$6,$7,$8,'canary','pending',$9,$10)`, id, in.InstallationID, version, in.EditionID, day, locale, tokenHash, environment, apnsID, in.IdempotencyKey)
+	_, err = tx.Exec(ctx, `INSERT INTO push_deliveries(id,event_id,installation_id,subscription_version,edition_id,edition_date,locale,token_hash,environment,kind,state,apns_id,idempotency_key,provider) VALUES($1,NULL,$2,$3,$4,$5,$6,$7,$8,'canary','pending',$9,$10,$11)`, id, in.InstallationID, version, in.EditionID, day, locale, tokenHash, environment, apnsID, in.IdempotencyKey, provider)
 	if err != nil {
 		return z, 0, ErrUnavailable
 	}
@@ -642,7 +666,10 @@ func (s *Service) Canary(ctx context.Context, in CanaryRequest, canonicalIP stri
 	return CanaryStatus{RequestID: in.IdempotencyKey, DeliveryID: id, State: "pending"}, 202, nil
 }
 func aadProvider(id string, version int64) string {
-	return "apns-route:" + id + ":" + strconv.FormatInt(version, 10)
+	return routeAAD("apns", id, version)
+}
+func routeAAD(provider, id string, version int64) string {
+	return provider + "-route:" + id + ":" + itoa64(version)
 }
 func bytesEqual(a, b []byte) bool { return subtleConstant(a, b) == 1 }
 func subtleConstant(a, b []byte) int {

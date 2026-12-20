@@ -86,10 +86,10 @@ func (s *Service) scanStories(ctx context.Context) error {
 	// Follows are walked with a keyset cursor, so a large population of
 	// follows without news cannot starve the ones behind it.
 	rows, err := s.Pool.Query(ctx, `SELECT f.installation_id::text,f.key FROM push_story_follows f JOIN push_installations i ON i.installation_id=f.installation_id AND i.state='active'
- WHERE (f.notified_at IS NULL OR f.notified_at<now()-interval '`+storyNotifyPerHour+`')
+ WHERE i.provider=$4 AND (f.notified_at IS NULL OR f.notified_at<now()-interval '`+storyNotifyPerHour+`')
  AND `+storyNewest+`
  AND ($1::uuid IS NULL OR (f.installation_id,f.key)>($1::uuid,$2::bigint))
- ORDER BY f.installation_id,f.key LIMIT $3`, cursor, cursorKey, storyScanBatch)
+ ORDER BY f.installation_id,f.key LIMIT $3`, cursor, cursorKey, storyScanBatch, s.Provider())
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -126,9 +126,9 @@ func (s *Service) scanStories(ctx context.Context) error {
 }
 
 // storyNewest is true for an installation i that is the most recently
-// activated active one for its (token_hash, environment); a reinstall leaves
-// two active rows with one APNs token and only the newest may get story pushes.
-const storyNewest = `NOT EXISTS (SELECT 1 FROM push_installations o WHERE o.state='active' AND o.token_hash=i.token_hash AND o.environment=i.environment AND o.installation_id<>i.installation_id
+// activated active one for its (provider, token_hash, environment); a reinstall leaves
+// two active rows with one provider token and only the newest may get story pushes.
+const storyNewest = `NOT EXISTS (SELECT 1 FROM push_installations o WHERE o.state='active' AND o.provider=i.provider AND o.token_hash=i.token_hash AND o.environment=i.environment AND o.installation_id<>i.installation_id
   AND (coalesce(o.activated_at,'-infinity'::timestamptz),o.installation_id)>(coalesce(i.activated_at,'-infinity'::timestamptz),i.installation_id))`
 
 // storyRoots selects the roots of the story whose effective key is $2 in
@@ -190,9 +190,9 @@ func (s *Service) scanFollow(ctx context.Context, f storyFollow) error {
 	)
 	err = tx.QueryRow(ctx, `SELECT f.revision,f.seq,i.locale,i.environment,i.subscription_version,i.token_hash,c.story_enabled
  FROM push_story_follows f JOIN push_installations i ON i.installation_id=f.installation_id AND i.state='active' CROSS JOIN push_cutover c
- WHERE f.installation_id=$1 AND f.key=$2 AND c.id=1 AND (f.notified_at IS NULL OR f.notified_at<now()-interval '`+storyNotifyPerHour+`')
+ WHERE f.installation_id=$1 AND f.key=$2 AND c.id=1 AND i.provider=$3 AND (CASE WHEN i.provider='fcm' THEN c.fcm_enabled ELSE c.sender_enabled END) AND (f.notified_at IS NULL OR f.notified_at<now()-interval '`+storyNotifyPerHour+`')
  AND `+storyNewest+`
- FOR UPDATE OF f SKIP LOCKED`, f.installationID, f.key).Scan(&followRev, &seq, &locale, &env, &version, &tokenHash, &storyEnabled)
+ FOR UPDATE OF f SKIP LOCKED`, f.installationID, f.key, s.Provider()).Scan(&followRev, &seq, &locale, &env, &version, &tokenHash, &storyEnabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -257,7 +257,7 @@ func (s *Service) scanFollow(ctx context.Context, f storyFollow) error {
 	// An unfollow and re-follow must not bypass the hourly cooldown: the last
 	// story push for this token and story counts, whoever the installation was.
 	var cooling bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM push_deliveries WHERE token_hash=$1 AND environment=$2 AND kind='story' AND story_key=$3 AND created_at>now()-interval '`+storyNotifyPerHour+`')`, tokenHash, env, key).Scan(&cooling); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM push_deliveries WHERE token_hash=$1 AND environment=$2 AND kind='story' AND story_key=$3 AND provider=$4 AND created_at>now()-interval '`+storyNotifyPerHour+`')`, tokenHash, env, key, s.Provider()).Scan(&cooling); err != nil {
 		return ErrUnavailable
 	}
 	if cooling {
@@ -268,9 +268,9 @@ func (s *Service) scanFollow(ctx context.Context, f storyFollow) error {
 		}
 		return nil
 	}
-	// The cap is per APNs token, not per installation: a reinstall must not reset it.
+	// The cap is per provider token, not per installation: a reinstall must not reset it.
 	var recent int
-	if err = tx.QueryRow(ctx, `SELECT count(*) FROM push_deliveries WHERE token_hash=$1 AND environment=$2 AND kind='story' AND created_at>now()-interval '24 hours'`, tokenHash, env).Scan(&recent); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM push_deliveries WHERE token_hash=$1 AND environment=$2 AND kind='story' AND provider=$3 AND created_at>now()-interval '24 hours'`, tokenHash, env, s.Provider()).Scan(&recent); err != nil {
 		return ErrUnavailable
 	}
 	if recent >= storyDailyCap {
@@ -282,8 +282,8 @@ func (s *Service) scanFollow(ctx context.Context, f storyFollow) error {
 		}
 		return nil
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO push_deliveries(installation_id,subscription_version,locale,token_hash,environment,kind,state,expires_at,apns_id,story_key,story_count)
- VALUES($1,$2,$3,$4,$5,'story','pending',clock_timestamp()+$6::interval,gen_random_uuid(),$7,$8)`, f.installationID, version, locale, tokenHash, env, fmt.Sprintf("%d seconds", int(storyDeliveryTTL.Seconds())), key, count); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO push_deliveries(installation_id,subscription_version,locale,token_hash,environment,kind,state,expires_at,apns_id,story_key,story_count,provider)
+ VALUES($1,$2,$3,$4,$5,'story','pending',clock_timestamp()+$6::interval,gen_random_uuid(),$7,$8,$9)`, f.installationID, version, locale, tokenHash, env, fmt.Sprintf("%d seconds", int(storyDeliveryTTL.Seconds())), key, count, s.Provider()); err != nil {
 		return ErrUnavailable
 	}
 	// The watermark moves to the newest assignment before the first pending

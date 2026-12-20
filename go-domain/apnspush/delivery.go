@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"strconv"
 	"time"
@@ -35,40 +34,57 @@ type fanoutCandidate struct {
 	tokenHash []byte
 }
 
-// Process performs bounded fanout and delivery work. Call it only from the
-// already-fenced domain loop; sender_enabled is an independent default-off gate.
-func (s *Service) Process(ctx context.Context, sender *Sender, limit int) error {
+// FCMWorker shares the installation state and queue, with its own scan cursor
+// and throttle. The zero-value worker selection remains APNs.
+func (s *Service) FCMWorker() *Service {
+	return &Service{Pool: s.Pool, Key: s.Key, KeyID: s.KeyID, InstallationID: s.InstallationID, IPHashKey: s.IPHashKey, Now: s.Now, fcm: true}
+}
+func (s *Service) Provider() string {
+	if s.fcm {
+		return "fcm"
+	}
+	return "apns"
+}
+
+const senderGate = `SELECT CASE $1 WHEN 'apns' THEN sender_enabled WHEN 'fcm' THEN fcm_enabled ELSE false END FROM push_cutover WHERE id=1`
+
+// Process performs one bounded pass for a single provider under the domain guard.
+func (s *Service) Process(ctx context.Context, sender PushSender, limit int) error {
 	if !s.valid() {
 		return ErrUnavailable
 	}
 	if limit < 1 || limit > 50 {
 		limit = 10
 	}
-	if err := s.housekeep(ctx, limit); err != nil {
-		return err
+	if !s.fcm { // Shared housekeeping runs once, even when both switches are off.
+		if err := s.housekeep(ctx, limit); err != nil {
+			return err
+		}
+		if err := s.expireSending(ctx, limit); err != nil {
+			return err
+		}
 	}
-	if err := s.expireSending(ctx, limit); err != nil {
-		return err
-	}
-	if !s.SenderEnabled(ctx) {
+	// APNs keeps producing work during a credential outage. FCM requires a
+	// configured sender before advancing either cursor.
+	if !s.SenderEnabled(ctx) || (s.fcm && (sender == nil || !sender.configuredFor(s.Provider()))) {
 		return nil
 	}
 	if err := s.fanout(ctx, limit); err != nil {
 		return err
 	}
 	if err := s.scanStoriesThrottled(ctx); err != nil {
-		// A failing scan must not block challenges and claims. The error carries no user content.
-		log.Printf("apnspush: story scan failed: %v", err)
+		// A failing scan must not block challenges and claims.
+		log.Printf("%s story scan failed", s.Provider())
 	}
 	if sender == nil {
 		return nil
 	}
-	for i := 0; i < limit; i++ {
+	for i := 0; i < limit && sender.configuredFor(s.Provider()); i++ {
 		if err := s.sendChallenge(ctx, sender); err != nil {
 			return err
 		}
 	}
-	for i := 0; i < limit; i++ {
+	for i := 0; i < limit && sender.configuredFor(s.Provider()); i++ {
 		d, ok, err := s.claim(ctx)
 		if err != nil {
 			return err
@@ -82,7 +98,7 @@ func (s *Service) Process(ctx context.Context, sender *Sender, limit int) error 
 }
 func (s *Service) SenderEnabled(ctx context.Context) bool {
 	var enabled bool
-	if !s.valid() || s.Pool.QueryRow(ctx, `SELECT sender_enabled FROM push_cutover WHERE id=1`).Scan(&enabled) != nil {
+	if !s.valid() || s.Pool.QueryRow(ctx, senderGate, s.Provider()).Scan(&enabled) != nil {
 		return false
 	}
 	return enabled
@@ -105,7 +121,7 @@ func (s *Service) fanoutBatch(ctx context.Context) error {
 	}
 	defer tx.Rollback(ctx)
 	var enabled bool
-	if err = tx.QueryRow(ctx, `SELECT enabled AND sender_enabled FROM push_cutover WHERE id=1`).Scan(&enabled); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT enabled AND CASE WHEN $1='fcm' THEN fcm_enabled ELSE sender_enabled END FROM push_cutover WHERE id=1`, s.Provider()).Scan(&enabled); err != nil {
 		return ErrUnavailable
 	}
 	if !enabled {
@@ -121,7 +137,11 @@ func (s *Service) fanoutBatch(ctx context.Context) error {
 	var day time.Time
 	var ready time.Time
 	var cursor *string
-	err = tx.QueryRow(ctx, `SELECT id,edition_id::text,locale,edition_date,ready_at,fanout_cursor::text FROM push_readiness_events WHERE fanout_completed_at IS NULL ORDER BY ready_at,id FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&eventID, &editionID, &locale, &day, &ready, &cursor)
+	cursorCol, completedCol := "fanout_cursor", "fanout_completed_at"
+	if s.fcm {
+		cursorCol, completedCol = "fcm_fanout_cursor", "fcm_fanout_completed_at"
+	}
+	err = tx.QueryRow(ctx, `SELECT id,edition_id::text,locale,edition_date,ready_at,`+cursorCol+`::text FROM push_readiness_events WHERE `+completedCol+` IS NULL ORDER BY ready_at,id FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&eventID, &editionID, &locale, &day, &ready, &cursor)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_ = tx.Rollback(ctx)
 		return nil
@@ -130,12 +150,12 @@ func (s *Service) fanoutBatch(ctx context.Context) error {
 		return ErrUnavailable
 	}
 	if !ready.After(s.now().Add(-24 * time.Hour)) {
-		if _, err = tx.Exec(ctx, `UPDATE push_readiness_events SET fanout_completed_at=clock_timestamp() WHERE id=$1`, eventID); err != nil || tx.Commit(ctx) != nil {
+		if _, err = tx.Exec(ctx, `UPDATE push_readiness_events SET `+completedCol+`=clock_timestamp() WHERE id=$1`, eventID); err != nil || tx.Commit(ctx) != nil {
 			return ErrUnavailable
 		}
 		return nil
 	}
-	rows, err := tx.Query(ctx, `SELECT installation_id::text,subscription_version,token_hash,environment FROM push_installations WHERE state='active' AND digest AND locale=$1 AND activated_at<=$2 AND version_changed_at<=$2 AND ($3::uuid IS NULL OR installation_id>$3::uuid) ORDER BY installation_id LIMIT 100`, locale, ready, cursor)
+	rows, err := tx.Query(ctx, `SELECT installation_id::text,subscription_version,token_hash,environment FROM push_installations WHERE state='active' AND digest AND locale=$1 AND provider=$4 AND activated_at<=$2 AND version_changed_at<=$2 AND ($3::uuid IS NULL OR installation_id>$3::uuid) ORDER BY installation_id LIMIT 100`, locale, ready, cursor, s.Provider())
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -153,15 +173,15 @@ func (s *Service) fanoutBatch(ctx context.Context) error {
 		return ErrUnavailable
 	}
 	for _, c := range candidates {
-		_, err = tx.Exec(ctx, `INSERT INTO push_deliveries(event_id,installation_id,subscription_version,edition_id,edition_date,locale,token_hash,environment,kind,state,expires_at,apns_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'digest','pending',$9,gen_random_uuid()) ON CONFLICT DO NOTHING`, eventID, c.id, c.version, editionID, day, locale, c.tokenHash, c.env, ready.Add(24*time.Hour))
+		_, err = tx.Exec(ctx, `INSERT INTO push_deliveries(event_id,installation_id,subscription_version,edition_id,edition_date,locale,token_hash,environment,kind,state,expires_at,apns_id,provider) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'digest','pending',$9,gen_random_uuid(),$10) ON CONFLICT DO NOTHING`, eventID, c.id, c.version, editionID, day, locale, c.tokenHash, c.env, ready.Add(24*time.Hour), s.Provider())
 		if err != nil {
 			return ErrUnavailable
 		}
 	}
 	if len(candidates) < 100 {
-		_, err = tx.Exec(ctx, `UPDATE push_readiness_events SET fanout_completed_at=clock_timestamp(),fanout_cursor=COALESCE($2::uuid,fanout_cursor) WHERE id=$1`, eventID, lastCandidate(candidates, cursor))
+		_, err = tx.Exec(ctx, `UPDATE push_readiness_events SET `+completedCol+`=clock_timestamp(),`+cursorCol+`=COALESCE($2::uuid,`+cursorCol+`) WHERE id=$1`, eventID, lastCandidate(candidates, cursor))
 	} else {
-		_, err = tx.Exec(ctx, `UPDATE push_readiness_events SET fanout_cursor=$2 WHERE id=$1`, eventID, candidates[len(candidates)-1].id)
+		_, err = tx.Exec(ctx, `UPDATE push_readiness_events SET `+cursorCol+`=$2 WHERE id=$1`, eventID, candidates[len(candidates)-1].id)
 	}
 	if err != nil {
 		return ErrUnavailable
@@ -254,14 +274,14 @@ func (s *Service) claim(ctx context.Context) (delivery, bool, error) {
 		return d, false, ErrUnavailable
 	}
 	var enabled bool
-	if err = tx.QueryRow(ctx, `SELECT sender_enabled FROM push_cutover WHERE id=1`).Scan(&enabled); err != nil {
+	if err = tx.QueryRow(ctx, senderGate, s.Provider()).Scan(&enabled); err != nil {
 		return d, false, ErrUnavailable
 	}
 	if !enabled {
 		_ = tx.Rollback(ctx)
 		return d, false, nil
 	}
-	err = tx.QueryRow(ctx, `SELECT id::text,installation_id::text,coalesce(edition_id::text,''),locale,environment,apns_id::text,subscription_version,token_hash,coalesce(edition_date,DATE '1970-01-01'),expires_at,attempts,kind,coalesce(story_key,0),coalesce(story_count,0) FROM push_deliveries WHERE kind IN ('digest','canary','story') AND (kind<>'story' OR (SELECT story_enabled FROM push_cutover WHERE id=1)) AND state IN ('pending','retry_wait') AND expires_at>clock_timestamp() AND next_attempt_at<=clock_timestamp() ORDER BY next_attempt_at,created_at FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&d.ID, &d.InstallationID, &d.EditionID, &d.Locale, &d.Environment, &d.APNsID, &d.Version, &d.TokenHash, &d.EditionDate, &d.ExpiresAt, &d.Attempts, &d.Kind, &d.StoryKey, &d.StoryCount)
+	err = tx.QueryRow(ctx, `SELECT id::text,installation_id::text,coalesce(edition_id::text,''),locale,environment,apns_id::text,subscription_version,token_hash,coalesce(edition_date,DATE '1970-01-01'),expires_at,attempts,kind,coalesce(story_key,0),coalesce(story_count,0) FROM push_deliveries WHERE provider=$1 AND kind IN ('digest','canary','story') AND (kind<>'story' OR (SELECT story_enabled FROM push_cutover WHERE id=1)) AND state IN ('pending','retry_wait') AND expires_at>clock_timestamp() AND next_attempt_at<=clock_timestamp() ORDER BY next_attempt_at,created_at FOR UPDATE SKIP LOCKED LIMIT 1`, s.Provider()).Scan(&d.ID, &d.InstallationID, &d.EditionID, &d.Locale, &d.Environment, &d.APNsID, &d.Version, &d.TokenHash, &d.EditionDate, &d.ExpiresAt, &d.Attempts, &d.Kind, &d.StoryKey, &d.StoryCount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_ = tx.Rollback(ctx)
 		return d, false, nil
@@ -282,7 +302,7 @@ func (s *Service) claim(ctx context.Context) (delivery, bool, error) {
 	if d.Kind == "story" {
 		newest = " AND " + storyNewest
 	}
-	err = tx.QueryRow(ctx, `SELECT token_envelope_version,token_key_id,token_nonce,token_ciphertext FROM push_installations i WHERE installation_id=$1 AND state='active' AND subscription_version=$2 AND token_hash=$3 AND environment=$4 AND locale=$5`+newest+` FOR UPDATE OF i`, d.InstallationID, d.Version, d.TokenHash, d.Environment, d.Locale).Scan(&d.TokenEnvelopeVersion, &d.TokenKeyID, &d.TokenNonce, &d.TokenCiphertext)
+	err = tx.QueryRow(ctx, `SELECT token_envelope_version,token_key_id,token_nonce,token_ciphertext FROM push_installations i WHERE installation_id=$1 AND state='active' AND subscription_version=$2 AND token_hash=$3 AND environment=$4 AND locale=$5 AND i.provider=$6`+newest+` FOR UPDATE OF i`, d.InstallationID, d.Version, d.TokenHash, d.Environment, d.Locale, s.Provider()).Scan(&d.TokenEnvelopeVersion, &d.TokenKeyID, &d.TokenNonce, &d.TokenCiphertext)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_, _ = tx.Exec(ctx, `UPDATE push_deliveries SET state='cancelled',lease_id=NULL,lease_until=NULL,updated_at=clock_timestamp() WHERE id=$1`, d.ID)
 		if tx.Commit(ctx) != nil {
@@ -309,8 +329,8 @@ func newUUID() (string, error) {
 	h := hex.EncodeToString(b[:])
 	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:], nil
 }
-func (s *Service) sendOne(ctx context.Context, sender *Sender, d delivery) {
-	provider := "apns-route:" + d.InstallationID + ":" + itoa64(d.Version)
+func (s *Service) sendOne(ctx context.Context, sender PushSender, d delivery) {
+	provider := routeAAD(s.Provider(), d.InstallationID, d.Version)
 	token, err := credentialstore.Open(s.Key, s.KeyID, s.InstallationID, provider, credentialstore.Envelope{Version: d.TokenEnvelopeVersion, KeyID: d.TokenKeyID, Nonce: d.TokenNonce, Ciphertext: d.TokenCiphertext})
 	if err != nil {
 		s.finish(ctx, d, "rejected", 0, 0)
@@ -322,7 +342,7 @@ func (s *Service) sendOne(ctx context.Context, sender *Sender, d delivery) {
 		var found bool
 		payload, collapse, found, err = s.storyPayload(ctx, d)
 		if err != nil {
-			// APNs has not been called; a failed database read can safely retry.
+			// The provider has not been called; a failed database read can safely retry.
 			s.retry(ctx, d, 0, 0)
 			return
 		}
@@ -336,18 +356,18 @@ func (s *Service) sendOne(ctx context.Context, sender *Sender, d delivery) {
 			return
 		}
 	}
-	result, err := sender.Send(ctx, d.Environment, fmt.Sprintf("%x", token), d.APNsID, "alert", collapse, 5, d.ExpiresAt, payload)
+	result, err := sender.send(ctx, pushRequest{token: token, environment: d.Environment, requestID: d.APNsID, pushType: "alert", collapse: collapse, expires: d.ExpiresAt, payload: payload})
 	if err != nil {
-		s.finish(ctx, d, "unknown", 0, 0)
+		s.finish(ctx, d, "unknown", result.Status, 0)
 		return
 	}
 	switch {
 	case result.Status == 200:
 		s.finish(ctx, d, "accepted", 200, 0)
-	case result.Status == 410:
+	case result.InvalidToken:
 		s.invalidate(ctx, d)
-		s.finish(ctx, d, "rejected", 410, 0)
-	case result.Status == 429 || result.Status >= 500:
+		s.finish(ctx, d, "rejected", result.Status, 0)
+	case result.shouldRetry():
 		s.retry(ctx, d, result.Status, result.RetryAfter)
 	default:
 		s.finish(ctx, d, "rejected", result.Status, 0)
@@ -360,7 +380,7 @@ func (s *Service) digestPayload(ctx context.Context, d delivery) ([]byte, string
 		if errors.Is(err, pgx.ErrNoRows) {
 			s.finish(ctx, d, "rejected", 0, 0)
 		} else {
-			// APNs has not been called; a failed database read can safely retry.
+			// The provider has not been called; a failed database read can safely retry.
 			s.retry(ctx, d, 0, 0)
 		}
 		return nil, "", false
@@ -410,7 +430,7 @@ func (s *Service) retry(ctx context.Context, d delivery, status int, after time.
 	if after <= 0 {
 		after = time.Duration(1<<minInt(d.Attempts, 8)) * time.Second
 	}
-	if after > 30*time.Minute {
+	if !s.fcm && after > 30*time.Minute {
 		after = 30 * time.Minute
 	}
 	d.Attempts++
@@ -423,7 +443,7 @@ func (s *Service) retry(ctx context.Context, d delivery, status int, after time.
 func (s *Service) invalidate(ctx context.Context, d delivery) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
-	_, _ = s.Pool.Exec(ctx, `UPDATE push_installations SET state='invalid',token_envelope_version=NULL,token_key_id=NULL,token_nonce=NULL,token_ciphertext=NULL,updated_at=clock_timestamp() WHERE installation_id=$1 AND subscription_version=$2 AND token_hash=$3`, d.InstallationID, d.Version, d.TokenHash)
+	_, _ = s.Pool.Exec(ctx, `UPDATE push_installations SET state='invalid',token_envelope_version=NULL,token_key_id=NULL,token_nonce=NULL,token_ciphertext=NULL,challenge_hash=NULL,challenge_expires_at=NULL,updated_at=clock_timestamp() WHERE installation_id=$1 AND subscription_version=$2 AND token_hash=$3 AND provider=$4`, d.InstallationID, d.Version, d.TokenHash, s.Provider())
 }
 func (s *Service) expireSending(ctx context.Context, limit int) error {
 	_, err := s.Pool.Exec(ctx, `WITH expired AS (SELECT id FROM push_deliveries WHERE state='sending' AND lease_until<clock_timestamp() ORDER BY lease_until LIMIT $1 FOR UPDATE SKIP LOCKED) UPDATE push_deliveries d SET state='unknown',lease_id=NULL,lease_until=NULL,updated_at=clock_timestamp() FROM expired WHERE d.id=expired.id`, limit)
@@ -443,26 +463,26 @@ type challenge struct {
 	Expires                                                             time.Time
 }
 
-func (s *Service) sendChallenge(ctx context.Context, sender *Sender) error {
+func (s *Service) sendChallenge(ctx context.Context, sender PushSender) error {
 	var c challenge
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return ErrUnavailable
 	}
 	defer tx.Rollback(ctx)
-	// Match lifecycle lock order; never hold this lock during the APNs request.
+	// Match lifecycle lock order; never hold this lock during the provider request.
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1649258121,728442)`); err != nil {
 		return ErrUnavailable
 	}
 	var enabled bool
-	if err = tx.QueryRow(ctx, `SELECT sender_enabled FROM push_cutover WHERE id=1`).Scan(&enabled); err != nil {
+	if err = tx.QueryRow(ctx, senderGate, s.Provider()).Scan(&enabled); err != nil {
 		return ErrUnavailable
 	}
 	if !enabled {
 		_ = tx.Rollback(ctx)
 		return nil
 	}
-	err = tx.QueryRow(ctx, `SELECT c.installation_id::text,i.installation_id::text,c.environment,c.apns_id::text,c.subscription_version,c.attempts,i.token_hash,i.token_envelope_version,i.token_key_id,i.token_nonce,i.token_ciphertext,c.nonce_envelope_version,c.nonce_key_id,c.nonce_nonce,c.nonce_ciphertext,c.expires_at FROM push_challenges c JOIN push_installations i ON i.installation_id=c.installation_id AND i.subscription_version=c.subscription_version AND i.state='pending' WHERE c.state IN ('pending','retry_wait') AND c.attempts<5 AND c.next_attempt_at<=clock_timestamp() AND c.expires_at>clock_timestamp() ORDER BY c.next_attempt_at FOR UPDATE OF c SKIP LOCKED LIMIT 1`).Scan(&c.ID, &c.InstallationID, &c.Environment, &c.APNsID, &c.Version, &c.Attempts, &c.TokenHash, &c.TokenVersion, &c.TokenKeyID, &c.TokenNonce, &c.TokenCiphertext, &c.NonceVersion, &c.NonceKeyID, &c.NonceNonce, &c.NonceCiphertext, &c.Expires)
+	err = tx.QueryRow(ctx, `SELECT c.installation_id::text,i.installation_id::text,c.environment,c.apns_id::text,c.subscription_version,c.attempts,i.token_hash,i.token_envelope_version,i.token_key_id,i.token_nonce,i.token_ciphertext,c.nonce_envelope_version,c.nonce_key_id,c.nonce_nonce,c.nonce_ciphertext,c.expires_at FROM push_challenges c JOIN push_installations i ON i.installation_id=c.installation_id AND i.subscription_version=c.subscription_version AND i.state='pending' WHERE c.provider=$1 AND i.provider=c.provider AND c.state IN ('pending','retry_wait') AND c.attempts<5 AND c.next_attempt_at<=clock_timestamp() AND c.expires_at>clock_timestamp() ORDER BY c.next_attempt_at FOR UPDATE OF c SKIP LOCKED LIMIT 1`, s.Provider()).Scan(&c.ID, &c.InstallationID, &c.Environment, &c.APNsID, &c.Version, &c.Attempts, &c.TokenHash, &c.TokenVersion, &c.TokenKeyID, &c.TokenNonce, &c.TokenCiphertext, &c.NonceVersion, &c.NonceKeyID, &c.NonceNonce, &c.NonceCiphertext, &c.Expires)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_ = tx.Rollback(ctx)
 		return nil
@@ -481,34 +501,34 @@ func (s *Service) sendChallenge(ctx context.Context, sender *Sender) error {
 	if err = tx.Commit(ctx); err != nil {
 		return ErrUnavailable
 	}
-	token, err := credentialstore.Open(s.Key, s.KeyID, s.InstallationID, "apns-route:"+c.ID+":"+itoa64(c.Version), credentialstore.Envelope{Version: c.TokenVersion, KeyID: c.TokenKeyID, Nonce: c.TokenNonce, Ciphertext: c.TokenCiphertext})
+	token, err := credentialstore.Open(s.Key, s.KeyID, s.InstallationID, routeAAD(s.Provider(), c.ID, c.Version), credentialstore.Envelope{Version: c.TokenVersion, KeyID: c.TokenKeyID, Nonce: c.TokenNonce, Ciphertext: c.TokenCiphertext})
 	if err != nil {
 		s.finishChallenge(ctx, c, "expired", 0, 0)
 		return nil
 	}
-	nonceText, err := credentialstore.Open(s.Key, s.KeyID, s.InstallationID, "apns-nonce:"+c.ID+":"+itoa64(c.Version), credentialstore.Envelope{Version: c.NonceVersion, KeyID: c.NonceKeyID, Nonce: c.NonceNonce, Ciphertext: c.NonceCiphertext})
+	nonceText, err := credentialstore.Open(s.Key, s.KeyID, s.InstallationID, s.Provider()+"-nonce:"+c.ID+":"+itoa64(c.Version), credentialstore.Envelope{Version: c.NonceVersion, KeyID: c.NonceKeyID, Nonce: c.NonceNonce, Ciphertext: c.NonceCiphertext})
 	if err != nil {
 		s.finishChallenge(ctx, c, "expired", 0, 0)
 		return nil
 	}
 	payload, _ := json.Marshal(map[string]any{"aps": map[string]any{"content-available": 1}, "type": "installation_challenge", "installation_id": c.ID, "subscription_version": c.Version, "nonce": string(nonceText)})
-	result, sendErr := sender.Send(ctx, c.Environment, fmt.Sprintf("%x", token), c.APNsID, "background", "", 5, c.Expires, payload)
+	result, sendErr := sender.send(ctx, pushRequest{token: token, environment: c.Environment, requestID: c.APNsID, pushType: "background", expires: c.Expires, payload: payload})
 	if sendErr != nil {
-		s.finishChallenge(ctx, c, "unknown", 0, 0)
+		s.finishChallenge(ctx, c, "unknown", result.Status, 0)
 		return nil
 	}
 	switch {
 	case result.Status == 200:
 		s.finishChallenge(ctx, c, "accepted", 200, 0)
-	case result.Status == 429 || result.Status >= 500:
+	case result.shouldRetry():
 		if c.Expires.Sub(s.now()) < time.Duration(0) {
 			s.finishChallenge(ctx, c, "expired", result.Status, 0)
 		} else {
 			s.retryChallenge(ctx, c, result.Status, result.RetryAfter)
 		}
-	case result.Status == 410:
+	case result.InvalidToken:
 		s.invalidate(ctx, delivery{InstallationID: c.ID, Version: c.Version, TokenHash: c.TokenHash})
-		s.finishChallenge(ctx, c, "expired", 410, 0)
+		s.finishChallenge(ctx, c, "expired", result.Status, 0)
 	default:
 		s.finishChallenge(ctx, c, "expired", result.Status, 0)
 	}
@@ -527,7 +547,7 @@ func (s *Service) retryChallenge(ctx context.Context, c challenge, status int, a
 	if after <= 0 {
 		after = time.Duration(1<<minInt(c.Attempts, 8)) * time.Second
 	}
-	if after > 5*time.Minute {
+	if !s.fcm && after > 5*time.Minute {
 		after = 5 * time.Minute
 	}
 	if c.Expires.Sub(s.now()) <= after || c.Attempts >= 5 {

@@ -74,17 +74,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(parts) == 1 && r.Method == http.MethodPut {
 		var in struct {
-			ExpectedVersion int64  `json:"expected_version"`
-			DeviceToken     string `json:"device_token"`
-			Locale          string `json:"locale"`
-			Environment     string `json:"environment"`
-			Digest          *bool  `json:"digest"`
+			Platform        *string `json:"platform"`
+			ExpectedVersion int64   `json:"expected_version"`
+			DeviceToken     string  `json:"device_token"`
+			Locale          string  `json:"locale"`
+			Environment     string  `json:"environment"`
+			Digest          *bool   `json:"digest"`
 		}
 		if decodeStrict(w, r, &in, 4096) != nil {
 			http.Error(w, `{"error":"invalid_request"}`, 400)
 			return
 		}
-		reg := Registration{InstallationID: id, DeviceToken: in.DeviceToken, Locale: in.Locale, Environment: in.Environment, Digest: in.Digest}
+		reg := Registration{Platform: in.Platform, InstallationID: id, DeviceToken: in.DeviceToken, Locale: in.Locale, Environment: in.Environment, Digest: in.Digest}
 		s, err := h.Service.Update(r.Context(), id, reg, cap, ip, in.ExpectedVersion)
 		h.respond(w, 200, s, err)
 		return

@@ -116,11 +116,39 @@ func (s *Sender) CloseIdleConnections() {
 	}
 }
 
+// PushSender implementations share the queue's lease and receipt protocol.
+type PushSender interface {
+	configuredFor(string) bool
+	send(context.Context, pushRequest) (Result, error)
+	CloseIdleConnections()
+}
+
+type pushRequest struct {
+	token                                      []byte
+	environment, requestID, pushType, collapse string
+	expires                                    time.Time
+	payload                                    []byte
+}
+
+func (s *Sender) configuredFor(provider string) bool {
+	return provider == "apns" && s != nil && s.Key != nil && validAppleID(s.Credential.KeyID) && validAppleID(s.Credential.TeamID)
+}
+func (s *Sender) send(ctx context.Context, r pushRequest) (Result, error) {
+	return s.Send(ctx, r.environment, fmt.Sprintf("%x", r.token), r.requestID, r.pushType, r.collapse, 5, r.expires, r.payload)
+}
+
 type Result struct {
-	Status     int
-	APNsID     string
-	RetryAfter time.Duration
-	Reason     string
+	InvalidToken  bool
+	ConfigFailure bool
+	Retryable     bool
+	Status        int
+	APNsID        string
+	RetryAfter    time.Duration
+	Reason        string
+}
+
+func (r Result) shouldRetry() bool {
+	return r.ConfigFailure || r.Retryable || r.Status == 429 || r.Status >= 500
 }
 
 func (s *Sender) Send(ctx context.Context, environment, token, requestID, pushType, collapse string, priority int, expiration time.Time, payload []byte) (Result, error) {
@@ -162,6 +190,7 @@ func (s *Sender) Send(ctx context.Context, environment, token, requestID, pushTy
 	}
 	defer resp.Body.Close()
 	out.Status = resp.StatusCode
+	out.InvalidToken = out.Status == 410
 	out.APNsID = resp.Header.Get("apns-id")
 	if v := resp.Header.Get("retry-after"); v != "" {
 		if sec, e := strconv.Atoi(v); e == nil && sec >= 0 && sec <= 3600 {

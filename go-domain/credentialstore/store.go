@@ -34,7 +34,7 @@ type Store struct {
 }
 
 func validProvider(p string) bool {
-	return p == "gemini" || p == "openai" || p == "telegram" || p == "viber" || p == "apns" || p == "jev"
+	return p == "gemini" || p == "openai" || p == "telegram" || p == "viber" || p == "apns" || p == "fcm" || p == "jev"
 }
 func (s *Store) valid(provider string) bool {
 	return s != nil && s.Pool != nil && len(s.Key) == 32 && s.KeyID != "" && s.InstallationID != "" && validProvider(provider)
@@ -105,6 +105,11 @@ func (s *Store) Put(ctx context.Context, provider string, expected int64, secret
 	}
 	if expected < 0 || len(secret) == 0 || len(secret) > 8192 || strings.TrimSpace(string(secret)) == "" {
 		return Metadata{}, ErrInvalid
+	}
+	if provider == "fcm" {
+		if _, err := ParseFCMCredential(secret); err != nil {
+			return Metadata{}, ErrInvalid
+		}
 	}
 	if provider == "apns" {
 		if !validAPNsCredential(secret) {

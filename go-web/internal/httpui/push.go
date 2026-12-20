@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Dzarlax-AI/evening-news/go-web/internal/backend"
 	"github.com/Dzarlax-AI/evening-news/go-web/internal/transport"
@@ -181,29 +182,31 @@ func validPushStoryKey(v string) bool {
 func validPushBody(raw []byte, method string, activation bool) bool {
 	if method == http.MethodPost && !activation {
 		var v struct {
-			InstallationID string `json:"installation_id"`
-			Token          string `json:"device_token"`
-			Locale         string `json:"locale"`
-			Environment    string `json:"environment"`
-			Digest         *bool  `json:"digest"`
+			InstallationID string  `json:"installation_id"`
+			Token          string  `json:"device_token"`
+			Locale         string  `json:"locale"`
+			Environment    string  `json:"environment"`
+			Platform       *string `json:"platform"`
+			Digest         *bool   `json:"digest"`
 		}
 		if decodePushJSON(raw, &v) != nil {
 			return false
 		}
-		return pushIDPattern.MatchString(v.InstallationID) && validPushToken(v.Token) && validPushLocaleEnv(v.Locale, v.Environment)
+		return pushIDPattern.MatchString(v.InstallationID) && validPlatformToken(v.Platform, v.Token) && validPushLocaleEnv(v.Locale, v.Environment, v.Platform)
 	}
 	if method == http.MethodPut {
 		var v struct {
-			ExpectedVersion int64  `json:"expected_version"`
-			Token           string `json:"device_token"`
-			Locale          string `json:"locale"`
-			Environment     string `json:"environment"`
-			Digest          *bool  `json:"digest"`
+			ExpectedVersion int64   `json:"expected_version"`
+			Token           string  `json:"device_token"`
+			Locale          string  `json:"locale"`
+			Environment     string  `json:"environment"`
+			Platform        *string `json:"platform"`
+			Digest          *bool   `json:"digest"`
 		}
 		if decodePushJSON(raw, &v) != nil {
 			return false
 		}
-		return v.ExpectedVersion > 0 && validPushToken(v.Token) && validPushLocaleEnv(v.Locale, v.Environment)
+		return v.ExpectedVersion > 0 && validPlatformToken(v.Platform, v.Token) && validPushLocaleEnv(v.Locale, v.Environment, v.Platform)
 	}
 	if activation {
 		var v struct {
@@ -226,14 +229,17 @@ func decodePushJSON(raw []byte, out any) error {
 	}
 	return nil
 }
-func validPushToken(s string) bool {
+func validPlatformToken(platform *string, s string) bool {
 	if len(s) < 2 || len(s) > 1024 || len(s)%2 != 0 || strings.ToLower(s) != s {
 		return false
 	}
-	_, err := hex.DecodeString(s)
-	return err == nil
+	b, err := hex.DecodeString(s)
+	return err == nil && (platform == nil || *platform == "ios" || (*platform == "android" && utf8.Valid(b)))
 }
-func validPushLocaleEnv(l, e string) bool {
+func validPushLocaleEnv(l, e string, platform *string) bool {
+	if platform != nil && *platform == "android" && e != "production" {
+		return false
+	}
 	return (l == "ru" || l == "sr-Latn") && (e == "sandbox" || e == "production")
 }
 func hasNullJSONField(raw []byte) bool {

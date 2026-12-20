@@ -4516,7 +4516,24 @@
     "precedence": "encrypted domain credential store only; no process environment or client fallback",
     "sources": [
       "go-domain/credentialstore/store.go:37",
-      "go-domain/cmd/news-domain/push_loop.go:31"
+      "go-domain/cmd/news-domain/push_loop.go:52"
+    ],
+    "class": "database_setting",
+    "managed_roles": []
+  },
+  {
+    "key": "fcm",
+    "owner": "domain",
+    "type": "JSON containing project_id, client_email and RSA PKCS#8 private_key",
+    "default": "absent, FCM sender disabled",
+    "secret": true,
+    "store": "news.integration_credentials provider fcm, encrypted with the managed domain credential key",
+    "reload": "checked on every enabled FCM pass, with OAuth cache scoped to the credential revision",
+    "migration": "FCM push migration extends the provider constraint. Configure through the authenticated credential API.",
+    "precedence": "encrypted domain credential only, no environment fallback",
+    "sources": [
+      "go-domain/credentialstore/store.go:109",
+      "go-domain/cmd/news-domain/push_loop.go:56"
     ],
     "class": "database_setting",
     "managed_roles": []
@@ -4524,15 +4541,15 @@
   {
     "key": "push_cutover",
     "owner": "domain",
-    "type": "database singleton with enabled and sender_enabled booleans",
-    "default": "enabled=false; sender_enabled=false",
+    "type": "database singleton with enabled (digest), story_enabled, sender_enabled (APNs) and fcm_enabled booleans",
+    "default": "all four flags default to false",
     "secret": false,
     "store": "news.push_cutover; private operator configuration, separate from Telegram and Viber settings",
     "reload": "checked at readiness insertion and each bounded sender/fanout pass",
-    "migration": "migration 021 creates disabled gates without historical readiness backfill; disable sender for rollback and preserve subscriptions, outbox and delivery receipts",
+    "migration": "Disable both senders before reverting to a binary unaware of provider routing. Preserve subscriptions and receipts.",
     "precedence": "persisted domain-owned flags; no process environment fallback",
     "sources": [
-      "go-domain/apnspush/delivery.go:85",
+      "go-domain/apnspush/delivery.go:49",
       "go-domain/migration/sql/021.sql:94"
     ],
     "class": "database_setting",

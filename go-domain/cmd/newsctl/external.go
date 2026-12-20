@@ -527,7 +527,7 @@ func requirePreparedExternalNews(ctx context.Context, p *pgxpool.Pool) error {
 			// Migration 021 seeds only the disabled singleton. Enabled gates
 			// belong to an existing installation and require adoption.
 			var pristine bool
-			if err := p.QueryRow(ctx, `SELECT id=1 AND enabled=FALSE AND sender_enabled=FALSE FROM news.push_cutover`).Scan(&pristine); err != nil || !pristine {
+			if err := p.QueryRow(ctx, `SELECT id=1 AND enabled=FALSE AND sender_enabled=FALSE AND fcm_enabled=FALSE FROM news.push_cutover`).Scan(&pristine); err != nil || !pristine {
 				return errors.New("external News schema contains data; use adopt for an existing installation")
 			}
 			continue
