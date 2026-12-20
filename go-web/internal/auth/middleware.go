@@ -102,17 +102,6 @@ func writeMiddlewareAuthError(w http.ResponseWriter, err error) {
 func mutating(method string) bool {
 	return method == http.MethodPost || method == http.MethodPut || method == http.MethodPatch || method == http.MethodDelete
 }
-func explicitAuthorization(service *Service, r *http.Request) bool {
-	if strings.TrimSpace(r.Header.Get("Authorization")) == "" {
-		return false
-	}
-	request := r.Clone(r.Context())
-	request.Header = r.Header.Clone()
-	request.Header.Del("Cookie")
-	request.Header.Del("X-authentik-username")
-	_, err := service.API(request)
-	return err == nil
-}
 func crossSite(r *http.Request) bool {
 	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
 		return true

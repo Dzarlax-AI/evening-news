@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -28,37 +29,10 @@ func (f *testTopicTransport) Decide(_ context.Context, input string, questions [
 		f.failOnce = false
 		return DecisionsResult{}, &DecisionsError{Code: "http_error", StatusCode: 503}
 	}
-	if strings.Contains(input, "Invalid request fixture") {
+	if strings.Contains(input, "\nArticle ID: 34\n") {
 		return DecisionsResult{}, &DecisionsError{Code: "invalid_request"}
 	}
-	result := DecisionsResult{Model: DecisionsModel}
-	for _, q := range questions {
-		choice := q.Choices[0].Value
-		switch q.Name {
-		case "decision":
-			if strings.Contains(input, "Article ID: 35\n") || strings.Contains(input, "Article ID: 36\n") {
-				choice = MatchOutcomeNewCandidate
-			}
-		case "subject_kind":
-			if strings.Contains(input, "One-off fixture") {
-				choice = NoveltySubjectOrdinary
-			}
-		case "official_change":
-			if strings.Contains(input, "proposal only") {
-				choice = "no"
-			}
-		case "event_date":
-			choice = q.Choices[len(q.Choices)-1].Value
-		case "disagreement":
-			choice = "no"
-		case "update":
-			if strings.Contains(input, "repeat bulletin") {
-				choice = NoveltyOutcomeRepeat
-			}
-		}
-		result.Answers = append(result.Answers, ans(q.Name, choice, .99))
-	}
-	return result, nil
+	return (semanticFixtureJev{}).Decide(context.Background(), strings.ReplaceAll(input, "repeat bulletin", "second report"), questions)
 }
 
 func TestReplayDatabaseChecksEveryHost(t *testing.T) {
@@ -131,8 +105,8 @@ func TestRunnerKeepsHistoryAndDeduplicatesPasses(t *testing.T) {
 	add := func(id int, claim, title, summary string, ready time.Time) {
 		t.Helper()
 		if _, err := pool.Exec(ctx, `INSERT INTO articles
-			(id,title,summary,url,summary_processed,processing_state,is_advertisement,completed_processing_claim,published_at)
-			VALUES ($1,$2,$3,'https://fixture.invalid/news/'||($1::integer)::text,true,'completed',false,$4,timezone('UTC',$5::timestamptz))`,
+			(id,title,summary,url,summary_processed,processing_state,is_advertisement,completed_processing_claim,fetched_at,published_at)
+			VALUES ($1,$2,$3,'https://fixture.invalid/news/'||($1::integer)::text,true,'completed',false,$4,timezone('UTC',$5::timestamptz),timezone('UTC',$5::timestamptz))`,
 			id, title, summary, claim, ready.UTC()); err != nil {
 			t.Fatal(err)
 		}
@@ -154,26 +128,26 @@ func TestRunnerKeepsHistoryAndDeduplicatesPasses(t *testing.T) {
 		}
 	}
 	transport := &testTopicTransport{}
-	r := Runner{Pool: pool, Version: "fixture", Owner: "20000000-0000-4000-8000-000000000005", Client: transport, DailyRequestLimit: 20}
+	r := Runner{Pool: pool, Version: "fixture", Owner: "20000000-0000-4000-8000-000000000005", Client: transport, Semantic: &semanticFixtureIndex{}, DailyRequestLimit: 20}
 	base := time.Now().UTC().Truncate(time.Second).Add(-8 * 24 * time.Hour)
 	add(31, "20000000-0000-4000-8000-000000000031", "Belgrade bridge project opens", "The Belgrade bridge project officially opened.", base)
 	pass, err := r.RunPass(ctx, base, 50)
-	if err != nil || pass.Processed != 1 || pass.Reviewed != 0 || transport.calls != 2 {
+	if err != nil || pass.Processed != 1 || pass.Reviewed != 0 || transport.calls != 1 {
 		t.Fatalf("opening: %+v calls=%d err=%v", pass, transport.calls, err)
 	}
 	pass, err = r.RunPass(ctx, base.Add(DefaultQuietAfter), 50)
-	if err != nil || pass.Processed != 0 || transport.calls != 2 {
+	if err != nil || pass.Processed != 0 || transport.calls != 1 {
 		t.Fatalf("quiet: %+v calls=%d err=%v", pass, transport.calls, err)
 	}
 	add(32, "20000000-0000-4000-8000-000000000032", "Belgrade bridge project adds transit", "The Belgrade bridge project adds transit service.", base.Add(DefaultQuietAfter+time.Minute))
 	add(33, "20000000-0000-4000-8000-000000000033", "Belgrade bridge project repeat bulletin", "A repeat bulletin about the new transit service.", base.Add(DefaultQuietAfter+2*time.Minute))
 	now := base.Add(DefaultQuietAfter + 3*time.Minute)
 	pass, err = r.RunPass(ctx, now, 50)
-	if err != nil || pass.Processed != 2 || pass.Reviewed != 0 || transport.calls != 6 {
+	if err != nil || pass.Processed != 2 || pass.Reviewed != 0 || transport.calls != 3 {
 		t.Fatalf("return: %+v calls=%d err=%v", pass, transport.calls, err)
 	}
 	pass, err = r.RunPass(ctx, now, 50)
-	if err != nil || pass.Processed != 0 || transport.calls != 6 {
+	if err != nil || pass.Processed != 0 || transport.calls != 3 {
 		t.Fatalf("rerun: %+v calls=%d err=%v", pass, transport.calls, err)
 	}
 	var transitions, active int
@@ -208,10 +182,12 @@ func TestRunnerKeepsHistoryAndDeduplicatesPasses(t *testing.T) {
 	}
 
 	replayTransport := &testTopicTransport{}
+	originalIndex := r.Semantic
+	r.Semantic = &semanticFixtureIndex{}
 	r.Version, r.Client = "replay-fixture", replayTransport
 	cutoffs := []time.Time{base.Add(time.Second), base.Add(DefaultQuietAfter), now}
 	passes, err := r.Replay(ctx, cutoffs)
-	if err != nil || len(passes) != 3 || replayTransport.calls != 6 {
+	if err != nil || len(passes) != 3 || replayTransport.calls != 3 {
 		t.Fatalf("replay: passes=%+v calls=%d err=%v", passes, replayTransport.calls, err)
 	}
 	for index, cutoff := range cutoffs {
@@ -237,13 +213,14 @@ func TestRunnerKeepsHistoryAndDeduplicatesPasses(t *testing.T) {
 	if _, err = r.Replay(ctx, []time.Time{base.Add(24 * time.Hour)}); !errors.Is(err, errReplayBackfill) {
 		t.Fatalf("replay accepted backfill after a later edition: %v", err)
 	}
-	if _, err = r.Replay(ctx, cutoffs); err != nil || replayTransport.calls != 6 {
+	if _, err = r.Replay(ctx, cutoffs); err != nil || replayTransport.calls != 3 {
 		t.Fatalf("saved cutoffs should rerun without provider calls: %v", err)
 	}
 
 	retryTransport := &testTopicTransport{failOnce: true}
 	retry := r
-	retry.Version, retry.Client, retry.DailyRequestLimit = "replay-retry", retryTransport, 3
+	retry.Semantic = &semanticFixtureIndex{}
+	retry.Version, retry.Client, retry.DailyRequestLimit = "replay-retry", retryTransport, 2
 	if passes, err = retry.Replay(ctx, cutoffs[:1]); err == nil || len(passes) != 1 || passes[0].DeferredReason != "provider_retry" {
 		t.Fatalf("replay did not retain the transient failure: %+v err=%v", passes, err)
 	}
@@ -260,17 +237,15 @@ func TestRunnerKeepsHistoryAndDeduplicatesPasses(t *testing.T) {
 		WHERE policy_version=$1 AND article_id=31`, retry.Version); err != nil {
 		t.Fatal(err)
 	}
-	retry.DailyRequestLimit = 4
-	if passes, err = retry.Replay(ctx, cutoffs); err != nil || len(passes) != len(cutoffs) || retryTransport.calls != 7 {
+	if passes, err = retry.Replay(ctx, cutoffs); err != nil || len(passes) != len(cutoffs) || retryTransport.calls != 4 {
 		t.Fatalf("replay should resume the saved retry and reset quota on the next logical day: %+v, calls=%d err=%v", passes, retryTransport.calls, err)
 	}
 
-	// A permanent local error and an ordinary event must not block the next
-	// article or create topics, even if the event otherwise looks material.
+	// A permanent local error must not block later semantic decisions.
 	add(34, "20000000-0000-4000-8000-000000000034", "Invalid request fixture", "Terminal failure.", now.Add(time.Minute))
 	add(35, "20000000-0000-4000-8000-000000000035", "One-off fixture", "An official result that does not merit a topic.", now.Add(2*time.Minute))
 	add(36, "20000000-0000-4000-8000-000000000036", "Local library opens", "The district opened a public library.", now.Add(3*time.Minute))
-	r.Version, r.Client = "fixture", transport
+	r.Version, r.Client, r.Semantic = "fixture", transport, originalIndex
 	pass, err = r.RunPass(ctx, now.Add(4*time.Minute), 50)
 	if err != nil || pass.Processed != 3 || pass.Reviewed != 1 || pass.Deferred {
 		t.Fatalf("queue through invalid and one-off articles: %+v err=%v", pass, err)
@@ -278,7 +253,7 @@ func TestRunnerKeepsHistoryAndDeduplicatesPasses(t *testing.T) {
 	var terminal, ordinary, attached bool
 	err = pool.QueryRow(ctx, `SELECT
 		(SELECT state = 'review' AND attempts = 1 FROM topic_shadow_decisions WHERE policy_version='fixture' AND article_id=34),
-		(SELECT state = 'accepted' AND topic_id IS NULL FROM topic_shadow_decisions WHERE policy_version='fixture' AND article_id=35),
+		(SELECT state = 'accepted' AND topic_id IS NOT NULL FROM topic_shadow_decisions WHERE policy_version='fixture' AND article_id=35),
 		(SELECT topic_id IS NOT NULL FROM topic_shadow_decisions WHERE policy_version='fixture' AND article_id=36)`).
 		Scan(&terminal, &ordinary, &attached)
 	if err != nil || !terminal || !ordinary || !attached {
@@ -301,31 +276,45 @@ func TestRunnerKeepsHistoryAndDeduplicatesPasses(t *testing.T) {
 	}
 
 	live := r
+	live.Semantic = &semanticFixtureIndex{}
 	live.Version = "fixture-live"
 	live.DailyRequestLimit = 30
 	liveStart := now.Add(time.Hour)
 	if pass, err = live.RunPass(ctx, liveStart, 50); err != nil || pass.Processed != 0 {
 		t.Fatalf("live startup should not enqueue the archive: %+v err=%v", pass, err)
 	}
-	add(41, "20000000-0000-4000-8000-000000000041", "City library renovation proposal only", "A proposal was published.", liveStart.Add(time.Minute))
-	add(42, "20000000-0000-4000-8000-000000000042", "City library renovation proposal only gets a budget", "The same source disclosed budget details.", liveStart.Add(2*time.Minute))
-	add(43, "20000000-0000-4000-8000-000000000043", "City library renovation proposal only gets a budget", "Another source copies the same bulletin.", liveStart.Add(3*time.Minute))
-	add(44, "20000000-0000-4000-8000-000000000044", "City library renovation proposal only adds a reading room", "A second source disclosed a new fact.", liveStart.Add(4*time.Minute))
-	setSource(41, 1)
-	setSource(42, 1)
-	setSource(43, 2)
-	setSource(44, 2)
-	for _, minute := range []int{2, 3, 4} {
-		pass, err = live.RunPass(ctx, liveStart.Add(time.Duration(minute)*time.Minute), 50)
-		if err != nil || pass.Reviewed != 0 {
-			t.Fatalf("candidate independence pass %d: %+v err=%v", minute, pass, err)
+	// A non-official seed has no applied material. Even two distinct
+	// updates from the same source and a copy from another must not open it.
+	live.Client = semanticFixtureJev{noOfficialChange: true}
+	for i, step := range []struct {
+		id, source int
+		summary    string
+		material   int
+	}{
+		{40, 1, "City library renovation details published.", 0},
+		{41, 1, "The library budget includes new furniture.", 1},
+		{42, 1, "The library will also replace its roof.", 2},
+		{43, 2, "The library will also replace its roof.", 2},
+		{44, 2, "A reading room was added to the design.", 3},
+	} {
+		at := liveStart.Add(time.Duration(i+1) * 45 * time.Second)
+		add(step.id, fmt.Sprintf("20000000-0000-4000-8000-%012d", step.id), "City library renovation", step.summary, at)
+		setSource(step.id, step.source)
+		pass, err = live.RunPass(ctx, at, 50)
+		if err != nil || pass.Processed != 1 || pass.Reviewed != 0 || pass.Deferred {
+			t.Fatalf("candidate article %d: %+v err=%v", step.id, pass, err)
 		}
 		var opened bool
-		err = pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM topic_shadow_events WHERE policy_version=$1 AND kind='opened')`, live.Version).Scan(&opened)
-		if err != nil || opened != (minute == 4) {
-			t.Fatalf("independent candidate opening at %d: opened=%v err=%v", minute, opened, err)
+		var material int
+		err = pool.QueryRow(ctx, `SELECT material_count, EXISTS (
+			SELECT 1 FROM topic_shadow_events e WHERE e.policy_version=t.policy_version AND e.topic_id=t.topic_id AND kind='opened')
+			FROM topic_shadow_topics t WHERE policy_version=$1 AND topic_id='20000000-0000-4000-8000-000000000040'`,
+			live.Version).Scan(&material, &opened)
+		if err != nil || material != step.material || opened != (step.id == 44) {
+			t.Fatalf("article %d: material=%d opened=%v err=%v", step.id, material, opened, err)
 		}
 	}
+	live.Client = transport
 	eventDay := liveStart.AddDate(0, 0, -1).Format(time.DateOnly)
 	lockedAt := liveStart.Add(5 * time.Minute)
 	add(45, "20000000-0000-4000-8000-000000000045", "City library renovation approved on "+eventDay, "The city approved the renovation on "+eventDay+".", lockedAt)
@@ -358,11 +347,10 @@ func TestRunnerKeepsHistoryAndDeduplicatesPasses(t *testing.T) {
 	if err != nil || pass.Processed != 1 {
 		t.Fatalf("row should process after lock release: %+v err=%v", pass, err)
 	}
-	var eventDate, actualSource bool
-	err = pool.QueryRow(ctx, `SELECT (event_at AT TIME ZONE 'UTC')::date::text=$2, evidence->'SourceIDs'='["2"]'::jsonb
-		FROM topic_shadow_events WHERE policy_version=$1 AND article_id=45`, live.Version, eventDay).Scan(&eventDate, &actualSource)
-	if err != nil || !eventDate || !actualSource {
-		t.Fatalf("event date and source provenance missing: date=%v source=%v err=%v", eventDate, actualSource, err)
+	var actualSource bool
+	err = pool.QueryRow(ctx, `SELECT evidence->'SourceIDs'='["2"]'::jsonb FROM topic_shadow_events WHERE policy_version=$1 AND article_id=45`, live.Version).Scan(&actualSource)
+	if err != nil || !actualSource {
+		t.Fatal("missing source provenance")
 	}
 
 	var provisional, completed int

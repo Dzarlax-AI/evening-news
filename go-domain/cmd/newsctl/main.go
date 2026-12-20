@@ -70,9 +70,6 @@ func run(args []string) error {
 		return errors.New("unknown command")
 	}
 }
-func ownerDSN(s managedsetup.State, database string) string {
-	return ownerDSNAt(s, database, "postgres:5432")
-}
 func ownerDSNAt(s managedsetup.State, database, endpoint string) string {
 	u := url.URL{Scheme: "postgres", User: url.UserPassword("news_owner", s.Passwords["owner"]), Host: endpoint, Path: database}
 	q := u.Query()

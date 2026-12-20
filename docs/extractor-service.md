@@ -1,62 +1,10 @@
 # Private extraction service
 
-The Go service is an independent release unit and the only collection and
-extraction runtime. Python retains source configuration, durable Page Monitor
-state, News persistence, AI, and delivery. Go owns RSS/Atom, Telegram,
-Page Monitor capture/parsing, and article extraction. It has no database or
-delivery credentials. The app requires authenticated Go service URLs and tokens
-at application startup; service failures do not fall back to Python implementations.
-
-## Production preparation status
-
-Production uses pinned CloakBrowser 0.5.2 (`cloakserve`), not the ordinary Chrome
-used in the initial local tests. The `fulfill-experimental` backend fetches
-responses through Go and fulfills them over CDP; it does **not** preserve native
-browser TLS/HTTP fingerprinting. The separate opt-in `native` backend uses
-browser-owned traffic through the authenticated CONNECT gateway, with an
-independently verified network boundary. Controlled same-image fixtures do not
-prove publisher compatibility or production lifecycle acceptance. The initial pilot and remaining gates are
-in the [production readiness plan](ai-plans/2026-10-16-extractor-production-readiness.html).
-
-HTTP-only is the default service profile. The optional native Go browser profile
-is selected explicitly in deployments with the approved browser and egress
-infrastructure. Eligible HTTP results may request a bounded native-browser retry
-within the original caller deadline. HTTP authentication, invalid payload,
-resource, cancellation, rate-limit, and transport failures do not trigger that
-HTTP-to-browser escalation. Upstream 429 preserves its bounded
-`retry_after_seconds` for durable retry.
-
-A native article render resource failure has a narrower recovery path: at most
-one bounded public HTTP fetch, followed by Readability on a verified main-body
-candidate, within the same request deadline and existing byte/text limits.
-Recommendation cards, navigation, metadata-only pages and weak teasers cannot
-supply that candidate. Authentication, challenges, policy denials, ownership
-loss, cancellation and upstream HTTP failures do not permit recovery. This
-path does not replay the browser or enter the general alternate-URL graph.
-The existing failure `error.reason` carries a finite native resource category;
-`resource_limit` remains the top-level failure code when recovery is unusable.
-Successful recovery uses bounded entries in the existing result trace. No
-response field or contract version is added.
-A generic resource sentinel without a known category must not be interpreted as
-proof that a byte cap was exceeded. No browser deployment, network policy or
-concurrency setting changes are required by this behavior.
-
-Go checks public DNS before browser-required work. Connection-time DNS pinning
-applies to Go HTTP requests. The native path uses its own explicit isolation
-assertion; Compose-managed browser bootstrap still requires separate Linux
-lifecycle acceptance.
-
-Reviewable standby/canary/rollback overlays and release instructions are in
-[`deploy/news-extractor/`](../deploy/news-extractor/README.md). They have not been
-applied. The CI publication job requires a manual default-branch run after
-verification; preparing that workflow does not publish an image.
-
-After the isolated API smoke and comparison pass, CI also uploads the exact
-Compose-built image as the short-lived `extractor-candidate-image` artifact.
-Its metadata records the archive SHA-256, Docker image ID and tested source SHA.
-This two-day artifact is for isolated test runs only; it is not a registry
-release or a production image reference. The separate manual default-branch
-publication gate remains unchanged.
+The Go service handles extraction over an authenticated private HTTP API.
+News owns persistence, retries and source configuration. The domain handles
+selector learning. The [deployment guide](../deploy/news-extractor/README.md)
+covers HTTP-only operation. See the [native worker guide](go-cloak-native-worker.md)
+for optional rendering and isolation requirements.
 
 ## API compatibility
 
@@ -80,25 +28,13 @@ are stable within v1. A breaking change needs v2 and an explicit migration.
 HTTP errors distinguish invalid input (400), authentication (401), body limits
 (413), overload (429) and unavailable/draining service (503). A completed
 extraction with no suitable content or a destination failure is a typed outcome,
-not an implicit success. Python alone controls durable retries; method fallbacks
+not an implicit success. News controls durable retries; method fallbacks
 inside Go consume one request budget. Request IDs correlate diagnostics and are
 not persistent deduplication keys.
 
-The Python article, Telegram, Page Monitor and SourceManager clients share one
-event-loop-local permit per configured service base URL. One request may be in
-flight and at most eight may wait; admission ends after 120 seconds or the
-caller's outer deadline, whichever comes first. The permit is acquired before
-JSON encoding and HTTP session creation, then released after the response and
-session close. Normalization, selector learning, AI work and persistence remain
-outside the permit. Queue saturation is reported as retryable `busy` without
-spending an article attempt; its next durable retry is scheduled after 60
-seconds. Callers pass their remaining outer pass budget separately from each
-HTTP request's configured timeout. Queue time consumes the outer budget; the
-HTTP timeout starts after admission and is bounded by the caller's remaining
-time. If the outer deadline expires in the queue, no HTTP request is started
-and the result is local `busy`. Only an explicit HTTP 429 with a usable
-`Retry-After` may be retried, at most eight times within that deadline; the
-permit is released while waiting. Transport errors are never replayed.
+Clients bound admission and request time by the remaining operation budget.
+A busy extractor or a wait for admission must not consume a processing attempt.
+See [article processing](go-article-processing.md) for the retry boundary.
 
 `/health/live`, `/health/ready`, `/version` and `/stats` are private operational endpoints.
 Chrome availability is a capability, not a requirement for HTTP-only service.
@@ -152,7 +88,7 @@ request ownership/cleanup. Do not attach the test stand to production networks.
 
 ## Independent update and rollback
 
-1. Build/test the new digest with v1 contract fixtures and the Python client adapter.
+1. Build/test the new digest with v1 contract fixtures and the Go client adapter.
 2. Start the candidate in the private network with its own resource limits,
    `EXTRACTOR_HTTP_ONLY=true` and no Chrome endpoint.
 3. Check readiness, build version, authentication and HTTP-only smoke.
@@ -164,13 +100,11 @@ request ownership/cleanup. Do not attach the test stand to production networks.
 SIGTERM must stop admission before draining requests. Shutdown deadlines include
 cleanup of owned browser resources. Do not kill shared Chrome to clear one job.
 Retain the previous image and its API fixture snapshot before any promotion.
-There is no previously released service v1 yet: first-version contract tests do
-not prove compatibility with a historical binary. Future releases must test the
-retained prior client/server artifacts in both directions.
+Test the previous and candidate versions together before switching.
 
 ## Acceptance and measurement
 
-Run Go unit/race/vet checks, Python client and processing regressions, strict
+Run Go unit/race/vet checks, Go client and processing regressions, strict
 source-golden replay comparisons, a real client/server smoke, overload/cancel/drain
 tests and dedicated CDP checks. Measure the Go service and its browser profile
 with the same work, limits and concurrency. Record whole-system memory and peak,
@@ -182,12 +116,11 @@ has no active AI selector generation contract. Page Monitor selector learning
 belongs to a separate bounded app path. A `needs_selector_study` response does
 not start an LLM workflow in article extraction.
 
-Python adapter settings: `EXTRACTION_SERVICE_URL`, `EXTRACTION_SERVICE_TOKEN`,
+News clients use `EXTRACTION_SERVICE_URL`, `EXTRACTION_SERVICE_TOKEN`,
 `EXTRACTION_SERVICE_TIMEOUT_SECONDS` (default/maximum 30),
 `EXTRACTION_SERVICE_TOTAL_BUDGET_SECONDS` (default 120, maximum 600). The token
 must match the Go server's `EXTRACTOR_SERVICE_TOKEN` (minimum 16 bytes).
-Deprecated mode/fallback variables are inert with Go-only values; explicit
-requests for removed Python/shadow/fallback behavior fail startup. Go accepts `LISTEN_ADDR`,
+Go accepts `LISTEN_ADDR`,
 `EXTRACTOR_HTTP_ONLY` (default true), `CHROME_ENDPOINT`,
 `EXTRACTOR_MAX_CONCURRENT` and `EXTRACTOR_BROWSER_CONCURRENT`.
 
@@ -199,7 +132,7 @@ Production rollout remains separate from local implementation approval.
 The production article runner omits the optional `study_html` response field.
 It preserves `outcome=needs_selector_study`, the study flag and selector
 observations. Captured HTML remains available internally to the Go pipeline for
-alternative-URL processing, but the Python adapter does not consume it.
+alternative-URL processing, independently of client-side retries.
 Returning a near-limit captured page would inflate the JSON envelope and could
 hide the intended outcome behind `response_too_large`. No byte or memory limits
 are increased.

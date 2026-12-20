@@ -516,14 +516,6 @@ func validArticleOutcome(v any) bool {
 	state, ok := m["state"].(string)
 	return ok && (state == "completed" || state == "rejected" || state == "exhausted" || state == "pending" || state == "retry_wait" || state == "processing")
 }
-func hasNonCompleted(v []map[string]any) bool {
-	for _, item := range v {
-		if item["state"] != "completed" {
-			return true
-		}
-	}
-	return false
-}
 func hasAnyNonCompleted(v any) bool {
 	raw, ok := v.([]any)
 	if !ok {

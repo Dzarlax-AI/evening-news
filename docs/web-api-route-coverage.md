@@ -6,15 +6,19 @@ This ledger describes the HTTP surface of the local Go web service by responsibi
 
 | Route group | Methods and behavior | Data boundary |
 |---|---|---|
-| Reader pages | `GET /`, `/list`, `/search`, `/digest/{date}`; legacy `/news`, `/feed`, `/cards` redirect to `/` | Public templates and read-only repository operations |
-| Public API | `GET /api/public/feed`, `/article/{articleID}`, `/categories/config`, `/categories`, `/sources`, `/search` | Public read repository; missing articles return 404 and unavailable database reads return 503 |
+| Reader pages | `GET /`, `/list`, `/search`, `/article/{articleID}`, `/digest`, `/digest/{date}`, `/stories` | Russian by default. Serbian Latin pages use the `/sr/` prefix. Older story links redirect to `edition=2`. |
+| Legacy pages | `GET /news`, `/feed`, `/cards` | Permanent redirects to `/` |
+| Public API | `GET /api/public/feed`, `/article/{articleID}`, `/categories/config`, `/categories`, `/sources`, `/search` | Public reads accept `locale=ru` or `locale=sr-Latn`. Missing articles return 404 and unavailable feed reads return 503. |
+| Editorial digests | `GET /api/public/digests`, `/api/public/digests/{date}` | Published editions require `locale=ru` or `locale=sr-Latn`. |
+| Stories | `GET /api/public/stories`, `/api/public/v2/stories`, `/api/public/v2/stories/matches` | The original API reads through the private domain. V2 reads published editions and supports `locale=ru` or `locale=sr-Latn`. |
+| Related articles and feedback | `GET /api/public/article/{articleID}/related`, `POST /api/public/article/{articleID}/related/feedback`, `POST /api/public/v2/stories/feedback` | Public recommendations and feedback submissions |
 | Versioned public feed | `GET /api/v1/`, `/api/v1/feed`, `/api/v1/feed.rss` | Public read repository and RSS formatter |
-| Health | `GET /health`, `/health/app`, `/api/v1/system/health/db` | Process status and a bounded database health query |
-| Static and docs | `GET /static/*`, `/openapi.json`, `/docs`, `/docs/oauth2-redirect`, `/redoc` | Files constrained to the configured static root; checked-in OpenAPI and local documentation rendering |
+| Health | `GET /health`, `/api/v1/system/health/db` | Process status and a bounded database health query |
+| Static and docs | `GET /static/*`, `/openapi.json`, `/docs`, `/redoc` | Files constrained to the configured static root; checked-in OpenAPI and local documentation rendering |
 
 ## Authentication and admin pages
 
-Auth and small public status routes are registered by the auth component: `POST /auth/login`, `GET /auth/me`, `POST /auth/refresh`, `GET /auth/security-status`, `POST /auth/logout`, `GET /auth-status`, and `GET /api/public/admin-check`.
+Auth and small public status routes are registered by the auth component: `POST /auth/login`, `GET /auth/me`, `POST /auth/refresh`, `POST /auth/logout`, and `GET /api/public/admin-check`.
 
 Admin navigation groups Overview, Stories, Editions, Sources, Categories and Settings. Overview has a summary at `/admin/` and AI spending at `/admin/#costs`. The authenticated `/admin/backup` bookmark redirects to `/admin/settings`. The authenticated `/admin/stats` redirect opens spending and preserves the locale query. Stories groups the library and ratings at `/admin/topics` with `/admin/related-feedback`. The old schedule and Telegram pages redirect to the corresponding Settings tabs. Editions at `/admin/summaries` handles generation and delivery.
 
@@ -29,14 +33,14 @@ Management APIs require an API admin principal. CRUD operations write through pa
 | Sources | `GET/POST /api/v1/sources`, `PUT /{sourceID}`, `PATCH /{sourceID}/toggle`, `DELETE /{sourceID}`, `POST /{sourceID}/test` | Source CRUD; deletion refuses attached articles unless explicitly requested; source test queues a durable job |
 | Categories and mappings | `GET/POST /api/v1/categories[/]`, `PUT /{categoryID}`, mapping CRUD/toggle/fixed/unmapped routes under `/api/v1/categories/mappings`, plus `/api/v1/category-mappings` compatibility aliases | Category and mapping transactions; mapping writes call the private cache invalidation operation after commit |
 | Articles | `GET /api/v1/articles/{articleID}`, `POST /api/v1/articles/{articleID}/reprocess` | Article read and durable `article_reprocess` job |
-| Processing | `POST /api/v1/process/run`, `GET /api/v1/process/status`, `POST /api/v1/process/retry` | Durable processing jobs and worker state |
-| Summaries | `GET /api/v1/summaries/daily`, `/categories`, `/{summaryID}`, `POST /api/v1/summaries/generate` | Summary reads and durable generation job |
+| Processing | `POST /api/v1/process/run`, `GET /api/v1/process/status` | Durable processing jobs and worker state |
+| Story administration | `GET /api/v1/story-editions`, `/api/v1/story-editions/{id}`, `/api/v1/story-ratings` | Edition and rating reads |
+| Summaries | `GET /api/v1/summaries/daily`, `/editorial-status`, `/categories`, `POST /api/v1/summaries/generate` | Summary reads and durable generation job |
 | Jobs | `GET /api/v1/jobs/{jobID}` | Durable job receipt and worker availability |
-| Statistics | `GET /api/v1/stats/dashboard`, `/queue`, `/ai-usage`, `/processing`, `/extractor` | PostgreSQL aggregates and worker/job status |
+| Statistics | `GET /api/v1/stats/dashboard`, `/ai-usage`, `/processing` | PostgreSQL aggregates and worker/job status |
 | Telegram settings and digest | `GET/POST /api/v1/telegram/settings`, `POST /api/v1/telegram/send-digest` | Persist sanitized settings metadata; notify executor after commit; queue `telegram_digest` job |
 | Category approval | `POST /api/v1/categories/ai-category-mapping/approve` | Upsert/reactivate mapping and refresh executor cache |
 | Schedule facade | `GET/POST /api/v1/schedule/settings`, `PUT/DELETE /api/v1/schedule/settings/{task_name}`, `GET /api/v1/schedule/status` | Authenticated facade to the scheduler service |
-| System | `GET /api/v1/system/info` | Go runtime/build/disk information |
 
 ## Private-backend operations exposed through the web API
 
@@ -46,11 +50,8 @@ These public management routes require API admin authorization and call an expli
 |---|---|---|
 | `POST /api/v1/categories/ai-category-analysis` | Category analysis | Worker mode returns the executor's 409 rather than calling AI from the web process |
 | `POST /api/v1/telegram/test` | Telegram diagnostic | Calls the executor-owned provider integration |
-| `GET /api/v1/system/process-monitor` | Process status | Returns process-monitor/worker status from the executor boundary |
-| `POST /api/v1/system/process-monitor/cleanup` | Process cleanup | Returns 409 because browser process cleanup belongs to the Go collector |
-| `POST /api/v1/system/migrations/run` | Migration operation | Delegates through the restricted private operation |
 
-The private Go domain service uses `/internal/web/v1/*` routes and `WEB_BACKEND_TOKEN`. These are service-to-service operations, not public routes and not a generic reverse proxy. The executor also retains fixed job operations for AI and delivery. No Gemini or Telegram provider credential is required by the Go web process.
+The private Go domain authenticates service requests to `/internal/web/v1/*` with `WEB_BACKEND_TOKEN`. The domain also provides fixed job operations for AI and delivery. No Gemini or Telegram provider credential is required by the Go web process.
 
 ## Separate command endpoints
 
@@ -74,4 +75,4 @@ cd go-web
 go test ./internal/backend ./internal/auth ./internal/httpui ./internal/jobs ./internal/management ./internal/repositories ./internal/schedules
 ```
 
-`httpui.TestFrozenRouteInventoryMatchesAssembledMux` sends requests through the assembled handlers and compares matched `Request.Pattern` values with the retained route inventory. It normalizes route parameter names and checks method handling; it is not a static list comparison. PostgreSQL repository integration tests skip without `TEST_DATABASE_URL` and refuse non-loopback hosts. They create disposable schemas and must not use a production or shared database.
+`httpui.TestFrozenRouteInventoryMatchesAssembledMux` sends requests through the assembled handlers and compares matched `Request.Pattern` values with the retained registration inventory. It checks the retained registrations and rejects [retired routes](upgrading.md). PostgreSQL repository integration tests skip without `TEST_DATABASE_URL` and refuse non-loopback hosts. They create disposable schemas and must not use a production or shared database.

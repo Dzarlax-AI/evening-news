@@ -41,7 +41,7 @@ so they do not identify the actual cause of the earlier browser restarts.
 
 Use CI-built images in a fresh isolated Compose project with bounded memory,
 private fixture TLS and test-only gateway configuration. Verify browser socket
-denials, Python shared-browser/parser fixtures, CoreExtractor-to-Go and auth
+denials, shared-browser fixtures, Go client interoperability and authentication
 rejection. Exercise a browser restart and worker restart, then a next article.
 Confirm exact cleanup, no new OOM events, and unchanged protected containers.
 A successful old host-anchor campaign does not accept this container entrypoint.
@@ -52,10 +52,9 @@ Python/Go behavior; the namespace and capability acceptance runs on Linux/amd64.
 
 ## Production cutover
 
-1. Verify Assistant remains stopped with restart policy `no`. Confirm active
-   Python browser sources use HTTPS and their proxy adapter has passed the
-   isolated fixtures. Preserve Readeck, bot and MCP configurations/networks and
-   record a real read-only Readeck API/article baseline.
+1. Confirm the browser and gateway meet the isolation requirements and
+   the approved change covers each affected client. Preserve neighboring
+   configurations and record a read-only Readeck API/article baseline.
 2. Drain the active News work and pause scheduled work through the existing
    app controls. Save the exact prior state for restoration; do not trigger
    digest delivery or replay completed articles.
@@ -69,10 +68,10 @@ Python/Go behavior; the namespace and capability acceptance runs on Linux/amd64.
    and `extractor` services. Docker stops the old browser before replacement;
    verify only one browser runs and its health/capability/network checks pass.
    Do not run a combined stack `up` or `down` that restarts DB, Redis or Traefik.
-5. After worker/proxy readiness and authenticated smoke, recreate only `app`
-   with native routing and proxy settings together. Verify public home/feed,
-   actual article extraction, durable failed-job/next-job behavior, Python
-   browser paths and resource limits before restoring the saved schedule state.
+5. After worker and proxy readiness and an authenticated smoke test, switch
+   the approved News clients to native routing. Verify the public feed,
+   actual extraction, failed-job recovery, the next job and resource limits
+   before restoring the saved schedule state.
 6. Repeat read-only Readeck API/article checks and compare all neighboring
    fingerprints. Report deployment only after those checks pass.
 
@@ -80,7 +79,7 @@ Python/Go behavior; the namespace and capability acceptance runs on Linux/amd64.
 
 Stop the new browser before returning the former browser definition. Restore
 saved canonical News/infra files and exact previous app/browser image digests;
-recreate only app/chrome in the appropriate order. Preserve the shared marker
+recreate only affected services in the appropriate order. Preserve the shared marker
 volume and other persistent data. Stop only the new extractor/proxy services
 when retiring the native route. Verify health and real News/Readeck read paths,
 then restore the saved scheduler state. No database restore, category replay,

@@ -159,19 +159,5 @@ func RegisterDocs(mux *http.ServeMux, specPath string) error {
 	}
 	mux.HandleFunc("GET /docs", servePage)
 	mux.HandleFunc("GET /redoc", servePage)
-	mux.HandleFunc("GET /docs/oauth2-redirect", func(w http.ResponseWriter, r *http.Request) {
-		locale, valid := requestLocale(r)
-		if !valid {
-			http.NotFound(w, r)
-			return
-		}
-		title, message := "Ответ авторизации", "Ответ авторизации получен. Это окно можно закрыть."
-		if locale == "sr-Latn" {
-			title, message = "Odgovor autorizacije", "Odgovor autorizacije je primljen. Možete zatvoriti ovaj prozor."
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = fmt.Fprintf(w, `<!doctype html><html lang="%s"><head><meta charset="utf-8"><title>%s</title></head><body><p>%s</p></body></html>`, locale, title, message)
-	})
 	return nil
 }

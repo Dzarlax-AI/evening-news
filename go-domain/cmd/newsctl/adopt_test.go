@@ -363,7 +363,7 @@ func TestAdoptionPlanPreservesRuntimeAndSeparatesSecrets(t *testing.T) {
 func TestAdoptionRetiresKnownDomainKeysAndPreservesGoProcessEnv(t *testing.T) {
 	c := adoptionFixture()
 	for _, key := range []string{
-		"ADMIN_PASSWORD", "ADMIN_USERNAME", "AI_PROVIDER", "ALLOWED_ORIGINS", "ALLOW_CREATE_ALL", "ARTICLE_AI_TOKEN", "ARTICLE_INGESTION_MODE", "ARTICLE_INGESTION_TOKEN", "ARTICLE_INGESTION_URL", "ARTICLE_PROCESSING_TOKEN", "ARTICLE_PROCESSING_URL", "BACKGROUND_EXECUTION_MODE", "BROWSER_PROXY_ENABLED", "BROWSER_PROXY_TOKEN", "BROWSER_PROXY_URL", "BROWSER_RESTART_MARKER_PATH", "BROWSER_WS_ENDPOINT", "CACHE_DIR", "CACHE_TTL", "CATEGORIZATION_MODEL", "DATABASE_URL", "DB_MAX_OVERFLOW", "DB_POOL_SIZE", "DB_POOL_TIMEOUT", "DEFAULT_CATEGORY", "DEVELOPMENT", "DIGEST_MODEL", "EXECUTION_SERVICE_URL", "EXTRACTION_SERVICE_MODE", "EXTRACTION_SERVICE_NATIVE_BROWSER", "EXTRACTION_SERVICE_PYTHON_FALLBACK", "EXTRACTION_SERVICE_TOKEN", "EXTRACTION_SERVICE_URL", "GEMINI_API_ENDPOINT", "GEMINI_API_KEY", "JOB_EXECUTOR_HOST", "JOB_EXECUTOR_PORT", "JOB_EXECUTOR_TOKEN", "JWT_SECRET", "LOCAL_CATEGORY", "LOG_LEVEL", "MAX_WORKERS", "NEWS_CATEGORIES", "PAGE_MONITOR_SOURCE_MODE", "RPS", "SCHEDULED_JOBS_TOKEN", "SCHEDULER_API_ALLOW_HTTP", "SCHEDULER_API_TOKEN", "SCHEDULER_API_URL", "SCHEDULER_CHECK_INTERVAL_SECONDS", "SCHEDULER_ENABLED", "SCHEDULER_RESET_EVERY_CHECKS", "SCHEDULER_STUCK_HOURS", "SCHEDULER_TASK_TIMEOUT_SECONDS", "SCHEDULE_DISPATCH_MODE", "SOURCE_MANAGER_MODE", "SUMMARIZATION_MODEL", "TELEGRAM_CHAT_ID", "TELEGRAM_SERVICE_CHAT_ID", "TELEGRAM_SOURCE_MODE", "TELEGRAM_TOKEN", "TELEGRAPH_ACCESS_TOKEN", "TRUSTED_HOSTS", "TRUST_FORWARD_AUTH", "TZ", "WEB_BACKEND_TOKEN",
+		"ADMIN_PASSWORD", "ADMIN_USERNAME", "AI_PROVIDER", "ALLOWED_ORIGINS", "ALLOW_CREATE_ALL", "ARTICLE_AI_TOKEN", "ARTICLE_INGESTION_TOKEN", "ARTICLE_PROCESSING_TOKEN", "BACKGROUND_EXECUTION_MODE", "BROWSER_PROXY_ENABLED", "BROWSER_PROXY_TOKEN", "BROWSER_PROXY_URL", "BROWSER_RESTART_MARKER_PATH", "BROWSER_WS_ENDPOINT", "CACHE_TTL", "DATABASE_URL", "DB_MAX_OVERFLOW", "DB_POOL_SIZE", "DB_POOL_TIMEOUT", "DEFAULT_CATEGORY", "DEVELOPMENT", "DIGEST_MODEL", "EXECUTION_SERVICE_URL", "EXTRACTION_SERVICE_MODE", "EXTRACTION_SERVICE_NATIVE_BROWSER", "EXTRACTION_SERVICE_PYTHON_FALLBACK", "EXTRACTION_SERVICE_TOKEN", "EXTRACTION_SERVICE_URL", "GEMINI_API_ENDPOINT", "GEMINI_API_KEY", "JOB_EXECUTOR_HOST", "JOB_EXECUTOR_PORT", "JOB_EXECUTOR_TOKEN", "JWT_SECRET", "LOCAL_CATEGORY", "MAX_WORKERS", "NEWS_CATEGORIES", "PAGE_MONITOR_SOURCE_MODE", "RPS", "SCHEDULED_JOBS_TOKEN", "SCHEDULER_API_ALLOW_HTTP", "SCHEDULER_API_TOKEN", "SCHEDULER_API_URL", "SCHEDULER_CHECK_INTERVAL_SECONDS", "SCHEDULER_RESET_EVERY_CHECKS", "SCHEDULER_STUCK_HOURS", "SCHEDULER_TASK_TIMEOUT_SECONDS", "SCHEDULE_DISPATCH_MODE", "SUMMARIZATION_MODEL", "TELEGRAM_CHAT_ID", "TELEGRAM_SERVICE_CHAT_ID", "TELEGRAM_SOURCE_MODE", "TELEGRAM_TOKEN", "TELEGRAPH_ACCESS_TOKEN", "TRUSTED_HOSTS", "TRUST_FORWARD_AUTH", "TZ", "WEB_BACKEND_TOKEN",
 	} {
 		c.Services["executor"][key] = "legacy-value"
 	}
@@ -391,7 +391,7 @@ func TestAdoptionRetiresKnownDomainKeysAndPreservesGoProcessEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"ARTICLE_INGESTION_MODE", "ALLOWED_ORIGINS", "MAX_WORKERS", "PAGE_MONITOR_SOURCE_MODE"} {
+	for _, key := range []string{"ALLOWED_ORIGINS", "MAX_WORKERS", "PAGE_MONITOR_SOURCE_MODE"} {
 		if !retiredLegacyDomainKey(key) || p.roles["domain"][key] != "" {
 			t.Fatalf("retired legacy domain setting %s leaked into the managed manifest", key)
 		}
@@ -624,5 +624,52 @@ func TestNativeAdoptionPreservesCurrentCloakContract(t *testing.T) {
 	}
 	if _, err = adoptionPlanFromCompose(compose(t, "10.77.0.6:8081"), strings.Repeat("5", 32)); err == nil {
 		t.Fatal("native adoption accepted proxy/listener address mismatch")
+	}
+}
+
+func TestAdoptionRejectsStandaloneComponents(t *testing.T) {
+	for _, name := range []string{"worker", "article-ingestion", "article-processing", "scheduler"} {
+		for _, withBackground := range []bool{false, true} {
+			services := map[string]any{name: map[string]any{}}
+			for service, values := range adoptionFixture().Services {
+				if service != "background" || withBackground {
+					services[service] = map[string]any{"environment": values}
+				}
+			}
+			raw, err := json.Marshal(map[string]any{"services": services})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "compose.json")
+			if err := os.WriteFile(path, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := managedsetup.ReadRenderedCompose(path); err == nil || !strings.Contains(err.Error(), "into background") {
+				t.Errorf("%s (background=%t): expected background migration guidance, got %v", name, withBackground, err)
+			}
+		}
+	}
+}
+
+func TestAdoptionRejectsRetiredDomainInputs(t *testing.T) {
+	for key, hint := range map[string]string{
+		"LOG_LEVEL":              "LOG_LEVEL",
+		"CACHE_DIR":              "CACHE_DIR",
+		"CATEGORIZATION_MODEL":   "CATEGORIZATION_MODEL",
+		"SOURCE_MANAGER_MODE":    "SOURCE_MANAGER_MODE",
+		"ARTICLE_INGESTION_MODE": "ARTICLE_INGESTION_MODE",
+		"ARTICLE_INGESTION_URL":  "ARTICLE_INGESTION_URL",
+		"ARTICLE_PROCESSING_URL": "ARTICLE_PROCESSING_URL",
+		"SCHEDULER_ENABLED":      "SCHEDULER_ENABLED",
+		"NEWS_AI_SOCKET":         "remove NEWS_AI_SOCKET",
+		"NEWS_AI_TOKEN":          "remove NEWS_AI_SOCKET",
+		"NEWS_AI_DB_MAX_CONNS":   "DB_POOL_SIZE",
+		"NEWS_TOPIC_SHADOW_MODE": "qdrant-jev",
+	} {
+		c := adoptionFixture()
+		c.Services["executor"][key] = "retired-value"
+		if _, err := adoptionPlanFromCompose(c, "test"); err == nil || !strings.Contains(err.Error(), hint) || strings.Contains(err.Error(), "retired-value") {
+			t.Errorf("%s: expected safe upgrade guidance", key)
+		}
 	}
 }

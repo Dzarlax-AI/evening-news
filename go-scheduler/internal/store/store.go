@@ -802,11 +802,6 @@ func canonicalCursorUUID(value string) bool {
 	return true
 }
 
-func (s *Store) MarkTick(ctx context.Context, now time.Time) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE `+s.state+` SET last_tick_at=$1 WHERE id=1`, now.UTC())
-	return err
-}
-
 type rowScanner interface{ Scan(...any) error }
 
 func scanSchedule(row rowScanner) (model.Schedule, error) {

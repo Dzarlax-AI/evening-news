@@ -1,6 +1,6 @@
 # Go source collection
 
-The private Go collector owns RSS/Atom fetching, Telegram capture and parsing, Page Monitor capture and parsing, and article extraction. The database-aware Go ingestion service calls the collector for every configured-source collection run, then persists articles and Page Monitor progress in News PostgreSQL. Python source management remains responsible for source CRUD and one-source connection probes; a probe does not update collection state or apply returned articles.
+The private Go collector owns RSS/Atom fetching, Telegram capture and parsing, Page Monitor capture and parsing, and article extraction. The database-aware Go ingestion service calls the collector for every configured-source collection run, then persists articles and Page Monitor progress in News PostgreSQL. Go web handles source CRUD and queues single-source tests. The Go domain probes the collector without updating collection state or saving articles.
 
 The collector itself remains database-free. It receives bounded source descriptors through `POST /v1/sources/collect`, using bearer authentication and contract version `1`. Requests carry unique positive source IDs and up to eight sources. Results preserve each ID and report `success`, `partial`, `deferred`, `failed`, or `rejected` with finite error codes and retry metadata.
 

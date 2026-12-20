@@ -164,6 +164,9 @@ func (g *gate) run() (resultErr error) {
 	if err != nil {
 		return err
 	}
+	if err := fixturegate.CheckInventory(initial, inspect); err != nil {
+		return err
+	}
 	defer func() {
 		if resultErr != nil {
 			g.diagnoseJob()
@@ -1355,7 +1358,6 @@ const composeTemplate = `services:
       GEMINI_API_KEY: fixture-only-gemini-key
       GEMINI_API_ENDPOINT: http://fixture-services:8090/v1/models
       SUMMARIZATION_MODEL: gemini-2.0-flash
-      CATEGORIZATION_MODEL: gemini-2.0-flash
       DIGEST_MODEL: gemini-2.0-flash
       TELEGRAM_TOKEN: fixture-only-token
       TELEGRAM_CHAT_ID: fixture-chat-id

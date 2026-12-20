@@ -69,6 +69,11 @@ func Decode(data []byte, service string, allowed, required []string) (Manifest, 
 	if m.Version != Version || m.Service != service || strings.TrimSpace(m.InstallationID) == "" || m.Values == nil {
 		return zero, errors.New("invalid runtime manifest identity")
 	}
+	if service == "domain" {
+		if err := CheckDomainValues(m.Values); err != nil {
+			return zero, err
+		}
+	}
 	allow := make(map[string]bool, len(allowed))
 	for _, k := range allowed {
 		allow[k] = true

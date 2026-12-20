@@ -80,44 +80,19 @@ services:
       OPENAI_TEXT_MODEL: ${OPENAI_TEXT_MODEL:-}
       GEMINI_API_ENDPOINT: https://generativelanguage.googleapis.com/v1/models
       SUMMARIZATION_MODEL: ${SUMMARIZATION_MODEL:-gemini-3.5-flash-lite}
-      CATEGORIZATION_MODEL: ${CATEGORIZATION_MODEL:-gemini-3.5-flash-lite}
       DIGEST_MODEL: ${DIGEST_MODEL:-gemini-3.5-flash-lite}
       TEXT_MODEL: ${TEXT_MODEL:-}
       TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:?Set TELEGRAM_TOKEN}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:?Set TELEGRAM_CHAT_ID}
       TELEGRAM_SERVICE_CHAT_ID: ${TELEGRAM_SERVICE_CHAT_ID:-}
       SITE_BASE_URL: ${SITE_BASE_URL:-http://localhost:8000}
-      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       ALLOW_CREATE_ALL: "true"
       BACKGROUND_EXECUTION_MODE: worker
       ARTICLE_AI_TOKEN: ${ARTICLE_AI_TOKEN:?Set ARTICLE_AI_TOKEN}
-      ARTICLE_PROCESSING_URL: http://background:8094
-      ARTICLE_PROCESSING_TOKEN: ${ARTICLE_PROCESSING_TOKEN:?Set ARTICLE_PROCESSING_TOKEN}
       WEB_BACKEND_TOKEN: ${WEB_BACKEND_TOKEN:?Set WEB_BACKEND_TOKEN}
-      ARTICLE_INGESTION_MODE: go
-      ARTICLE_INGESTION_URL: http://background:8093
-      ARTICLE_INGESTION_TOKEN: ${ARTICLE_INGESTION_TOKEN:?Set ARTICLE_INGESTION_TOKEN}
-      SCHEDULE_DISPATCH_MODE: service
-      SCHEDULER_ENABLED: "false"
-      SCHEDULER_API_URL: http://background:8080
-      SCHEDULER_API_TOKEN: ${SCHEDULER_API_TOKEN:?Set SCHEDULER_API_TOKEN}
-      SCHEDULER_API_ALLOW_HTTP: "true"
-      SCHEDULED_JOBS_TOKEN: ${SCHEDULED_JOBS_TOKEN:?Set SCHEDULED_JOBS_TOKEN}
-      SOURCE_MANAGER_MODE: go
-      TELEGRAM_SOURCE_MODE: go
-      PAGE_MONITOR_SOURCE_MODE: go
-      EXTRACTION_SERVICE_MODE: go
       EXTRACTION_SERVICE_URL: http://extractor:8080
       EXTRACTION_SERVICE_TOKEN: ${EXTRACTION_SERVICE_TOKEN:?Set EXTRACTION_SERVICE_TOKEN}
-      EXTRACTION_SERVICE_PYTHON_FALLBACK: "false"
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      DEVELOPMENT: ${DEVELOPMENT:-false}
-      MAX_WORKERS: ${MAX_WORKERS:-5}
-      CACHE_DIR: /app/cache
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8000}
-      TRUSTED_HOSTS: ${TRUSTED_HOSTS:-localhost,127.0.0.1,web}
       JOB_EXECUTOR_TOKEN: ${JOB_EXECUTOR_TOKEN:?Set JOB_EXECUTOR_TOKEN}
       EXECUTION_SERVICE_URL: http://background:8101
       JOB_EXECUTOR_HOST: 0.0.0.0
@@ -128,7 +103,6 @@ services:
       extractor:
         condition: service_healthy
     volumes:
-      - app_cache:/app/cache
       - executor_logs:/app/logs
     restart: unless-stopped
     healthcheck:
@@ -273,5 +247,4 @@ services:
 volumes:
   postgres18_data:
   scheduler_postgres18_data:
-  app_cache:
   executor_logs:

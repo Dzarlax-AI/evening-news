@@ -8,11 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"runtime"
-	"runtime/debug"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/Dzarlax-AI/evening-news/go-web/internal/auth"
@@ -66,24 +63,19 @@ func RegisterManagement(mux *http.ServeMux, cfg ManagementConfig) {
 	admin("POST /api/v1/articles/{articleID}/reprocess", h.reprocessArticle)
 	admin("POST /api/v1/process/run", h.processRun)
 	admin("GET /api/v1/process/status", h.processStatus)
-	admin("POST /api/v1/process/retry", h.processRetry)
 	admin("GET /api/v1/summaries/daily", h.dailySummaries)
 	admin("GET /api/v1/summaries/editorial-status", h.editorialDigestStatus)
 	admin("GET /api/v1/summaries/categories", h.summaryCategories)
-	admin("GET /api/v1/summaries/{summaryID}", h.summary)
 	admin("POST /api/v1/summaries/generate", h.generateSummaries)
 	admin("GET /api/v1/jobs/{jobID}", h.job)
 	admin("POST /api/v1/telegram/send-digest", h.sendDigest)
 	admin("GET /api/v1/telegram/settings", h.telegramSettings)
 	admin("POST /api/v1/telegram/settings", h.updateTelegramSettings)
 	admin("GET /api/v1/stats/dashboard", h.dashboardStats)
-	admin("GET /api/v1/stats/queue", h.statsQueue)
 	admin("GET /api/v1/stats/ai-usage", h.aiUsageStats)
 	admin("GET /api/v1/stats/processing", h.processingStats)
-	admin("GET /api/v1/stats/extractor", h.extractorStats)
 	admin("POST /api/v1/categories/ai-category-mapping/approve", h.approveAIMapping)
 	admin("GET /api/v1/system/health/db", h.databaseHealth)
-	admin("GET /api/v1/system/info", h.systemInfo)
 	mux.Handle("POST /api/public/article/{articleID}/reprocess", auth.RequirePublicAdmin(
 		cfg.PublicAdmin, http.HandlerFunc(h.publicReprocess),
 	))
@@ -110,12 +102,6 @@ func (h *managementHandler) processingStats(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	h.run(w, r, 200, func(ctx context.Context) (any, error) { return h.cfg.Service.ProcessingStats(ctx, days) })
-}
-func (h *managementHandler) extractorStats(w http.ResponseWriter, r *http.Request) {
-	h.run(w, r, 200, func(ctx context.Context) (any, error) { return h.cfg.Service.ExtractorStats(ctx) })
-}
-func (h *managementHandler) statsQueue(w http.ResponseWriter, r *http.Request) {
-	h.run(w, r, 200, func(ctx context.Context) (any, error) { return h.cfg.Service.ProcessStatus(ctx) })
 }
 func queryInt(w http.ResponseWriter, r *http.Request, key string, def, min, max int) (int, bool) {
 	raw := r.URL.Query().Get(key)
@@ -179,37 +165,7 @@ func (h *managementHandler) sendDigest(w http.ResponseWriter, r *http.Request) {
 func (h *managementHandler) databaseHealth(w http.ResponseWriter, r *http.Request) {
 	h.run(w, r, 200, func(ctx context.Context) (any, error) { return h.cfg.Service.DatabaseHealth(ctx) })
 }
-func (h *managementHandler) systemInfo(w http.ResponseWriter, r *http.Request) {
-	var fs syscall.Statfs_t
-	var disk any
-	if err := syscall.Statfs(".", &fs); err == nil {
-		total := fs.Blocks * uint64(fs.Bsize)
-		free := fs.Bavail * uint64(fs.Bsize)
-		used := total - free
-		percent := 0.0
-		if total > 0 {
-			percent = float64(used) * 100 / float64(total)
-		}
-		disk = map[string]any{"total": total, "used": used, "free": free, "usage_percent": percent}
-	}
-	commit := "unknown"
-	if b, ok := debug.ReadBuildInfo(); ok {
-		for _, s := range b.Settings {
-			if s.Key == "vcs.revision" && len(s.Value) >= 7 {
-				commit = s.Value[:7]
-			}
-		}
-	}
-	writeJSON(w, 200, map[string]any{"go_version": runtime.Version(), "git_commit": commit, "disk_usage": disk, "timestamp": managementTimestamp()})
-}
 
-func managementTimestamp() string {
-	now := time.Now().UTC().Truncate(time.Microsecond)
-	if now.Nanosecond() == 0 {
-		return now.Format("2006-01-02T15:04:05")
-	}
-	return now.Format("2006-01-02T15:04:05.000000")
-}
 func (h *managementHandler) sources(w http.ResponseWriter, r *http.Request) {
 	h.run(w, r, http.StatusOK, func(ctx context.Context) (any, error) { return h.cfg.Service.Sources(ctx) })
 }
@@ -385,17 +341,6 @@ func (h *managementHandler) processRun(w http.ResponseWriter, r *http.Request) {
 func (h *managementHandler) processStatus(w http.ResponseWriter, r *http.Request) {
 	h.run(w, r, http.StatusOK, func(ctx context.Context) (any, error) { return h.cfg.Service.ProcessStatus(ctx) })
 }
-func (h *managementHandler) processRetry(w http.ResponseWriter, r *http.Request) {
-	var in management.RetryRequest
-	if !decodeBodyRequired(w, r, &in, "article_ids") {
-		return
-	}
-	if len(in.ArticleIDs) < 1 || len(in.ArticleIDs) > 100 {
-		writeInputError(w, "body", "article_ids", "too_short", "List should have at least 1 item", nil)
-		return
-	}
-	h.enqueue(w, r, func(ctx context.Context, key string) (any, error) { return h.cfg.Service.ProcessRetry(ctx, in, key) })
-}
 func (h *managementHandler) dailySummaries(w http.ResponseWriter, r *http.Request) {
 	limit := 10
 	offset := 0
@@ -474,13 +419,6 @@ func (h *managementHandler) editorialDigestStatus(w http.ResponseWriter, r *http
 
 func (h *managementHandler) summaryCategories(w http.ResponseWriter, r *http.Request) {
 	h.run(w, r, http.StatusOK, func(ctx context.Context) (any, error) { return h.cfg.Service.SummaryCategories(ctx) })
-}
-func (h *managementHandler) summary(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r, "summaryID", "summary_id")
-	if !ok {
-		return
-	}
-	h.run(w, r, http.StatusOK, func(ctx context.Context) (any, error) { return h.cfg.Service.Summary(ctx, id) })
 }
 func (h *managementHandler) generateSummaries(w http.ResponseWriter, r *http.Request) {
 	h.enqueue(w, r, func(ctx context.Context, key string) (any, error) { return h.cfg.Service.GenerateSummaries(ctx, key) })

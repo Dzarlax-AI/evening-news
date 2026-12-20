@@ -51,13 +51,8 @@ func (f *fakeBackendOps) InvalidateCategoryCache(context.Context) error { f.call
 func (f *fakeBackendOps) TelegramConfiguration(context.Context) (json.RawMessage, error) {
 	return f.result()
 }
-func (f *fakeBackendOps) TestTelegram(context.Context) (json.RawMessage, error)   { return f.result() }
-func (f *fakeBackendOps) TelegramSettingsUpdated(context.Context) error           { f.calls++; return f.err }
-func (f *fakeBackendOps) ProcessMonitor(context.Context) (json.RawMessage, error) { return f.result() }
-func (f *fakeBackendOps) CleanupProcesses(context.Context) (json.RawMessage, error) {
-	return f.result()
-}
-func (f *fakeBackendOps) RunMigrations(context.Context) (json.RawMessage, error) { return f.result() }
+func (f *fakeBackendOps) TestTelegram(context.Context) (json.RawMessage, error) { return f.result() }
+func (f *fakeBackendOps) TelegramSettingsUpdated(context.Context) error         { f.calls++; return f.err }
 
 func TestBackendRoutesRequireAdminBeforeCallingOperation(t *testing.T) {
 	service := auth.New(auth.Config{Username: "admin", Password: "secret", JWTSecret: "test-signing-key"})
@@ -189,7 +184,7 @@ func TestTelegramDiagnosticDelegatesOnceAndPreservesBackendStatus(t *testing.T) 
 	}
 }
 
-func TestWorkerModeBackendConflictsPreserveAnalysisAndCleanupContracts(t *testing.T) {
+func TestWorkerModeBackendConflictsPreserveAnalysisContract(t *testing.T) {
 	service := auth.New(auth.Config{Username: "admin", Password: "secret", JWTSecret: "test-signing-key"})
 	token, err := service.Mint("admin", auth.LevelAdmin)
 	if err != nil {
@@ -199,7 +194,6 @@ func TestWorkerModeBackendConflictsPreserveAnalysisAndCleanupContracts(t *testin
 		name, method, path, body string
 	}{
 		{"AI category analysis is unavailable in queue-only mode", http.MethodPost, "/api/v1/categories/ai-category-analysis", `{}`},
-		{"process cleanup remains owned by collector", http.MethodPost, "/api/v1/system/process-monitor/cleanup", ``},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ops := &fakeBackendOps{err: &backend.APIError{Status: http.StatusConflict, Detail: "operation is not supported in worker mode"}}
@@ -224,7 +218,7 @@ func TestBackendUnavailableIs503(t *testing.T) {
 	token, _ := service.Mint("admin", auth.LevelAdmin)
 	mux := http.NewServeMux()
 	RegisterBackend(mux, service, nil)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/system/process-monitor", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/topics", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, req)

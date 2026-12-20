@@ -4,11 +4,6 @@ import (
 	"encoding/json"
 )
 
-type QueuePolicy interface {
-	KnownKind(string) bool
-	MayDeliver(kind string, payload json.RawMessage) bool
-}
-
 type Adapter struct{}
 
 func (Adapter) KnownKind(kind string) bool {

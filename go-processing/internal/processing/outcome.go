@@ -9,7 +9,6 @@ import (
 )
 
 const (
-	StatePending   = "pending"
 	StateRetryWait = "retry_wait"
 	StateCompleted = "completed"
 	StateRejected  = "rejected"

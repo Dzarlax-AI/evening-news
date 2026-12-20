@@ -20,8 +20,11 @@ func TestFrozenEditorialRender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var request editorial.Request
-	var response editorial.Response
+	var request struct{ Snapshot editorial.Snapshot }
+	var response struct {
+		Edition  *editorial.Edition
+		Rendered *editorial.Rendered
+	}
 	if err = json.Unmarshal(requestBytes, &request); err != nil {
 		t.Fatal(err)
 	}

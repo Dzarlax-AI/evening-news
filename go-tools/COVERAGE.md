@@ -17,12 +17,10 @@ Paths below are relative to `go-tools/` unless a repository-root path is explici
 | Behavior | Implementation and checks |
 | --- | --- |
 | Manual runtime env generation | `cmd/prepare-runtime-env`, `runtimeenv`: original render goldens, quoting, private output, non-overwrite and secret-safe audit |
-| Immutable registry tag guard | `cmd/check-ghcr-tag-absent`, `registryguard`: repository scopes, authenticated absence, redirects and fail-closed errors |
 | Selective core image publication | `cmd/core-image-release`, `corerelease`: schema-v2 full catalog, per-image revisions and fingerprints, exact mixed-image receipt, selected-target publishing, fresh baseline resolution and registry reconciliation |
-| Core runtime inventory | `cmd/check-core-image-inventory`: rejects Python/pip and retired helpers in application images |
+| Core runtime inventory | `fixturegate.CheckInventory`: rejects Python/pip and retired helpers in application images |
 | Extractor comparison and smoke | `extractorcompare`, `extractorsmoke`: bounded requests, authentication, private URL denial, anchors and safe reports |
 | Incident bundles | `incidentbundle`, `incidentfilter`: bounded/redacted logs, cursor handling and command construction; collecting evidence is not automatic remediation |
-| Schedule export/import | `schedulerbridge`: revision drift, active leases, private output and rollback inventory |
 | Synthetic HTTP/provider services | `cmd/fixture-services`, `cmd/fixture-origin`: RSS encodings, Telegram, CSS Page Monitor, delivery failures, shutdown and counters |
 | Fixture source seeding | `cmd/seed-fixture-sources`: explicit fixture opt-in, isolated DB and repeatable eight-source inventory |
 | Image identity and acceptance receipts | `fixturegate`: exact image ID/platform/revision checks against either a complete mixed-revision catalog or the legacy shared-revision receipt |
@@ -74,8 +72,8 @@ Selected Go modules run race tests, vet and `go mod verify` on PostgreSQL
 18; selected image targets are cross-built for ARM64. The web module also
 builds its TypeScript assets. The CI tooling tests run when `go-tools` is
 selected. Secondary workflows retain offline extraction replay, browser
-contracts, API/frontend behavior, callback and migration checks, scheduler
-registry guard and platform compilation, extractor smoke, and native Cloak
+contracts, API/frontend behavior, callback and migration checks,
+platform compilation, extractor smoke, and native Cloak
 concurrency. They skip module-wide or focused Go race/vet work when the root
 selected-module matrix already covers that module. See
 [`core-image-build-and-release.md`](../docs/core-image-build-and-release.md)
@@ -90,7 +88,7 @@ for publication. `ci-core.py` coordinates candidate reuse only when both the
 impact plan and baseline match.
 
 The separate `core-integration.yml` workflow tests the exact mixed core image
-set, managed adoption and managed recovery on PostgreSQL 18. It reuses extractor fixture artifacts by
+set (including users, entrypoints, required files and excluded tools by captured image ID), managed adoption and managed recovery on PostgreSQL 18. It reuses extractor fixture artifacts by
 source fingerprint. A missing fixture requires the explicit bootstrap input.
 The final accepted gate artifact is emitted only after the acceptance and
 recovery jobs pass; gates are reusable for the same catalog key.

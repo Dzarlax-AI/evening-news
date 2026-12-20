@@ -126,14 +126,14 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "topic-shadow-index-init" {
 		if err := initializeSemanticCollection(); err != nil {
-			log.Print("semantic topic shadow collection initialization failed")
+			log.Print(operatorError(err, "semantic topic shadow collection initialization failed"))
 			os.Exit(1)
 		}
 		return
 	}
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
 		if err := healthcheck(); err != nil {
-			log.Print("healthcheck failed")
+			log.Print(operatorError(err, "healthcheck failed"))
 			os.Exit(1)
 		}
 		return
@@ -163,7 +163,7 @@ func incidentLogFilter(args []string, in io.Reader, out io.Writer) int {
 func run() error {
 	source, err := loadSource()
 	if err != nil {
-		return errors.New("invalid runtime manifest")
+		return err
 	}
 	config, err := airuntime.DomainConfigFromLookup(source.get, source.lookup)
 	if err != nil {
@@ -274,15 +274,8 @@ func run() error {
 	selectorAnalyzer := selectors.NewAnalyzer(runtime)
 	mux.Handle("POST /internal/v1/article-ai", &callbacks.Handler{Token: aiToken, Guard: guard, Authority: execution, Pool: pool, Admission: callbacks.NewAdmission(16, 64, 1024*1024), Compute: &callbacks.ArticleCompute{Runtime: runtime, SelectorAnalyzer: selectorAnalyzer, Learning: memory, MaxTextChars: limit}})
 	mux.Handle("POST /internal/v1/ingestion/selectors", &selectors.Handler{Token: jobToken, Guard: guard, Authority: execution, Pool: pool, Store: memory, Analyzer: selectorAnalyzer})
-	allowCreateAll := true
-	if raw, present := source.lookup("ALLOW_CREATE_ALL"); present && raw != "" {
-		allowCreateAll, err = strconv.ParseBool(raw)
-	}
-	if err != nil {
-		return errors.New("invalid ALLOW_CREATE_ALL")
-	}
 	worker := source.get("BACKGROUND_EXECUTION_MODE") != "embedded"
-	web := &webbackend.Server{Credentials: credentials, Guard: guard, Pool: pool, Runtime: runtime, Worker: worker, AllowCreateAll: allowCreateAll, TelegramToken: config.TelegramToken, ChatID: config.TelegramMain, ServiceChatID: config.TelegramService, ViberSiteBase: config.SiteBase}
+	web := &webbackend.Server{Credentials: credentials, Guard: guard, Pool: pool, Runtime: runtime, Worker: worker, TelegramToken: config.TelegramToken, ChatID: config.TelegramMain, ServiceChatID: config.TelegramService, ViberSiteBase: config.SiteBase}
 	if relatedReader, relErr := openRelatedReader(source.get); relErr != nil {
 		log.Print("related news reader disabled: ", relErr)
 	} else if relatedReader != nil {
@@ -309,17 +302,13 @@ func run() error {
 	topicShadowSettings := topicShadowSettingsFrom(source.get)
 	go func() {
 		defer close(topicShadowDone)
-		pilotDone := make(chan struct{})
+		storyDone := make(chan struct{})
 		go func() {
-			defer close(pilotDone)
-			runStoryPilot(appCtx, pool, credentials, guard, runtime, source.get)
+			defer close(storyDone)
+			runStoryUpdates(appCtx, pool, credentials, guard, runtime, source.get)
 		}()
-		standaloneKey := ""
-		if !source.managed {
-			standaloneKey = source.get("OPENAI_API_KEY")
-		}
-		runTopicShadowLoop(appCtx, pool, instance, credentials, standaloneKey, guard, topicShadowSettings)
-		<-pilotDone
+		runTopicShadowLoop(appCtx, pool, instance, credentials, guard, topicShadowSettings)
+		<-storyDone
 	}()
 	mux.HandleFunc("GET /internal/v1/runtime-configuration", func(w http.ResponseWriter, r *http.Request) {
 		expected := "Bearer " + jobToken
@@ -437,7 +426,6 @@ loop:
 	runtime.CloseUsage(5 * time.Second)
 	return serveErr
 }
-func textLimit() (int, error) { return textLimitFrom(os.Getenv) }
 func textLimitFrom(get func(string) string) (int, error) {
 	v := strings.TrimSpace(get("EXTRACTION_TEXT_MAX_CHARS"))
 	if v == "" {
@@ -449,7 +437,6 @@ func textLimitFrom(get func(string) string) (int, error) {
 	}
 	return n, nil
 }
-func mediaByteLimit() (int64, error) { return mediaByteLimitFrom(os.Getenv) }
 func mediaByteLimitFrom(get func(string) string) (int64, error) {
 	v := strings.TrimSpace(get("EXTRACTION_HTTP_MAX_BYTES"))
 	if v == "" {

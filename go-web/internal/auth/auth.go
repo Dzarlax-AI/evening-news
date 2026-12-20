@@ -15,9 +15,7 @@ import (
 )
 
 const (
-	LevelPublic   = "public"
 	LevelAPIRead  = "api_read"
-	LevelAPIWrite = "api_write"
 	LevelAdmin    = "admin"
 	TokenTTL      = 24 * time.Hour
 	AdminCookie   = "admin_token"

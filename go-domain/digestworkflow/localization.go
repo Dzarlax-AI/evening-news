@@ -14,13 +14,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// EditionIDLocale preserves every existing Russian ID byte-for-byte.
-func EditionIDLocale(job string, attempt int, operation, locale string) string {
-	if locale == editorial.RussianLocale {
-		return EditionID(job, attempt, operation)
-	}
-	return EditionID(job, attempt, operation+":"+locale)
-}
 func serbianEditionID(russianID string) string { return EditionID(russianID, 1, "sr-Latn") }
 func SerbianEditionID(russianID string) string { return serbianEditionID(russianID) }
 

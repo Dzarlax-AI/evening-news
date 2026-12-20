@@ -388,11 +388,6 @@ func serviceScheduleToConfig(resource map[string]any) (map[string]any, error) {
 	return map[string]any{"id": id, "task_name": resource["operation"], "enabled": resource["enabled"], "schedule_type": typ, "hour": hour, "minute": minute, "weekdays": weekdays, "timezone": calendar["timezone"], "task_config": payload, "last_run": nil, "last_finished_at": nil, "last_success_at": nil, "last_status": nil, "last_error": nil, "last_duration_seconds": nil, "next_run": next, "is_running": false, "created_at": resource["created_at"], "updated_at": resource["updated_at"], "schedule_key": key, "schedule_revision": resource["revision"]}, nil
 }
 
-type scheduleCreateValues struct {
-	ScheduleCreateRequest
-	scheduleTypeSet bool
-}
-
 func serviceResourceBody(request any, current map[string]any, taskName string) (map[string]any, error) {
 	var typ, timezone string
 	var enabled bool

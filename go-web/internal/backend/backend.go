@@ -1,4 +1,4 @@
-// Package backend contains the narrow, authenticated client for private Python
+// Package backend contains the narrow, authenticated client for private domain
 // operations used by the Go web application.
 package backend
 
@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -38,9 +37,6 @@ type Operations interface {
 	TelegramConfiguration(context.Context) (json.RawMessage, error)
 	TestTelegram(context.Context) (json.RawMessage, error)
 	TelegramSettingsUpdated(context.Context) error
-	ProcessMonitor(context.Context) (json.RawMessage, error)
-	CleanupProcesses(context.Context) (json.RawMessage, error)
-	RunMigrations(context.Context) (json.RawMessage, error)
 }
 
 type CategoryAnalysisRequest struct {
@@ -83,20 +79,6 @@ func NewClient(cfg Config) (*Client, error) {
 		cfg.Timeout = 70 * time.Second
 	}
 	return &Client{base: parsed, token: cfg.Token, http: &http.Client{Timeout: cfg.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
-}
-
-// NewClientFromEnv reads only the private backend origin and its independent
-// service token. An absent token fails closed and leaves the adapter unavailable.
-func NewClientFromEnv() (*Client, error) {
-	base := strings.TrimSpace(os.Getenv("WEB_BACKEND_URL"))
-	token := strings.TrimSpace(os.Getenv("WEB_BACKEND_TOKEN"))
-	if base == "" {
-		return nil, errors.New("WEB_BACKEND_URL is required")
-	}
-	if token == "" {
-		return nil, errors.New("WEB_BACKEND_TOKEN is required")
-	}
-	return NewClient(Config{BaseURL: base, Token: token, Timeout: 70 * time.Second})
 }
 
 func (c *Client) AnalyzeCategories(ctx context.Context, in CategoryAnalysisRequest) (json.RawMessage, error) {
@@ -384,15 +366,6 @@ func (c *Client) NotifyCategoryMappingsChanged(ctx context.Context) error {
 func (c *Client) TelegramSettingsUpdated(ctx context.Context) error {
 	_, err := c.json(ctx, http.MethodPost, "/telegram/settings-updated", struct{}{})
 	return err
-}
-func (c *Client) ProcessMonitor(ctx context.Context) (json.RawMessage, error) {
-	return c.json(ctx, http.MethodGet, "/system/process-monitor", nil)
-}
-func (c *Client) CleanupProcesses(ctx context.Context) (json.RawMessage, error) {
-	return c.json(ctx, http.MethodPost, "/system/process-monitor/cleanup", struct{}{})
-}
-func (c *Client) RunMigrations(ctx context.Context) (json.RawMessage, error) {
-	return c.json(ctx, http.MethodPost, "/migrations/run", struct{}{})
 }
 
 func (c *Client) json(ctx context.Context, method, endpoint string, value any) (json.RawMessage, error) {

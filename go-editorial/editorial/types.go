@@ -82,19 +82,3 @@ type Result struct {
 	Edition  Edition  `json:"edition"`
 	Rendered Rendered `json:"rendered"`
 }
-
-type Request struct {
-	Operation string   `json:"operation"`
-	Locale    string   `json:"locale"`
-	Snapshot  Snapshot `json:"snapshot"`
-	Edition   *Edition `json:"edition,omitempty"`
-}
-
-type Response struct {
-	OK            bool           `json:"ok"`
-	Edition       *Edition       `json:"edition,omitempty"`
-	Rendered      *Rendered      `json:"rendered,omitempty"`
-	ProviderUsage *ProviderUsage `json:"provider_usage,omitempty"`
-	ResultHash    string         `json:"result_hash,omitempty"`
-	ErrorCode     string         `json:"error_code,omitempty"`
-}

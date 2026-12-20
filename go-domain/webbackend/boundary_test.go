@@ -98,3 +98,18 @@ func TestCategoryRejectsNullFields(t *testing.T) {
 		}
 	}
 }
+
+func TestRetiredPrivateRoutesAreAbsent(t *testing.T) {
+	handler := (&Server{Guard: testGuard{}}).Handler()
+	for path, method := range map[string]string{
+		"system/info": "GET", "system/process-monitor": "GET", "system/process-monitor/cleanup": "POST",
+		"migrations/run": "POST", "telegram/settings": "GET",
+	} {
+		r := httptest.NewRequest(method, "/internal/web/v1/"+path, nil)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusNotFound || r.Pattern != "" {
+			t.Errorf("%s %s: status=%d pattern=%s", method, path, w.Code, r.Pattern)
+		}
+	}
+}

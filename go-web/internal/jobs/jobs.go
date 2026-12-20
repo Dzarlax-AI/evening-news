@@ -21,7 +21,6 @@ const (
 	MaxPayloadBytes                = 4096
 	MaxIdempotencyAliasesPerJob    = 32
 	MaxSchedulerOccurrenceReceipts = 100000
-	HeartbeatStaleSeconds          = 20
 )
 
 var (

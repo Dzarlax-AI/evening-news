@@ -28,15 +28,7 @@ The explicit `news-migrate` command must first apply additive migration `012_art
 
 ## Build
 
-Build from the repository root so the module files are in the Docker build context:
-
-```sh
-docker build -f go-ingestion/Dockerfile -t evening-news-ingestion:local .
-```
-
-The Dockerfile cross-compiles for the selected target architecture and runs as UID/GID 65532. On Apple Silicon, a local Docker build uses the local ARM64 target; CI also builds and exercises the Linux/amd64 image. The runtime image has a read-only-compatible filesystem and a `/healthz` health check.
-
-Run module checks from this directory with Go 1.25.6:
+The collector ships in the `background` target of [the core Dockerfile](../docker/Dockerfile). Run module checks from this directory.
 
 ```sh
 go test -race ./...
@@ -45,7 +37,3 @@ go mod verify
 ```
 
 Store tests that require PostgreSQL accept `TEST_DATABASE_URL` only when it points to a loopback address. The isolated Docker fixture gate exercises the actual component and collector with synthetic origins; see [the ingestion guide](../docs/go-article-ingestion.md).
-
-## Deployment status
-
-This service has been used by production since PR #22. This repository cleanup removes the dormant Python collection and persistence fallback; it does not deploy a new image or change production configuration. The Compose files under `deploy/news-ingestion/` are private deployment templates, not an instruction to deploy them.

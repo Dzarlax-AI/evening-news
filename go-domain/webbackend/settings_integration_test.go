@@ -55,7 +55,7 @@ func TestTelegramSettingsUsesDecodedDatabaseOverrides(t *testing.T) {
 	defer pool.Close()
 	s := Server{Guard: testGuard{}, Pool: pool, ChatID: "env-chat", ServiceChatID: "env-service"}
 	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/internal/web/v1/telegram/settings", nil))
+	s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/internal/web/v1/telegram/configuration", nil))
 	var v map[string]any
 	if err = json.Unmarshal(w.Body.Bytes(), &v); err != nil || w.Code != 200 || v["chat_id"] != "db-chat" || v["service_chat_id"] != "db-service" || v["chat_id_source"] != "db" {
 		t.Fatalf("status=%d body=%s err=%v", w.Code, w.Body.String(), err)

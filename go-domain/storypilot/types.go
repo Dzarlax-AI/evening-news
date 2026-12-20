@@ -1,15 +1,8 @@
-// Package storypilot runs a single bounded, operator-only timeline experiment.
+// Package storypilot reads historical timeline snapshots and shares provider support with story naming.
 package storypilot
 
-import (
-	"context"
-	"errors"
-	"time"
-)
+import "time"
 
-var ErrHold = errors.New("pilot: insufficient evidence")
-
-type Ask func(ctx context.Context, instruction string, input any, schema map[string]any, output any, maxTokens int) error
 type Article struct {
 	ID           int64     `json:"id"`
 	At           time.Time `json:"at"`
@@ -21,19 +14,6 @@ type Article struct {
 	Confidence   string    `json:"confidence,omitempty"`
 	Protected    bool      `json:"protected"`
 	SupersededBy int64     `json:"superseded_by,omitempty"`
-}
-type Decision struct {
-	Parent     int64   `json:"parent"`
-	Merge      int64   `json:"merge"`
-	Corrects   int64   `json:"corrects"`
-	Evidence   []int64 `json:"evidence"`
-	Reason     string  `json:"reason"`
-	Fact       string  `json:"fact"`
-	Kind       string  `json:"kind"`
-	Metric     string  `json:"metric"`
-	Confidence string  `json:"confidence"`
-	Protected  bool    `json:"protected"`
-	Review     bool    `json:"review"`
 }
 type Topic struct {
 	ID             int64     `json:"id"`

@@ -8,16 +8,12 @@ import (
 	"github.com/Dzarlax-AI/evening-news/go-domain/airuntime"
 	"github.com/Dzarlax-AI/evening-news/go-domain/apnspush"
 	"github.com/Dzarlax-AI/evening-news/go-domain/credentialstore"
-	"github.com/Dzarlax-AI/evening-news/go-domain/migration"
 	"github.com/Dzarlax-AI/evening-news/go-domain/privateapi"
 	"github.com/Dzarlax-AI/evening-news/go-domain/telegramdelivery"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"io"
 	"net/http"
-	"runtime"
-	"runtime/debug"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -27,7 +23,7 @@ type Server struct {
 	Pool                                 *pgxpool.Pool
 	Runtime                              *airuntime.Server
 	Credentials                          *credentialstore.Store
-	Worker, AllowCreateAll               bool
+	Worker                               bool
 	TelegramToken, ChatID, ServiceChatID string
 	ViberSiteBase                        string
 	ViberClient                          *http.Client
@@ -68,14 +64,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /internal/web/v1/ai/settings", s.aiSettingsPut)
 	mux.HandleFunc("POST /internal/web/v1/categories/ai-category-analysis", s.categoryAnalysis)
 	mux.HandleFunc("POST /internal/web/v1/categories/invalidate-cache", s.invalidate)
-	mux.HandleFunc("GET /internal/web/v1/telegram/settings", s.telegramSettings)
 	mux.HandleFunc("GET /internal/web/v1/telegram/configuration", s.telegramSettings)
 	mux.HandleFunc("POST /internal/web/v1/telegram/settings-updated", s.settingsUpdated)
-	mux.HandleFunc("GET /internal/web/v1/system/process-monitor", s.processMonitor)
-	mux.HandleFunc("GET /internal/web/v1/system/info", s.systemInfo)
-	mux.HandleFunc("POST /internal/web/v1/system/process-monitor/cleanup", s.processCleanup)
 	mux.HandleFunc("POST /internal/web/v1/telegram/test", s.telegramTest)
-	mux.HandleFunc("POST /internal/web/v1/migrations/run", s.runMigrations)
 	if s.Push != nil {
 		mux.Handle("POST /internal/web/v1/push/installations", s.Push)
 		mux.Handle("PUT /internal/web/v1/push/installations/{id}", s.Push)
@@ -123,9 +114,6 @@ func hasNullField(data []byte) bool {
 	return false
 }
 func readAll(r *http.Request) []byte { b, _ := io.ReadAll(io.LimitReader(r.Body, 65537)); return b }
-func (s *Server) unavailable(w http.ResponseWriter, r *http.Request) {
-	reject(w, 503, "Operation is not implemented")
-}
 func (s *Server) categoryAnalysis(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Limit               *int     `json:"limit"`
@@ -230,25 +218,6 @@ func (s *Server) telegramSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, 200, map[string]any{"token_configured": s.TelegramToken != "", "chat_id": chatValue, "chat_id_source": chatSource, "service_chat_id": serviceValue, "service_chat_id_source": serviceSource})
 }
-func (s *Server) processCleanup(w http.ResponseWriter, r *http.Request) {
-	if !emptyBody(r) {
-		reject(w, 422, "Invalid request")
-		return
-	}
-	reject(w, 409, "Browser process cleanup is owned by the Go collector")
-}
-func (s *Server) processMonitor(w http.ResponseWriter, r *http.Request) {
-	if !s.Worker {
-		write(w, 200, map[string]any{"status": map[string]any{"owner": "go-collector", "browser_status": "unknown"}, "timestamp": timestamp()})
-		return
-	}
-	var healthy bool
-	err := s.Pool.QueryRow(r.Context(), `SELECT status='running' AND heartbeat_at IS NOT NULL AND heartbeat_at >= (clock_timestamp() AT TIME ZONE 'UTC')-interval '20 seconds' FROM background_worker_status WHERE id=1`).Scan(&healthy)
-	if err != nil {
-		healthy = false
-	}
-	write(w, 200, map[string]any{"status": map[string]any{"running": healthy, "mode": "worker", "worker_available": healthy}, "timestamp": timestamp()})
-}
 
 func (s *Server) telegramTest(w http.ResponseWriter, r *http.Request) {
 	if !emptyBody(r) {
@@ -287,41 +256,4 @@ func (s *Server) telegramTest(w http.ResponseWriter, r *http.Request) {
 		messageText = "Тест отправлен"
 	}
 	write(w, 200, map[string]any{"success": success, "message": messageText, "error": detail, "timestamp": timestamp()})
-}
-
-func (s *Server) runMigrations(w http.ResponseWriter, r *http.Request) {
-	if !emptyBody(r) {
-		reject(w, 422, "Invalid request")
-		return
-	}
-	if s.Pool == nil {
-		reject(w, 503, "Domain database is unavailable")
-		return
-	}
-	result, err := migration.Run(r.Context(), s.Pool, s.AllowCreateAll, false)
-	if err != nil {
-		reject(w, 500, "Migration failed")
-		return
-	}
-	write(w, 200, map[string]any{"message": "Migrations completed", "result": result, "timestamp": timestamp()})
-}
-
-func (s *Server) systemInfo(w http.ResponseWriter, r *http.Request) {
-	var fs syscall.Statfs_t
-	if err := syscall.Statfs(".", &fs); err != nil {
-		reject(w, 500, "System information unavailable")
-		return
-	}
-	total := fs.Blocks * uint64(fs.Bsize)
-	used := (fs.Blocks - fs.Bfree) * uint64(fs.Bsize)
-	free := fs.Bavail * uint64(fs.Bsize)
-	commit := "unknown"
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, item := range info.Settings {
-			if item.Key == "vcs.revision" && len(item.Value) >= 7 {
-				commit = item.Value[:7]
-			}
-		}
-	}
-	write(w, 200, map[string]any{"python_version": "not used", "go_version": runtime.Version(), "git_commit": commit, "disk_usage": map[string]any{"total": total, "used": used, "free": free}, "timestamp": timestamp()})
 }

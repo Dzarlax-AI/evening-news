@@ -156,23 +156,6 @@ func (w Workflow) loadPrepared(ctx context.Context, id Identity, now time.Time, 
 	return Prepared{Identity: id, EditionID: editionID, Edition: edition, Rendered: rendered}, nil
 }
 
-func (w Workflow) Prepare(ctx context.Context, cache *PreparedCache, id Identity, now time.Time) (string, error) {
-	p, err := w.loadPrepared(ctx, id, now, "ru", "")
-	if err != nil {
-		return "", err
-	}
-	return cache.add(p)
-}
-
-// PrepareLocalized binds each ready locale to its paired edition and pinned destination.
-func (w Workflow) PrepareLocalized(ctx context.Context, cache *PreparedCache, id Identity, now time.Time, destinations map[string]string) (string, error) {
-	p, err := w.Publication(ctx, id, now)
-	if err != nil {
-		return "", err
-	}
-	return w.PreparePublication(ctx, cache, p, destinations)
-}
-
 // Publication selects and validates the exact edition once for all delivery channels.
 func (w Workflow) Publication(ctx context.Context, id Identity, now time.Time) (Prepared, error) {
 	tx, err := w.Pool.Begin(ctx)

@@ -6,11 +6,8 @@ import (
 	"errors"
 	"io"
 	"math"
-	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -81,7 +78,7 @@ func TestSharedPermitAndProviderUseOneWindow(t *testing.T) {
 	s.client = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return response(200, nil, `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"ok"}]}}],"usageMetadata":{}}`), nil
 	})}
-	request := generateRequest{Mode: "text", Prompt: "x", Model: "gemini-2", AnalysisType: "x", Domain: "x", Options: generateOptions{Temperature: .1, MaxTokens: 20}}
+	request := generateRequest{Prompt: "x", Options: generateOptions{Temperature: .1, MaxTokens: 20}}
 	start := time.Now()
 	done := make(chan error, 1)
 	snap, err := s.snapshot(context.Background(), "text")
@@ -111,7 +108,7 @@ func TestProviderCancellationDoesNotReplay(t *testing.T) {
 		<-req.Context().Done()
 		return nil, req.Context().Err()
 	})}
-	req := generateRequest{Mode: "text", Prompt: "x", Model: "gemini-2", AnalysisType: "x", Domain: "x", Options: generateOptions{Temperature: .1, MaxTokens: 20}}
+	req := generateRequest{Prompt: "x", Options: generateOptions{Temperature: .1, MaxTokens: 20}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	snap, err := s.snapshot(ctx, "text")
@@ -192,7 +189,7 @@ func TestDomainPreservesAuthorityAndGenericRequiresStatus200(t *testing.T) {
 		calls.Add(1)
 		return response(http.StatusCreated, nil, `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"unexpected"}]}}]}`), nil
 	})}
-	req := generateRequest{Mode: "text", Prompt: "x", Model: "gemini-2", AnalysisType: "x", Domain: "x", Options: generateOptions{Temperature: .1, MaxTokens: 20}}
+	req := generateRequest{Prompt: "x", Options: generateOptions{Temperature: .1, MaxTokens: 20}}
 	snap, err := s.snapshot(context.Background(), "text")
 	if err != nil {
 		t.Fatal(err)
@@ -207,122 +204,39 @@ func TestDomainPreservesAuthorityAndGenericRequiresStatus200(t *testing.T) {
 	}
 }
 
-func runGenerateOverUnix(t *testing.T, providerStatus int, domain string) (int, map[string]any, int, []usageRecord) {
-	t.Helper()
-	var providerCalls atomic.Int32
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		providerCalls.Add(1)
-		if providerStatus == http.StatusOK {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"generated"}]}}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":1}}`)
-			return
-		}
-		w.WriteHeader(providerStatus)
-	}))
-	t.Cleanup(provider.Close)
-
-	dir, err := os.MkdirTemp("/tmp", "nai-test-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	if err := os.Chmod(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	socket := filepath.Join(dir, "runtime.sock")
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	listener.(*net.UnixListener).SetUnlinkOnClose(false)
-	if err := os.Chmod(socket, 0600); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Remove(socket) })
-
-	s := NewServer(Config{Token: "synthetic-token", APIKey: "synthetic-key",
-		Endpoint: provider.URL + "/v1/models", Model: "fixture-model", RPS: 100}, nil)
-	httpServer := &http.Server{Handler: s.Handler()}
-	serveDone := make(chan error, 1)
-	go func() { serveDone <- httpServer.Serve(listener) }()
-	t.Cleanup(func() {
-		_ = httpServer.Close()
-		<-serveDone
-	})
-
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-	}}
-	t.Cleanup(transport.CloseIdleConnections)
-	client := &http.Client{Transport: transport}
-	body, err := json.Marshal(map[string]any{
-		"version": 1, "request_id": "fixture-request",
-		"deadline_at": time.Now().Add(time.Minute).Format(time.RFC3339Nano),
-		"mode":        "text", "prompt": "fixture prompt", "model": "fixture-model",
-		"options":       map[string]any{"temperature": 0.1, "max_tokens": 20},
-		"analysis_type": "publication_date", "domain": domain,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, err := http.NewRequest(http.MethodPost, "http://unix/v1/generate", strings.NewReader(string(body)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer synthetic-token")
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var envelope map[string]any
-	if err := json.Unmarshal(responseBody, &envelope); err != nil {
-		t.Fatalf("decode RPC response (status %d, body %q): %v", resp.StatusCode, responseBody, err)
-	}
-	var records []usageRecord
-	for len(s.usage) > 0 {
-		records = append(records, <-s.usage)
-	}
-	return resp.StatusCode, envelope, int(providerCalls.Load()), records
-}
-
-func TestProvider204And304SurviveRealUnixHTTPRoundTrip(t *testing.T) {
-	for _, status := range []int{http.StatusNoContent, http.StatusNotModified} {
+func TestGenerateTextDirectStatusAndAccounting(t *testing.T) {
+	for _, status := range []int{200, 204, 304} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
-			rpcStatus, envelope, calls, _ := runGenerateOverUnix(t, status, "https://news.example/story")
-			if rpcStatus != http.StatusBadGateway {
-				t.Fatalf("RPC status=%d want %d", rpcStatus, http.StatusBadGateway)
+			s := NewServer(Config{APIKey: "fixture", Endpoint: "https://fixture.invalid/v1/models", Model: "fixture-model", RPS: 10}, nil)
+			calls := 0
+			s.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				calls++
+				if status != 200 {
+					return response(status, nil, ""), nil
+				}
+				return response(status, nil, `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"generated"}]}}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":1}}`), nil
+			})}
+			domain := "https://news.example/" + strings.Repeat("a", 400)
+			if _, err := s.GenerateText(context.Background(), "fixture", domain); err == nil {
+				t.Fatal("missing deadline accepted")
 			}
-			if envelope["ok"] != false {
-				t.Fatalf("unexpected envelope: %#v", envelope)
-			}
-			detail, ok := envelope["error"].(map[string]any)
-			if !ok || detail["code"] != "provider_http_error" || detail["status_code"] != float64(status) {
-				t.Fatalf("provider error was lost: %#v", envelope)
-			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			text, err := s.GenerateText(ctx, "fixture", domain)
 			if calls != 1 {
-				t.Fatalf("provider calls=%d; expected one", calls)
+				t.Fatalf("provider calls=%d", calls)
+			}
+			if status == 200 {
+				if err != nil || text != "generated" || len(s.usage) != 1 || (<-s.usage).domain != domain {
+					t.Fatal("generation or usage domain changed")
+				}
+			} else {
+				var failure *ai.Error
+				if !errors.As(err, &failure) || failure.StatusCode != status || len(s.usage) != 0 {
+					t.Fatalf("status %d lost or billed", status)
+				}
 			}
 		})
-	}
-}
-
-func TestLongUsageDomainDoesNotPreventProviderCallOrGetTruncated(t *testing.T) {
-	domain := "https://news.example/" + strings.Repeat("a", 400)
-	rpcStatus, envelope, calls, records := runGenerateOverUnix(t, http.StatusOK, domain)
-	if rpcStatus != http.StatusOK || envelope["ok"] != true {
-		t.Fatalf("RPC status=%d envelope=%#v", rpcStatus, envelope)
-	}
-	if calls != 1 {
-		t.Fatalf("provider calls=%d; expected one", calls)
-	}
-	if len(records) != 1 || records[0].domain != domain {
-		t.Fatalf("usage domain was not preserved: %#v", records)
 	}
 }
 
@@ -429,155 +343,6 @@ func TestMetadataInvalidationDuringRefreshDoesNotPublishStaleSnapshot(t *testing
 		t.Fatalf("in-flight stale load was cached after invalidation: calls=%d result=%#v", calls, got)
 	}
 }
-
-func TestUDSAuthenticationSocketModeAndCleanup(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "ai-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	if err := os.Chmod(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	socket := filepath.Join(dir, "ai.sock")
-	ctx, cancel := context.WithCancel(context.Background())
-	s := NewServer(Config{Socket: socket, Token: "boot-token", RPS: 2, APIKey: "fixture", Model: "fixture-model", Endpoint: "https://generativelanguage.googleapis.com/v1/models"}, nil)
-	done := make(chan error, 1)
-	go func() { done <- ServeUnix(ctx, s) }()
-	var conn net.Conn
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		conn, _ = net.Dial("unix", socket)
-		if conn != nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if conn == nil {
-		select {
-		case err := <-done:
-			t.Fatalf("UDS did not open: %v", err)
-		default:
-			t.Fatal("UDS did not open")
-		}
-	}
-	_ = conn.Close()
-	info, err := os.Stat(socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0600 {
-		t.Fatalf("socket mode=%o", info.Mode().Perm())
-	}
-	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-	}}}
-	statusReq, _ := http.NewRequest("GET", "http://localhost/v1/status", nil)
-	statusReq.Header.Set("Authorization", "Bearer boot-token")
-	statusResp, err := client.Do(statusReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if statusResp.StatusCode != 200 {
-		t.Fatalf("authenticated status=%d", statusResp.StatusCode)
-	}
-	statusResp.Body.Close()
-	statusReq, _ = http.NewRequest("GET", "http://localhost/v1/status", nil)
-	statusReq.Header.Set("Authorization", "Bearer stale-token")
-	statusResp, err = client.Do(statusReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if statusResp.StatusCode != 401 {
-		t.Fatalf("stale token status=%d", statusResp.StatusCode)
-	}
-	statusResp.Body.Close()
-	cancel()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(6 * time.Second):
-		t.Fatal("shutdown did not complete")
-	}
-	if _, err = os.Lstat(socket); !os.IsNotExist(err) {
-		t.Fatalf("owned socket remained after shutdown: %v", err)
-	}
-}
-
-func TestUDSCleanupNeverRemovesPreexistingOrReplacedPath(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "ai-path-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	if err = os.Chmod(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	socket := filepath.Join(dir, "ai.sock")
-	if err = os.WriteFile(socket, []byte("original"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	s := NewServer(Config{Socket: socket, Token: "boot-token", APIKey: "fixture", Model: "fixture-model", Endpoint: "https://generativelanguage.googleapis.com/v1/models"}, nil)
-	if err = ServeUnix(context.Background(), s); err == nil {
-		t.Fatal("preexisting path accepted")
-	}
-	contents, err := os.ReadFile(socket)
-	if err != nil || string(contents) != "original" {
-		t.Fatalf("preexisting path changed: %q err=%v", contents, err)
-	}
-	_ = os.Remove(socket)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- ServeUnix(ctx, s) }()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err = os.Lstat(socket); err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err = os.Remove(socket); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(socket, []byte("replacement"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	cancel()
-	select {
-	case err = <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(6 * time.Second):
-		t.Fatal("runtime shutdown timed out")
-	}
-	contents, err = os.ReadFile(socket)
-	if err != nil || string(contents) != "replacement" {
-		t.Fatalf("replacement path was removed: %q err=%v", contents, err)
-	}
-}
-
-func TestDeadlineIsBoundedAndStatusRequiresBearer(t *testing.T) {
-	s := NewServer(Config{Token: "secret", RPS: 1}, nil)
-	req := httptest.NewRequest("GET", "/v1/status", nil)
-	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, req)
-	if w.Code != 401 {
-		t.Fatalf("unauthenticated status=%d", w.Code)
-	}
-	body := `{"version":1,"request_id":"id","deadline_at":"` + time.Now().Add(6*time.Minute).Format(time.RFC3339) + `"}`
-	req = httptest.NewRequest("POST", "/v1/permit", strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer secret")
-	w = httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, req)
-	if w.Code != 400 {
-		t.Fatalf("overlong deadline status=%d", w.Code)
-	}
-}
-
-var _ = analysis.Usage{}
 
 func TestAnalyzeArticleDirectUsesSharedRuntime(t *testing.T) {
 	s := NewServer(Config{APIKey: "fixture", Endpoint: "https://fixture.invalid/v1/models", Model: "fixture-model", RPS: 100}, nil)
@@ -739,7 +504,6 @@ func TestModelPricesEnvironmentValidation(t *testing.T) {
 	t.Setenv("AI_PROVIDER", "gemini")
 	t.Setenv("NEWS_FIXTURE_MODE", "0")
 	t.Setenv("RPS", "3")
-	t.Setenv("NEWS_AI_DB_MAX_CONNS", "2")
 	t.Setenv("TELEGRAM_RICH_MESSAGES_ENABLED", "true")
 	for _, tc := range []struct {
 		name, raw string

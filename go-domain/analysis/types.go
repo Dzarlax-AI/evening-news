@@ -25,21 +25,6 @@ type CategoryMetadata struct {
 	Examples    []string `json:"examples"`
 }
 
-type Response struct {
-	Version int            `json:"version"`
-	OK      bool           `json:"ok"`
-	Result  map[string]any `json:"result,omitempty"`
-	Usage   *Usage         `json:"usage,omitempty"`
-	Error   *Error         `json:"error,omitempty"`
-}
-
-// ContentAdmission is an advisory verdict for short Telegram posts. It is
-// intentionally independent from the existing advertisement classification.
-type ContentAdmission struct {
-	Verdict string `json:"verdict"`
-	Reason  string `json:"reason"`
-}
-
 type Usage struct {
 	RequestedModel   string    `json:"requested_model,omitempty"`
 	Provider         string    `json:"provider,omitempty"`
@@ -50,13 +35,6 @@ type Usage struct {
 	CompletionTokens int       `json:"completion_tokens"`
 	CachedTokens     int       `json:"cached_tokens"`
 	TotalTokens      int       `json:"total_tokens"`
-}
-
-type GeminiUsage struct {
-	PromptTokenCount        int  `json:"promptTokenCount"`
-	CandidatesTokenCount    int  `json:"candidatesTokenCount"`
-	CachedContentTokenCount int  `json:"cachedContentTokenCount"`
-	TotalTokenCount         *int `json:"totalTokenCount"`
 }
 
 type Error struct {

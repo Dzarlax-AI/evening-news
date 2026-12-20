@@ -31,8 +31,6 @@ type Config struct {
 	PublicAdmin  func(*http.Request) bool
 	TemplatesDir string
 	StaticDir    string
-	StartedAt    time.Time
-	Version      string
 	SiteBaseURL  string
 }
 
@@ -52,12 +50,6 @@ func New(cfg Config) *Handler {
 	}
 	if cfg.SiteBaseURL == "" {
 		cfg.SiteBaseURL = "http://localhost:8000"
-	}
-	if cfg.Version == "" {
-		cfg.Version = "2.0.0"
-	}
-	if cfg.StartedAt.IsZero() {
-		cfg.StartedAt = time.Now().UTC()
 	}
 	return &Handler{cfg: cfg, templates: make(map[string]*template.Template), assets: newAssetResolver(cfg.StaticDir)}
 }
@@ -83,7 +75,6 @@ func (h *Handler) Register(mux *http.ServeMux) {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusMovedPermanently) })
 	}
 	mux.HandleFunc("GET /health", h.health)
-	mux.HandleFunc("GET /health/app", h.healthApp)
 	mux.HandleFunc("GET /api/public/feed", h.localizedPublicAPI(h.publicFeed))
 	mux.HandleFunc("GET /api/public/article/{articleID}", h.localizedPublicAPI(h.publicArticle))
 	mux.HandleFunc("GET /api/public/categories/config", h.localizedPublicAPI(h.categoriesConfig))
@@ -142,23 +133,6 @@ func (h *Handler) localizedPublicAPI(next http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 			r = r.WithContext(repositories.WithPublicLocale(r.Context(), locale))
-		}
-		next(w, r)
-	}
-}
-
-// Pages stay unavailable in Serbian until their template and scripts are localized.
-func (h *Handler) russianOnlyUntilLocalized(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		locale, valid := requestLocale(r)
-		if !valid {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Add("Vary", "Cookie")
-		if locale == "sr-Latn" {
-			http.Error(w, "Srpski prikaz trenutno nije dostupan.", http.StatusServiceUnavailable)
-			return
 		}
 		next(w, r)
 	}
@@ -354,7 +328,7 @@ func statsQuery(r *http.Request, max int) (repositories.StatsQuery, *validationE
 }
 
 func (h *Handler) apiRoot(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]any{"message": "Evening News v2 API", "version": "2.0.0", "endpoints": map[string]any{"feed": "/api/v1/feed - Get news feed", "rss": "/api/v1/feed.rss - RSS feed", "categories": "/api/v1/categories - Get categories", "sources": "/api/v1/sources - Get sources", "summaries": "/api/v1/summaries/daily - Daily summaries", "generate_summaries": "/api/v1/summaries/generate - Generate daily summaries", "process": "/api/v1/process - Trigger processing", "telegram": "/api/v1/telegram/send-digest - Send Telegram digest", "system": map[string]string{"process_monitor": "/api/v1/system/process-monitor - Process monitor status", "cleanup": "/api/v1/system/process-monitor/cleanup - Manual process cleanup"}}, "documentation": "/docs", "timestamp": time.Now().UTC().Format(time.RFC3339Nano)})
+	writeJSON(w, 200, map[string]any{"message": "Evening News v2 API", "version": "2.0.0", "endpoints": map[string]any{"feed": "/api/v1/feed - Get news feed", "rss": "/api/v1/feed.rss - RSS feed", "categories": "/api/v1/categories - Get categories", "sources": "/api/v1/sources - Get sources", "summaries": "/api/v1/summaries/daily - Daily summaries", "generate_summaries": "/api/v1/summaries/generate - Generate daily summaries", "process": "/api/v1/process/run - Trigger processing", "telegram": "/api/v1/telegram/send-digest - Send Telegram digest"}, "documentation": "/docs", "timestamp": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 func (h *Handler) apiFeed(w http.ResponseWriter, r *http.Request) {
 	if h.cfg.Reader == nil {
@@ -490,7 +464,7 @@ func (h *Handler) listPage(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) searchPage(w http.ResponseWriter, r *http.Request) {
 	locale, _ := requestLocale(r)
-	fragments, err := h.pageFragments(locale)
+	fragments, err := h.pageFragments(locale, "public/search.html")
 	if err != nil {
 		http.Error(w, "page unavailable", http.StatusInternalServerError)
 		return
@@ -506,7 +480,7 @@ func (h *Handler) feedPage(w http.ResponseWriter, r *http.Request, title, name s
 	if locale == "sr-Latn" {
 		title = "Vesti"
 	}
-	content, err := h.pageFragments(locale)
+	content, err := h.pageFragments(locale, name)
 	if err != nil {
 		http.Error(w, "page unavailable", 500)
 		return
@@ -871,7 +845,7 @@ func (h *Handler) loadTemplate(name string, adminPage bool, locale string) (*tem
 	if adminPage {
 		paths = []string{filepath.Join(h.cfg.TemplatesDir, "admin", "admin_base.html"), path}
 	}
-	funcs := template.FuncMap{"addOne": func(i int) int { return i + 1 }, "paragraphs": func(s string) []string {
+	funcs := template.FuncMap{"paragraphs": func(s string) []string {
 		parts := strings.Split(s, "\n")
 		out := make([]string, 0, len(parts))
 		for _, p := range parts {
@@ -880,12 +854,6 @@ func (h *Handler) loadTemplate(name string, adminPage bool, locale string) (*tem
 			}
 		}
 		return out
-	}, "digestTotal": func(categories []repositories.DigestCategory) int {
-		n := 0
-		for _, category := range categories {
-			n += len(category.Articles)
-		}
-		return n
 	}}
 	// {{asset "css/main.css"}} links a static file by its content hash; the
 	// cached template keeps its locale, which localized scripts carry in the URL.
@@ -904,24 +872,31 @@ func (h *Handler) loadTemplate(name string, adminPage bool, locale string) (*tem
 	return parsed, nil
 }
 
-type PageFragments struct{ Sidebar, Filters, Core, Modal, ListStyles, SearchStyles template.HTML }
+type PageFragments struct{ Filters, Core, Modal, ListStyles, SearchStyles template.HTML }
 
-func (h *Handler) pageFragments(locale string) (PageFragments, error) {
-	files := []string{"public/fragments/unified_sidebar.html", "public/fragments/filters_toolbar.html", "public/fragments/feed_core.html", "public/fragments/article_modal.html", "public/fragments/list_styles.html", "public/fragments/search_styles.html"}
-	out := PageFragments{}
-	targets := []*template.HTML{&out.Sidebar, &out.Filters, &out.Core, &out.Modal, &out.ListStyles, &out.SearchStyles}
-	for i, path := range files {
+func (h *Handler) pageFragments(locale, page string) (PageFragments, error) {
+	var out PageFragments
+	files := map[string]*template.HTML{"article_modal.html": &out.Modal}
+	if page == "public/search.html" {
+		files["search_styles.html"] = &out.SearchStyles
+	} else {
+		files["filters_toolbar.html"] = &out.Filters
+		files["feed_core.html"] = &out.Core
+		files["list_styles.html"] = &out.ListStyles
+	}
+	for name, target := range files {
+		path := filepath.Join("public", "fragments", name)
 		b, err := os.ReadFile(filepath.Join(h.cfg.TemplatesDir, path))
 		if err != nil {
 			return PageFragments{}, err
 		}
 		source := h.assets.expand(translateUISource(string(b), locale), locale)
-		if path == "public/fragments/article_modal.html" {
+		if name == "article_modal.html" {
 			reader, err := os.ReadFile(filepath.Join(h.cfg.TemplatesDir, "public/fragments/article_reader.html"))
 			if err != nil {
 				return PageFragments{}, err
 			}
-			t, err := template.New("reader").Funcs(template.FuncMap{"paragraphs": func(s string) []string { return strings.Split(s, "\n") }, "addOne": func(i int) int { return i + 1 }}).Parse(translateUISource(string(reader), locale))
+			t, err := template.New("reader").Funcs(template.FuncMap{"paragraphs": func(s string) []string { return strings.Split(s, "\n") }}).Parse(translateUISource(string(reader), locale))
 			if err != nil {
 				return PageFragments{}, err
 			}
@@ -931,7 +906,7 @@ func (h *Handler) pageFragments(locale string) (PageFragments, error) {
 			}
 			source = strings.Replace(source, "{{READER_CONTENT}}", rendered.String(), 1)
 		}
-		*targets[i] = template.HTML(source)
+		*target = template.HTML(source)
 	}
 	return out, nil
 }
@@ -988,10 +963,6 @@ func (h *Handler) static() http.Handler {
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"status": "healthy"})
-}
-func (h *Handler) healthApp(w http.ResponseWriter, r *http.Request) {
-	elapsed := time.Since(h.cfg.StartedAt).Seconds()
-	writeJSON(w, 200, map[string]any{"version": h.cfg.Version, "started_at": h.cfg.StartedAt.UTC().Format(time.RFC3339Nano), "uptime_seconds": elapsed})
 }
 
 func intQuery(raw string, fallback, min, max int) (int, error) {

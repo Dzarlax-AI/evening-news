@@ -3,7 +3,6 @@
 services:
   web:
     environment:
-      LOG_LEVEL: DEBUG
       DEVELOPMENT: "true"
     volumes:
       - ./go-web/templates:/app/go-web/templates:ro
@@ -12,15 +11,6 @@ services:
       - ./web/static/js/admin-csrf.js:/app/web/static/js/admin-csrf.js:ro
       - ./web/static/js/main.js:/app/web/static/js/main.js:ro
       - ./web/static/js/onboarding.js:/app/web/static/js/onboarding.js:ro
-
-  executor:
-    environment:
-      LOG_LEVEL: DEBUG
-      DEVELOPMENT: "true"
-      MAX_WORKERS: "2"
-      NEWS_LIMIT_ENABLED: "true"
-      NEWS_LIMIT_MAX_ARTICLES: "2"
-      NEWS_LIMIT_PER_SOURCE: "2"
 
   background:
     environment:

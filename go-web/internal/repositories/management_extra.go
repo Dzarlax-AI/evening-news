@@ -192,51 +192,6 @@ func (r *ManagementRepository) ProcessingStats(ctx context.Context, days int) (m
 	return map[string]any{"period_days": days, "daily_stats": daily, "totals": totals, "timestamp": managementTimestamp()}, nil
 }
 
-func (r *ManagementRepository) ExtractorStats(ctx context.Context) (map[string]any, error) {
-	var total, success int64
-	var successNullable *int64
-	var avgNullable *float64
-	if err := r.pool.QueryRow(ctx, `SELECT count(*),sum(CASE WHEN content IS NOT NULL AND length(content)>100 THEN 1 ELSE 0 END),avg(CASE WHEN content IS NOT NULL THEN length(content) ELSE 0 END) FROM articles WHERE fetched_at >= now()-interval '7 days'`).Scan(&total, &successNullable, &avgNullable); err != nil {
-		return nil, err
-	}
-	var successValue, avgValue any
-	if successNullable != nil {
-		success = *successNullable
-		successValue = success
-	}
-	if avgNullable != nil {
-		avgValue = *avgNullable
-	}
-	rate := 0.0
-	if total > 0 {
-		rate = float64(success) * 100 / float64(total)
-	}
-	since := time.Now().UTC().AddDate(0, 0, -7)
-	rows, err := r.pool.Query(ctx, `SELECT domain,count(*),count(*) FILTER(WHERE success),coalesce(avg(extraction_time_ms),0),coalesce(avg(quality_score),0) FROM extraction_attempts WHERE created_at >= $1 GROUP BY domain ORDER BY count(*) DESC LIMIT 20`, since)
-	if err != nil {
-		return nil, err
-	}
-	domains := []map[string]any{}
-	for rows.Next() {
-		var d string
-		var attempts, ok int64
-		var avgTime, avgQuality, rate float64
-		if err = rows.Scan(&d, &attempts, &ok, &avgTime, &avgQuality); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if attempts > 0 {
-			rate = math.RoundToEven(float64(ok)/float64(attempts)*10000) / 100
-		}
-		domains = append(domains, map[string]any{"domain": d, "total_attempts": attempts, "successful_attempts": ok, "success_rate": rate, "avg_extraction_time_ms": avgTime, "avg_quality_score": avgQuality})
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	return map[string]any{"recent_extractions": map[string]any{"total": total, "successful": successValue, "success_rate": rate, "avg_content_length": avgValue}, "domain_stats": domains, "timestamp": managementTimestamp()}, nil
-}
-
 func (r *ManagementRepository) UpdateTelegramSettings(ctx context.Context, in management.TelegramSettings) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {

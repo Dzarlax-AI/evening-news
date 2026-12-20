@@ -745,24 +745,6 @@
         "title": "ScheduleUpdateRequest",
         "type": "object"
       },
-      "SelectedRetryRequest": {
-        "properties": {
-          "article_ids": {
-            "items": {
-              "type": "integer"
-            },
-            "maxItems": 100,
-            "minItems": 1,
-            "title": "Article Ids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "article_ids"
-        ],
-        "title": "SelectedRetryRequest",
-        "type": "object"
-      },
       "TelegramSettingsUpdate": {
         "properties": {
           "chat_id": {
@@ -2919,46 +2901,6 @@
         ]
       }
     },
-    "/api/v1/process/retry": {
-      "post": {
-        "description": "Queue an explicit selection while preserving completed stages.",
-        "operationId": "retry_selected_articles_api_v1_process_retry_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SelectedRetryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Retry Selected Articles",
-        "tags": [
-          "processing"
-        ]
-      }
-    },
     "/api/v1/process/run": {
       "post": {
         "description": "Queue a durable cycle; Go owns article processing and Python keeps digest work.",
@@ -3495,26 +3437,6 @@
         ]
       }
     },
-    "/api/v1/stats/extractor": {
-      "get": {
-        "description": "Get content extractor performance statistics.",
-        "operationId": "get_extractor_stats_api_v1_stats_extractor_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Get Extractor Stats",
-        "tags": [
-          "stats"
-        ]
-      }
-    },
     "/api/v1/stats/processing": {
       "get": {
         "description": "Get processing statistics for charts.",
@@ -3554,26 +3476,6 @@
           }
         },
         "summary": "Get Processing Stats",
-        "tags": [
-          "stats"
-        ]
-      }
-    },
-    "/api/v1/stats/queue": {
-      "get": {
-        "description": "Get database queue statistics.",
-        "operationId": "get_queue_stats_api_v1_stats_queue_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Get Queue Stats",
         "tags": [
           "stats"
         ]
@@ -3706,47 +3608,6 @@
         ]
       }
     },
-    "/api/v1/summaries/{summary_id}": {
-      "get": {
-        "description": "Get a specific summary by ID.",
-        "operationId": "get_summary_by_id_api_v1_summaries__summary_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "summary_id",
-            "required": true,
-            "schema": {
-              "title": "Summary Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Summary By Id",
-        "tags": [
-          "summaries"
-        ]
-      }
-    },
     "/api/v1/system/health/db": {
       "get": {
         "description": "Database health and pool metrics.",
@@ -3762,86 +3623,6 @@
           }
         },
         "summary": "Health Db",
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/api/v1/system/info": {
-      "get": {
-        "description": "Get system information.",
-        "operationId": "get_system_info_api_v1_system_info_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Get System Info",
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/api/v1/system/migrations/run": {
-      "post": {
-        "description": "Run pending database migrations.",
-        "operationId": "run_migrations_api_v1_system_migrations_run_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Run Migrations",
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/api/v1/system/process-monitor": {
-      "get": {
-        "description": "Get process monitor status and running processes.",
-        "operationId": "get_process_monitor_status_api_v1_system_process_monitor_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Get Process Monitor Status",
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/api/v1/system/process-monitor/cleanup": {
-      "post": {
-        "description": "Browser process cleanup is owned by the Go collector.",
-        "operationId": "cleanup_processes_api_v1_system_process_monitor_cleanup_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Cleanup Processes",
         "tags": [
           "system"
         ]
@@ -3945,23 +3726,6 @@
         ]
       }
     },
-    "/auth-status": {
-      "get": {
-        "description": "Check authentication configuration status.",
-        "operationId": "auth_status_auth_status_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Auth Status"
-      }
-    },
     "/auth/login": {
       "post": {
         "description": "Login with username/password and get JWT token.",
@@ -4051,26 +3815,6 @@
         ]
       }
     },
-    "/auth/security-status": {
-      "get": {
-        "description": "Get security configuration status.",
-        "operationId": "security_status_auth_security_status_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Security Status",
-        "tags": [
-          "authentication"
-        ]
-      }
-    },
     "/cards": {
       "get": {
         "description": "Redirect legacy /cards to root.",
@@ -4150,23 +3894,6 @@
           }
         },
         "summary": "Health Check"
-      }
-    },
-    "/health/app": {
-      "get": {
-        "description": "Application health info with version and start time.",
-        "operationId": "health_app_health_app_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Health App"
       }
     },
     "/list": {

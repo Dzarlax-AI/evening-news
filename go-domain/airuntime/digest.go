@@ -7,12 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	ai "github.com/Dzarlax-AI/go-ai"
-	"net/http"
 	"regexp"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/Dzarlax-AI/evening-news/go-domain/authority"
@@ -42,30 +39,10 @@ type digestInput struct {
 	Payload            json.RawMessage `json:"payload"`
 	ExecutorBackendPID int             `json:"executor_backend_pid"`
 }
-type digestRequest struct {
-	commonRequest
-	Input digestInput `json:"input"`
-}
-type digestReceipt struct {
-	input   digestInput
-	state   string
-	result  map[string]any
-	code    string
-	expires time.Time
-}
 type digestRegistry struct {
-	mu       sync.Mutex
-	entries  map[string]*digestReceipt
-	active   bool
 	prepared digestworkflow.PreparedCache
 }
 
-func digestKey(v digestInput) string {
-	return fmt.Sprintf("%s/%d/%s/%s", v.Envelope.JobID, v.Envelope.Attempt, v.Operation, v.OperationID)
-}
-func digestResponse(v *digestReceipt) map[string]any {
-	return map[string]any{"job_id": v.input.Envelope.JobID, "attempt_generation": v.input.Envelope.Attempt, "operation": v.input.Operation, "operation_id": v.input.OperationID, "domain_instance_id": v.input.DomainInstanceID, "input_fingerprint": v.input.Fingerprint, "state": v.state, "result": v.result, "error_code": v.code}
-}
 func validDigest(v digestInput) (time.Time, bool) {
 	e := v.Envelope
 	deadline, err := time.Parse(time.RFC3339Nano, e.Deadline)
@@ -170,107 +147,6 @@ func validDigest(v digestInput) (time.Time, bool) {
 	}
 	return deadline, true
 }
-func (s *Server) digestAccept(w http.ResponseWriter, r *http.Request) {
-	var req digestRequest
-	if !decodeTyped(r, &req) {
-		writeJSON(w, 400, errorEnvelope("invalid_input", 400))
-		return
-	}
-	_, cancel, ok := s.contextFor(r, w, req.commonRequest)
-	if !ok {
-		return
-	}
-	defer cancel()
-	deadline, ok := validDigest(req.Input)
-	if !ok {
-		writeJSON(w, 400, errorEnvelope("invalid_input", 400))
-		return
-	}
-	reg := s.digest
-	key := digestKey(req.Input)
-	reg.mu.Lock()
-	for k, v := range reg.entries {
-		if v.state != "running" && !v.expires.After(time.Now()) {
-			delete(reg.entries, k)
-		}
-	}
-	if old := reg.entries[key]; old != nil {
-		a, _ := json.Marshal(old.input)
-		b, _ := json.Marshal(req.Input)
-		if string(a) != string(b) {
-			reg.mu.Unlock()
-			writeJSON(w, 409, errorEnvelope("operation_conflict", 409))
-			return
-		}
-		out := digestResponse(old)
-		reg.mu.Unlock()
-		writeJSON(w, 200, map[string]any{"version": 1, "ok": true, "result": out})
-		return
-	}
-	if reg.active || len(reg.entries) >= 512 {
-		reg.mu.Unlock()
-		writeJSON(w, 503, errorEnvelope("resource_limit", 503))
-		return
-	}
-	receipt := &digestReceipt{input: req.Input, state: "running", expires: deadline.Add(5 * time.Minute)}
-	reg.entries[key] = receipt
-	reg.active = true
-	out := digestResponse(receipt)
-	reg.mu.Unlock()
-	go s.runDigest(key, receipt, deadline)
-	writeJSON(w, 200, map[string]any{"version": 1, "ok": true, "result": out})
-}
-func (s *Server) digestStatus(w http.ResponseWriter, r *http.Request) {
-	key := r.URL.Query().Get("key")
-	instance := r.URL.Query().Get("domain_instance_id")
-	reg := s.digest
-	reg.mu.Lock()
-	v := reg.entries[key]
-	if v == nil || v.input.DomainInstanceID != instance || !v.expires.After(time.Now()) {
-		reg.mu.Unlock()
-		writeJSON(w, 404, errorEnvelope("operation_missing", 404))
-		return
-	}
-	out := digestResponse(v)
-	reg.mu.Unlock()
-	writeJSON(w, 200, map[string]any{"version": 1, "ok": true, "result": out})
-}
-func (s *Server) runDigest(key string, receipt *digestReceipt, deadline time.Time) {
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
-	defer cancel()
-	go func() {
-		select {
-		case <-s.closing:
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
-	v := receipt.input
-	e := v.Envelope
-	fence := authority.Fence{Pool: s.db, JobID: e.JobID, OwnerID: e.OwnerID, ExecutorInstanceID: e.ExecutorID, Kind: v.Kind, AttemptGeneration: e.Attempt, Generation: e.Generation, WorkerBackendPID: e.BackendPID, ExecutorBackendPID: v.ExecutorBackendPID, Deadline: deadline, Payload: v.Payload}
-	var result map[string]any
-	var err error
-	if s.db == nil {
-		err = authority.ErrStale
-	} else {
-		result, err = s.executeDigest(ctx, v, fence)
-	}
-	reg := s.digest
-	reg.mu.Lock()
-	defer reg.mu.Unlock()
-	reg.active = false
-	if err != nil {
-		receipt.state = "failed"
-		receipt.code = digestErrorCode(err)
-		if IsPublishOperation(v.Operation) && PublishOutcomeMayBeUnknown(err) {
-			receipt.code = "external_outcome_unknown"
-		}
-	} else {
-		receipt.state = "succeeded"
-		receipt.result = result
-	}
-}
-
 func IsPublishOperation(operation string) bool {
 	return operation == "digest_publish" || operation == "serbian_digest_retry" || operation == "viber_digest_delivery"
 }

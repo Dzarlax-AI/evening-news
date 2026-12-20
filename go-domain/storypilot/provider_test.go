@@ -147,49 +147,6 @@ func TestPilotProviderGuardFailures(t *testing.T) {
 	if !errors.Is(mockAsk(p, out), errConfig) || b.requests != 1 {
 		t.Fatal("key failure did not stop request")
 	}
-	if _, err := p.Embed(t.Context(), make([]string, 33)); !errors.Is(err, errInput) {
-		t.Fatal("oversize batch accepted")
-	}
-}
-
-func TestPilotProviderEmbedding(t *testing.T) {
-	for _, mode := range []string{"valid", "duplicate", "short", "zero"} {
-		t.Run(mode, func(t *testing.T) {
-			p, b := mockProvider(t, func(w http.ResponseWriter, r *http.Request) {
-				var payload struct {
-					Model      string
-					Dimensions int
-					Input      []string
-				}
-				if json.NewDecoder(r.Body).Decode(&payload) != nil || payload.Model != vectorModel || payload.Dimensions != 1536 || len(payload.Input) != 2 {
-					t.Fatal("embedding request invalid")
-				}
-				x, y := make([]float32, 1536), make([]float32, 1536)
-				x[0], y[1] = 1, 1
-				second := 1
-				switch mode {
-				case "duplicate":
-					second = 0
-				case "short":
-					x = x[:5]
-				case "zero":
-					x[0] = 0
-				}
-				json.NewEncoder(w).Encode(map[string]any{"model": vectorModel, "usage": map[string]int{"prompt_tokens": 17, "total_tokens": 17}, "data": []any{map[string]any{"index": second, "embedding": y}, map[string]any{"index": 0, "embedding": x}}})
-			})
-			vec, err := p.Embed(t.Context(), []string{"one", "two"})
-			if b.cost != 340 || b.kind != "embeddings" || b.unknown || b.settlements != 1 {
-				t.Fatal("embedding price incorrect")
-			}
-			if mode != "valid" {
-				if err == nil || vec != nil {
-					t.Fatal("invalid embeddings accepted")
-				}
-			} else if err != nil || len(vec) != 2 || vec[0][0] != 1 || vec[1][1] != 1 {
-				t.Fatal("embedding index mapping failed")
-			}
-		})
-	}
 }
 
 func TestPilotProviderTimeoutReservesInFull(t *testing.T) {

@@ -61,8 +61,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/airuntime/server.go:152",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:121",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -80,8 +80,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/airuntime/server.go:150",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:119",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -99,8 +99,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/airuntime/server.go:140",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:109",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -118,8 +118,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/airuntime/server.go:151",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:120",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -137,8 +137,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "persisted AI profile overrides initial defaults from selected domain config source",
     "sources": [
-      "go-domain/airuntime/server.go:62",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:41",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -175,8 +175,7 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/cmd/news-domain/main.go:278",
-      "go-domain/cmd/news-domain/runtime_config.go:25",
+      "go-domain/cmd/news-domain/runtime_config.go:28",
       "go-domain/cmd/news-migrate/main.go:26"
     ],
     "class": "runtime",
@@ -198,8 +197,7 @@
       "go-background/cmd/news-background/runtime_config.go:13",
       "go-background/cmd/news-background/runtime_config.go:14",
       "go-domain/cmd/news-domain/main.go:172",
-      "go-domain/cmd/news-domain/runtime_config.go:25",
-      "go-domain/cmd/news-domain/runtime_config.go:26",
+      "go-domain/cmd/news-domain/runtime_config.go:28",
       "go-processing/runner/runner.go:96"
     ],
     "class": "runtime",
@@ -238,7 +236,6 @@
     "migration": "Compose maps this role-specific input to DATABASE_URL; preserve distinct database roles",
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
-      "deploy/news-ingestion/compose.ingestion.yml:7",
       "deploy/config/full.env.example:30"
     ],
     "class": "compose_input",
@@ -293,7 +290,6 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
-      "deploy/news-ingestion/compose.ingestion.yml:3",
       "deploy/config/full.env.example:36"
     ],
     "class": "compose_input",
@@ -319,22 +315,6 @@
     ]
   },
   {
-    "key": "ARTICLE_INGESTION_MODE",
-    "owner": "deployment profile",
-    "type": "string",
-    "default": "set directly by cited Compose profile; see source",
-    "secret": false,
-    "store": "container environment set by Compose profile",
-    "reload": "rerender and recreate affected container",
-    "migration": "profile-specific container output; preserve only if its actual consumer requires it",
-    "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
-    "sources": [
-      "deploy/compose/development.yml:99"
-    ],
-    "class": "compose_output",
-    "managed_roles": []
-  },
-  {
     "key": "ARTICLE_INGESTION_TOKEN",
     "owner": "Compose example, deployment profile, ingestion",
     "type": "secret string",
@@ -355,22 +335,6 @@
     ]
   },
   {
-    "key": "ARTICLE_INGESTION_URL",
-    "owner": "deployment profile",
-    "type": "string",
-    "default": "set directly by cited Compose profile; see source",
-    "secret": false,
-    "store": "container environment set by Compose profile",
-    "reload": "rerender and recreate affected container",
-    "migration": "profile-specific container output; preserve only if its actual consumer requires it",
-    "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
-    "sources": [
-      "deploy/compose/development.yml:100"
-    ],
-    "class": "compose_output",
-    "managed_roles": []
-  },
-  {
     "key": "ARTICLE_PROCESSING_DATABASE_URL",
     "owner": "deployment profile",
     "type": "PostgreSQL URL (contains credentials)",
@@ -381,7 +345,6 @@
     "migration": "Compose maps this role-specific input to DATABASE_URL; preserve distinct database roles",
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
-      "deploy/news-processing/compose.processing.yml:8",
       "deploy/config/full.env.example:42"
     ],
     "class": "compose_input",
@@ -417,7 +380,6 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
-      "deploy/news-processing/compose.processing.yml:4",
       "deploy/config/full.env.example:46"
     ],
     "class": "compose_input",
@@ -463,22 +425,6 @@
     ]
   },
   {
-    "key": "ARTICLE_PROCESSING_URL",
-    "owner": "deployment profile",
-    "type": "string",
-    "default": "set directly by cited Compose profile; see source",
-    "secret": false,
-    "store": "container environment set by Compose profile",
-    "reload": "rerender and recreate affected container",
-    "migration": "profile-specific container output; preserve only if its actual consumer requires it",
-    "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
-    "sources": [
-      "deploy/compose/development.yml:96"
-    ],
-    "class": "compose_output",
-    "managed_roles": []
-  },
-  {
     "key": "ARTICLE_SELECTOR_STUDY",
     "owner": "processing",
     "type": "boolean",
@@ -510,8 +456,7 @@
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
       "go-processing/runner/runner.go:177",
-      "deploy/news-processing/compose.processing.yml:15",
-      "deploy/compose/development.yml:184"
+      "deploy/compose/development.yml:158"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -529,8 +474,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/cmd/news-domain/main.go:284",
-      "go-domain/cmd/news-domain/runtime_config.go:25",
+      "go-domain/cmd/news-domain/main.go:277",
+      "go-domain/cmd/news-domain/runtime_config.go:28",
       "go-web/internal/config/config.go:146",
       "go-web/internal/config/config.go:52"
     ],
@@ -628,8 +573,7 @@
     "migration": "profile-specific container output; preserve only if its actual consumer requires it",
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
-      "deploy/news-extractor/compose.native.yml:10",
-      "deploy/news-extractor/compose.python-proxy.yml:7"
+      "deploy/news-extractor/compose.native.yml:10"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -645,8 +589,7 @@
     "migration": "profile-specific container output; preserve only if its actual consumer requires it",
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
-      "deploy/news-extractor/compose.native.yml:12",
-      "deploy/news-extractor/compose.python-proxy.yml:9"
+      "deploy/news-extractor/compose.native.yml:12"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -662,8 +605,7 @@
     "migration": "profile-specific container output; preserve only if its actual consumer requires it",
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
-      "deploy/news-extractor/compose.native.yml:11",
-      "deploy/news-extractor/compose.python-proxy.yml:8"
+      "deploy/news-extractor/compose.native.yml:11"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -698,38 +640,6 @@
       "deploy/news-extractor/compose.native.yml:8"
     ],
     "class": "compose_output",
-    "managed_roles": []
-  },
-  {
-    "key": "CACHE_DIR",
-    "owner": "deployment profile",
-    "type": "string",
-    "default": "set directly by cited Compose profile; see source",
-    "secret": false,
-    "store": "container environment set by Compose profile",
-    "reload": "rerender and recreate affected container",
-    "migration": "profile-specific container output; preserve only if its actual consumer requires it",
-    "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
-    "sources": [
-      "deploy/compose/development.yml:118"
-    ],
-    "class": "compose_output",
-    "managed_roles": []
-  },
-  {
-    "key": "CATEGORIZATION_MODEL",
-    "owner": "Compose example",
-    "type": "string",
-    "default": "Compose: default 'gemini-3.5-flash-lite'",
-    "secret": false,
-    "store": "Compose interpolation environment or deployment env file",
-    "reload": "rerender Compose and recreate affected service",
-    "migration": "legacy Compose passthrough; no current Go environment reader discovered; do not assume it affects Go runtime",
-    "precedence": "Compose interpolation sets a container variable; no current Go reader discovered",
-    "sources": [
-      "deploy/compose/development.yml:83"
-    ],
-    "class": "compose_input",
     "managed_roles": []
   },
   {
@@ -829,9 +739,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/airuntime/server.go:61",
-      "go-domain/cmd/news-domain/runtime_config.go:25",
-      "go-domain/cmd/news-domain/runtime_config.go:26",
+      "go-domain/airuntime/server.go:40",
+      "go-domain/cmd/news-domain/runtime_config.go:28",
       "go-domain/cmd/news-migrate/main.go:22",
       "go-ingestion/runner/runner.go:43",
       "go-processing/runner/runner.go:93",
@@ -858,7 +767,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-domain/cmd/news-domain/main.go:62",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -876,7 +785,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
-      "deploy/compose/development.yml:226"
+      "deploy/compose/development.yml:200"
     ],
     "class": "compose_input",
     "managed_roles": []
@@ -893,7 +802,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-domain/cmd/news-domain/main.go:56",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -930,8 +839,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "persisted AI profile overrides initial defaults from selected domain config source",
     "sources": [
-      "go-domain/airuntime/server.go:92",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:71",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -949,7 +858,7 @@
     "migration": "enable only when the separately deployed watchdog owns scheduled digest delivery alerts",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; default false if absent",
     "sources": [
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -1341,7 +1250,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-domain/cmd/news-domain/main.go:176",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -1396,8 +1305,8 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-domain/cmd/news-domain/main.go:454",
-      "go-domain/cmd/news-domain/runtime_config.go:25",
+      "go-domain/cmd/news-domain/main.go:441",
+      "go-domain/cmd/news-domain/runtime_config.go:28",
       "go-processing/runner/runner.go:122"
     ],
     "class": "runtime",
@@ -1417,12 +1326,7 @@
     "migration": "profile-specific container output; preserve only if its actual consumer requires it",
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
-      "deploy/compose/development.yml:111",
-      "deploy/news-extractor/compose.native.yml:13",
-      "deploy/news-extractor/compose.rollback.yml:5",
-      "deploy/news-extractor/compose.native-canary.yml:6",
-      "deploy/news-extractor/compose.standby.yml:7",
-      "deploy/news-extractor/compose.canary.yml:5"
+      "deploy/news-extractor/compose.native.yml:13"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -1458,11 +1362,7 @@
     "migration": "profile-specific container output; preserve only if its actual consumer requires it",
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
-      "deploy/compose/development.yml:114",
-      "deploy/news-extractor/compose.native.yml:17",
-      "deploy/news-extractor/compose.rollback.yml:7",
-      "deploy/news-extractor/compose.native-canary.yml:8",
-      "deploy/news-extractor/compose.standby.yml:11"
+      "deploy/news-extractor/compose.native.yml:17"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -1500,8 +1400,7 @@
       "go-background/cmd/news-background/runtime_config.go:13",
       "go-background/cmd/news-background/runtime_config.go:14",
       "go-domain/cmd/news-domain/main.go:262",
-      "go-domain/cmd/news-domain/runtime_config.go:25",
-      "go-domain/cmd/news-domain/runtime_config.go:26",
+      "go-domain/cmd/news-domain/runtime_config.go:28",
       "go-ingestion/runner/runner.go:47",
       "go-processing/runner/runner.go:98"
     ],
@@ -1543,8 +1442,7 @@
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
       "go-domain/cmd/news-domain/main.go:262",
-      "go-domain/cmd/news-domain/runtime_config.go:25",
-      "go-domain/cmd/news-domain/runtime_config.go:26",
+      "go-domain/cmd/news-domain/runtime_config.go:28",
       "go-ingestion/runner/runner.go:46",
       "go-processing/runner/runner.go:97"
     ],
@@ -1566,8 +1464,8 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-domain/cmd/news-domain/main.go:442",
-      "go-domain/cmd/news-domain/runtime_config.go:25",
+      "go-domain/cmd/news-domain/main.go:430",
+      "go-domain/cmd/news-domain/runtime_config.go:28",
       "go-processing/runner/runner.go:121"
     ],
     "class": "runtime",
@@ -1851,8 +1749,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/airuntime/server.go:61",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:40",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -1861,7 +1759,7 @@
   },
   {
     "key": "GEMINI_API_KEY",
-    "owner": "Compose example, domain, standalone editorial",
+    "owner": "Compose example, domain",
     "type": "secret string",
     "default": "empty / unset",
     "secret": true,
@@ -1870,90 +1768,9 @@
     "migration": "credentials require explicit secure import; never copy plaintext to public artifacts",
     "precedence": "legacy: environment; managed domain: encrypted credential store, including absent/deleted credentials; no environment fallback",
     "sources": [
-      "go-domain/airuntime/server.go:61",
-      "go-editorial/cmd/news-editorial/main.go:46"
+      "go-domain/airuntime/server.go:40"
     ],
     "class": "runtime",
-    "managed_roles": []
-  },
-  {
-    "key": "GEMINI_ENDPOINT",
-    "owner": "standalone editorial",
-    "type": "URL",
-    "default": "standalone editorial: https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent",
-    "secret": false,
-    "store": "runtime process environment",
-    "reload": "process startup; restart or recreate after changing environment",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "explicit value, then component default; see source locations for validation",
-    "sources": [
-      "go-editorial/cmd/news-editorial/main.go:46"
-    ],
-    "class": "runtime",
-    "managed_roles": []
-  },
-  {
-    "key": "GEMINI_MODEL",
-    "owner": "standalone editorial",
-    "type": "string",
-    "default": "empty / unset",
-    "secret": false,
-    "store": "runtime process environment",
-    "reload": "process startup; restart or recreate after changing environment",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "explicit value, then component default; see source locations for validation",
-    "sources": [
-      "go-editorial/cmd/news-editorial/main.go:46"
-    ],
-    "class": "runtime",
-    "managed_roles": []
-  },
-  {
-    "key": "GHCR_REPOSITORY",
-    "owner": "operator tools",
-    "type": "string",
-    "default": "dzarlax-ai/rss-scheduler",
-    "secret": false,
-    "store": "operator/CI tool process environment",
-    "reload": "process startup; restart or recreate after changing environment",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "explicit value, then component default; see source locations for validation",
-    "sources": [
-      "go-tools/cmd/check-ghcr-tag-absent/main.go:10"
-    ],
-    "class": "operator_or_ci",
-    "managed_roles": []
-  },
-  {
-    "key": "GHCR_TOKEN",
-    "owner": "operator tools",
-    "type": "secret string",
-    "default": "empty / unset",
-    "secret": true,
-    "store": "operator/CI tool process environment",
-    "reload": "process startup; restart or recreate after changing environment",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "explicit value, then component default; see source locations for validation",
-    "sources": [
-      "go-tools/cmd/check-ghcr-tag-absent/main.go:14"
-    ],
-    "class": "operator_or_ci",
-    "managed_roles": []
-  },
-  {
-    "key": "GHCR_USERNAME",
-    "owner": "operator tools",
-    "type": "string",
-    "default": "empty / unset",
-    "secret": false,
-    "store": "operator/CI tool process environment",
-    "reload": "process startup; restart or recreate after changing environment",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "explicit value, then component default; see source locations for validation",
-    "sources": [
-      "go-tools/cmd/check-ghcr-tag-absent/main.go:14"
-    ],
-    "class": "operator_or_ci",
     "managed_roles": []
   },
   {
@@ -2024,22 +1841,6 @@
     "managed_roles": []
   },
   {
-    "key": "IMAGE_TAG",
-    "owner": "operator tools",
-    "type": "string",
-    "default": "empty / unset",
-    "secret": false,
-    "store": "operator/CI tool process environment",
-    "reload": "process startup; restart or recreate after changing environment",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "explicit value, then component default; see source locations for validation",
-    "sources": [
-      "go-tools/cmd/check-ghcr-tag-absent/main.go:14"
-    ],
-    "class": "operator_or_ci",
-    "managed_roles": []
-  },
-  {
     "key": "INGESTION_DATABASE_URL",
     "owner": "Compose example, background",
     "type": "PostgreSQL URL (contains credentials)",
@@ -2070,8 +1871,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/cmd/news-domain/main.go:364",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/cmd/news-domain/main.go:353",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -2109,8 +1910,8 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-domain/cmd/news-domain/healthcheck.go:31",
-      "go-domain/cmd/news-domain/main.go:368",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/cmd/news-domain/main.go:357",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -2152,8 +1953,7 @@
       "go-background/internal/config/config.go:81",
       "go-domain/cmd/news-domain/healthcheck.go:27",
       "go-domain/cmd/news-domain/main.go:172",
-      "go-domain/cmd/news-domain/runtime_config.go:25",
-      "go-domain/cmd/news-domain/runtime_config.go:26",
+      "go-domain/cmd/news-domain/runtime_config.go:28",
       "go-ingestion/runner/runner.go:49",
       "go-worker/internal/config/config.go:47"
     ],
@@ -2215,7 +2015,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-scheduler/cmd/scheduler/main.go:19",
-      "go-scheduler/internal/config/config.go:40",
+      "go-scheduler/internal/config/config.go:37",
       "go/cmd/extract-service/main.go:64",
       "go/runtimefile/lookup.go:21"
     ],
@@ -2235,8 +2035,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/airuntime/server.go:61",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:40",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -2263,22 +2063,6 @@
     ]
   },
   {
-    "key": "LOG_LEVEL",
-    "owner": "Compose example",
-    "type": "string",
-    "default": "Compose: default 'INFO'",
-    "secret": false,
-    "store": "Compose interpolation environment or deployment env file",
-    "reload": "rerender Compose and recreate affected service",
-    "migration": "legacy Compose passthrough; no current Go environment reader discovered; do not assume it affects Go runtime",
-    "precedence": "Compose interpolation sets a container variable; no current Go reader discovered",
-    "sources": [
-      "deploy/compose/development.yml:115"
-    ],
-    "class": "compose_input",
-    "managed_roles": []
-  },
-  {
     "key": "MAX_WORKERS",
     "owner": "Compose example, deployment profile, processing",
     "type": "number",
@@ -2298,57 +2082,6 @@
     ]
   },
   {
-    "key": "NEWS_AI_DB_MAX_CONNS",
-    "owner": "domain",
-    "type": "number",
-    "default": "2",
-    "secret": false,
-    "store": "legacy process environment; managed role manifest for domain",
-    "reload": "process startup; restart or recreate after changing environment",
-    "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
-    "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
-    "sources": [
-      "go-domain/airuntime/server.go:133",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
-    ],
-    "class": "runtime",
-    "managed_roles": [
-      "domain"
-    ]
-  },
-  {
-    "key": "NEWS_AI_SOCKET",
-    "owner": "domain",
-    "type": "string",
-    "default": "empty / unset",
-    "secret": false,
-    "store": "runtime process environment",
-    "reload": "process startup; restart or recreate after changing environment",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "explicit value, then component default; see source locations for validation",
-    "sources": [
-      "go-domain/airuntime/server.go:61"
-    ],
-    "class": "runtime",
-    "managed_roles": []
-  },
-  {
-    "key": "NEWS_AI_TOKEN",
-    "owner": "domain",
-    "type": "secret string",
-    "default": "empty / unset",
-    "secret": true,
-    "store": "runtime process environment",
-    "reload": "process startup; restart or recreate after changing environment",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "explicit value, then component default; see source locations for validation",
-    "sources": [
-      "go-domain/airuntime/server.go:61"
-    ],
-    "class": "runtime",
-    "managed_roles": []
-  },
-  {
     "key": "NEWS_APP_IMAGE",
     "owner": "deployment profile",
     "type": "string",
@@ -2359,8 +2092,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
-      "deploy/news-extractor/compose.native.yml:6",
-      "deploy/news-extractor/compose.standby.yml:5"
+      "deploy/news-extractor/compose.native.yml:6"
     ],
     "class": "compose_input",
     "managed_roles": []
@@ -2493,8 +2225,7 @@
     "migration": "preserve installation key and key ID; never regenerate over existing ciphertext",
     "precedence": "managed manifest only; no legacy environment fallback",
     "sources": [
-      "go-domain/cmd/news-domain/runtime_config.go:25",
-      "go-domain/cmd/news-domain/runtime_config.go:26"
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "managed_manifest",
     "managed_roles": [
@@ -2512,8 +2243,7 @@
     "migration": "preserve installation key and key ID; never regenerate over existing ciphertext",
     "precedence": "managed manifest only; no legacy environment fallback",
     "sources": [
-      "go-domain/cmd/news-domain/runtime_config.go:25",
-      "go-domain/cmd/news-domain/runtime_config.go:26"
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "managed_manifest",
     "managed_roles": [
@@ -2532,8 +2262,7 @@
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
       "deploy/news-extractor/compose.native.yml:34",
-      "deploy/news-extractor/compose.native.yml:67",
-      "deploy/news-extractor/compose.standby.yml:15"
+      "deploy/news-extractor/compose.native.yml:67"
     ],
     "class": "compose_input",
     "managed_roles": []
@@ -2550,9 +2279,7 @@
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
       "deploy/news-extractor/compose.native.yml:15",
-      "deploy/news-extractor/compose.native.yml:37",
-      "deploy/news-extractor/compose.standby.yml:10",
-      "deploy/news-extractor/compose.standby.yml:19"
+      "deploy/news-extractor/compose.native.yml:37"
     ],
     "class": "compose_input",
     "managed_roles": []
@@ -2586,8 +2313,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "explicit value, then component default; see source locations for validation",
     "sources": [
-      "go-domain/airuntime/server.go:120",
-      "go-domain/airuntime/server.go:83"
+      "go-domain/airuntime/server.go:96"
     ],
     "class": "fixture_only",
     "managed_roles": []
@@ -2603,7 +2329,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "explicit value, then component default; see source locations for validation",
     "sources": [
-      "go-tools/cmd/vertical-fixture-gate/main.go:1312"
+      "go-tools/cmd/vertical-fixture-gate/main.go:1315"
     ],
     "class": "fixture_only",
     "managed_roles": []
@@ -2619,8 +2345,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
-      "deploy/news-ingestion/compose.ingestion.yml:35",
-      "deploy/config/full.env.example:216"
+      "deploy/config/full.env.example:203"
     ],
     "class": "compose_input",
     "managed_roles": []
@@ -2721,72 +2446,6 @@
     ]
   },
   {
-    "key": "NEWS_NATIVE_CHROME_ENDPOINT",
-    "owner": "deployment profile",
-    "type": "URL",
-    "default": "Compose: required",
-    "secret": false,
-    "store": "Compose interpolation environment or deployment env file",
-    "reload": "rerender Compose and recreate affected service",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
-    "sources": [
-      "deploy/news-extractor/compose.native-standby.yml:10"
-    ],
-    "class": "compose_input",
-    "managed_roles": []
-  },
-  {
-    "key": "NEWS_NATIVE_NETWORK_ISOLATION_ASSERTION",
-    "owner": "deployment profile",
-    "type": "string",
-    "default": "Compose: required",
-    "secret": false,
-    "store": "Compose interpolation environment or deployment env file",
-    "reload": "rerender Compose and recreate affected service",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
-    "sources": [
-      "deploy/news-extractor/compose.native-standby.yml:13"
-    ],
-    "class": "compose_input",
-    "managed_roles": []
-  },
-  {
-    "key": "NEWS_NATIVE_PROXY_TOKEN",
-    "owner": "deployment profile",
-    "type": "secret string",
-    "default": "Compose: required",
-    "secret": true,
-    "store": "Compose interpolation environment or deployment env file",
-    "reload": "rerender Compose and recreate affected service",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
-    "sources": [
-      "deploy/news-extractor/compose.native-standby.yml:12",
-      "deploy/news-extractor/compose.python-proxy.yml:9"
-    ],
-    "class": "compose_input",
-    "managed_roles": []
-  },
-  {
-    "key": "NEWS_NATIVE_PROXY_URL",
-    "owner": "deployment profile",
-    "type": "URL",
-    "default": "Compose: required",
-    "secret": false,
-    "store": "Compose interpolation environment or deployment env file",
-    "reload": "rerender Compose and recreate affected service",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
-    "sources": [
-      "deploy/news-extractor/compose.native-standby.yml:11",
-      "deploy/news-extractor/compose.python-proxy.yml:8"
-    ],
-    "class": "compose_input",
-    "managed_roles": []
-  },
-  {
     "key": "NEWS_OUTBOUND_NETWORK",
     "owner": "deployment profile",
     "type": "string",
@@ -2829,8 +2488,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
-      "deploy/news-processing/compose.processing.yml:49",
-      "deploy/config/full.env.example:240"
+      "deploy/config/full.env.example:219"
     ],
     "class": "compose_input",
     "managed_roles": []
@@ -2895,40 +2553,6 @@
     "managed_roles": []
   },
   {
-    "key": "NEWS_SCHEDULER_DIR",
-    "owner": "deployment profile",
-    "type": "string",
-    "default": "Compose: required",
-    "secret": false,
-    "store": "Compose interpolation environment or deployment env file",
-    "reload": "rerender Compose and recreate affected service",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
-    "sources": [
-      "deploy/news-scheduler/compose.scheduler.yml:7",
-      "deploy/news-scheduler/compose.scheduler.yml:18",
-      "deploy/news-scheduler/compose.scheduler.yml:29"
-    ],
-    "class": "compose_input",
-    "managed_roles": []
-  },
-  {
-    "key": "NEWS_SNAPSHOT_DATABASE_URL",
-    "owner": "operator tools",
-    "type": "PostgreSQL URL (contains credentials)",
-    "default": "empty; scheduler bridge falls back to TEST_DATABASE_URL",
-    "secret": true,
-    "store": "operator/CI tool process environment",
-    "reload": "process startup; restart or recreate after changing environment",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "NEWS_SNAPSHOT_DATABASE_URL, then TEST_DATABASE_URL",
-    "sources": [
-      "go-tools/cmd/scheduler-bridge/main.go:33"
-    ],
-    "class": "operator_or_ci",
-    "managed_roles": []
-  },
-  {
     "key": "NEWS_TEST_TELEGRAM_ENDPOINT",
     "owner": "domain",
     "type": "URL",
@@ -2939,7 +2563,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "explicit value, then component default; see source locations for validation",
     "sources": [
-      "go-domain/airuntime/server.go:84"
+      "go-domain/airuntime/server.go:63"
     ],
     "class": "fixture_only",
     "managed_roles": []
@@ -2955,8 +2579,8 @@
     "migration": "preserve the explicit daily request ceiling when enabled; leave unset while disabled",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; minimum 2 required when enabled",
     "sources": [
-      "go-domain/cmd/news-domain/topic_shadow_loop.go:44",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/cmd/news-domain/topic_shadow_loop.go:45",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -2974,8 +2598,8 @@
     "migration": "preserve the disabled default; enabling requests an explicit daily request ceiling",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; disabled when absent",
     "sources": [
-      "go-domain/cmd/news-domain/topic_shadow_loop.go:33",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/cmd/news-domain/topic_shadow_loop.go:34",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3004,14 +2628,14 @@
     "key": "NEWS_TOPIC_SHADOW_MODE",
     "owner": "domain",
     "type": "string",
-    "default": "luna",
+    "default": "unset",
     "secret": false,
     "store": "domain runtime manifest; credential files are mounted separately",
     "reload": "process startup; restart or recreate after changing settings",
-    "migration": "opt in for the semantic shadow pilot",
+    "migration": "set qdrant-jev when shadow indexing is enabled",
     "precedence": "selected role manifest, or standalone environment",
     "sources": [
-      "go-domain/cmd/news-domain/topic_shadow_loop.go:50"
+      "go-domain/cmd/news-domain/topic_shadow_loop.go:51"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3029,7 +2653,7 @@
     "migration": "optional kill switch for neutral story names",
     "precedence": "selected role manifest, or standalone environment",
     "sources": [
-      "go-domain/cmd/news-domain/story_pilot.go:55"
+      "go-domain/cmd/news-domain/story_pilot.go:53"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3121,7 +2745,7 @@
     "migration": "credentials require explicit secure import; never copy plaintext to public artifacts",
     "precedence": "legacy: environment; managed domain: encrypted credential store, including absent/deleted credentials; no environment fallback",
     "sources": [
-      "go-domain/airuntime/server.go:66"
+      "go-domain/airuntime/server.go:45"
     ],
     "class": "runtime",
     "managed_roles": []
@@ -3137,8 +2761,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "persisted AI profile overrides initial defaults from selected domain config source",
     "sources": [
-      "go-domain/airuntime/server.go:68",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:47",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3156,8 +2780,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "persisted AI profile overrides initial defaults from selected domain config source",
     "sources": [
-      "go-domain/airuntime/server.go:69",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:48",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3175,8 +2799,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "persisted AI profile overrides initial defaults from selected domain config source",
     "sources": [
-      "go-domain/airuntime/server.go:70",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:49",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3194,7 +2818,6 @@
     "migration": "profile-specific container output; preserve only if its actual consumer requires it",
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
-      "deploy/compose/development.yml:110",
       "deploy/news-extractor/compose.native.yml:19"
     ],
     "class": "compose_output",
@@ -3227,8 +2850,8 @@
     "migration": "profile-specific container output; preserve only if its actual consumer requires it",
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
-      "deploy/compose/development.yml:224",
-      "deploy/compose/development.yml:261"
+      "deploy/compose/development.yml:198",
+      "deploy/compose/development.yml:235"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -3244,8 +2867,8 @@
     "migration": "profile-specific container output; preserve only if its actual consumer requires it",
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
-      "deploy/compose/development.yml:226",
-      "deploy/compose/development.yml:263"
+      "deploy/compose/development.yml:200",
+      "deploy/compose/development.yml:237"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -3277,8 +2900,8 @@
     "migration": "profile-specific container output; preserve only if its actual consumer requires it",
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
-      "deploy/compose/development.yml:225",
-      "deploy/compose/development.yml:262"
+      "deploy/compose/development.yml:199",
+      "deploy/compose/development.yml:236"
     ],
     "class": "compose_output",
     "managed_roles": []
@@ -3412,7 +3035,7 @@
       "deploy/compose/development.yml:8",
       "deploy/compose/development.yml:53",
       "deploy/compose/development.yml:71",
-      "deploy/compose/development.yml:148"
+      "deploy/compose/development.yml:122"
     ],
     "class": "compose_input",
     "managed_roles": []
@@ -3428,8 +3051,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/airuntime/server.go:126",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:107",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3487,7 +3110,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-scheduler/internal/config/config.go:96"
+      "go-scheduler/internal/config/config.go:93"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3527,8 +3150,7 @@
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
       "go-background/cmd/news-background/runtime_config.go:14",
-      "go-scheduler/internal/config/config.go:39",
-      "go-tools/cmd/scheduler-bridge/main.go:37",
+      "go-scheduler/internal/config/config.go:36",
       "go-web/internal/config/config.go:131",
       "go-web/internal/config/config.go:52",
       "go-web/internal/config/config.go:53",
@@ -3575,7 +3197,7 @@
       "go-background/cmd/news-background/runtime_config.go:13",
       "go-background/cmd/news-background/runtime_config.go:14",
       "go-background/internal/config/config.go:129",
-      "go-scheduler/internal/config/config.go:37"
+      "go-scheduler/internal/config/config.go:34"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3594,7 +3216,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-scheduler/internal/config/config.go:56"
+      "go-scheduler/internal/config/config.go:53"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3612,7 +3234,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
     "sources": [
-      "deploy/compose/development.yml:263"
+      "deploy/compose/development.yml:237"
     ],
     "class": "compose_input",
     "managed_roles": []
@@ -3629,30 +3251,12 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-scheduler/internal/config/config.go:38"
+      "go-scheduler/internal/config/config.go:35"
     ],
     "class": "runtime",
     "managed_roles": [
       "background"
     ]
-  },
-  {
-    "key": "SCHEDULER_ENABLED",
-    "owner": "deployment profile",
-    "type": "string",
-    "default": "set directly by cited Compose profile; see source",
-    "secret": false,
-    "store": "container environment set by Compose profile",
-    "reload": "rerender and recreate affected container",
-    "migration": "profile-specific container output; preserve only if its actual consumer requires it",
-    "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
-    "sources": [
-      "deploy/compose/development.yml:103",
-      "deploy/news-scheduler/compose.service-mode.yml:7",
-      "deploy/news-scheduler/compose.service-mode.yml:15"
-    ],
-    "class": "compose_output",
-    "managed_roles": []
   },
   {
     "key": "SCHEDULER_HTTP_TIMEOUT",
@@ -3666,7 +3270,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-scheduler/internal/config/config.go:73"
+      "go-scheduler/internal/config/config.go:70"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3687,22 +3291,6 @@
       "go-web/internal/schedules/client.go:73"
     ],
     "class": "runtime",
-    "managed_roles": []
-  },
-  {
-    "key": "SCHEDULER_IMAGE",
-    "owner": "deployment profile",
-    "type": "string",
-    "default": "Compose: required",
-    "secret": false,
-    "store": "Compose interpolation environment or deployment env file",
-    "reload": "rerender Compose and recreate affected service",
-    "migration": "retain effective value per consuming role; no automatic adoption implied",
-    "precedence": "Compose interpolation source then template default/required rule; inspect actual file",
-    "sources": [
-      "deploy/news-scheduler/compose.scheduler.yml:26"
-    ],
-    "class": "compose_input",
     "managed_roles": []
   },
   {
@@ -3737,7 +3325,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-scheduler/internal/config/config.go:61"
+      "go-scheduler/internal/config/config.go:58"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3756,7 +3344,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-scheduler/internal/config/config.go:65"
+      "go-scheduler/internal/config/config.go:62"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3775,7 +3363,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-scheduler/internal/config/config.go:69"
+      "go-scheduler/internal/config/config.go:66"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3794,7 +3382,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-scheduler/internal/config/config.go:42"
+      "go-scheduler/internal/config/config.go:39"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3812,7 +3400,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "explicit value, then component default; see source locations for validation",
     "sources": [
-      "go-scheduler/internal/config/config.go:107"
+      "go-scheduler/internal/config/config.go:104"
     ],
     "class": "runtime",
     "managed_roles": []
@@ -3828,7 +3416,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "explicit value, then component default; see source locations for validation",
     "sources": [
-      "go-scheduler/internal/config/config.go:106"
+      "go-scheduler/internal/config/config.go:103"
     ],
     "class": "runtime",
     "managed_roles": []
@@ -3845,7 +3433,7 @@
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
       "go-background/cmd/news-background/runtime_config.go:13",
-      "go-scheduler/internal/config/config.go:91"
+      "go-scheduler/internal/config/config.go:88"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3938,8 +3526,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/airuntime/server.go:93",
-      "go-domain/cmd/news-domain/runtime_config.go:25",
+      "go-domain/airuntime/server.go:72",
+      "go-domain/cmd/news-domain/runtime_config.go:28",
       "go-domain/cmd/newsctl/external.go:72",
       "go-web/internal/config/config.go:154",
       "go-web/internal/config/config.go:52"
@@ -3949,22 +3537,6 @@
       "web",
       "domain"
     ]
-  },
-  {
-    "key": "SOURCE_MANAGER_MODE",
-    "owner": "deployment profile",
-    "type": "string",
-    "default": "set directly by cited Compose profile; see source",
-    "secret": false,
-    "store": "container environment set by Compose profile",
-    "reload": "rerender and recreate affected container",
-    "migration": "profile-specific container output; preserve only if its actual consumer requires it",
-    "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
-    "sources": [
-      "deploy/compose/development.yml:108"
-    ],
-    "class": "compose_output",
-    "managed_roles": []
   },
   {
     "key": "SUMMARIZATION_MODEL",
@@ -3977,8 +3549,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "persisted AI profile overrides initial defaults from selected domain config source",
     "sources": [
-      "go-domain/airuntime/server.go:61",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:40",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -3996,8 +3568,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "database destination override then selected domain config source; service destination falls back to main",
     "sources": [
-      "go-domain/airuntime/server.go:80",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:59",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -4015,8 +3587,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/airuntime/server.go:101",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:80",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -4034,8 +3606,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "database destination override then selected domain config source; service destination falls back to main",
     "sources": [
-      "go-domain/airuntime/server.go:81",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:60",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -4053,7 +3625,6 @@
     "migration": "profile-specific container output; preserve only if its actual consumer requires it",
     "precedence": "explicit Compose environment mapping; its interpolated inputs are separate catalog keys",
     "sources": [
-      "deploy/compose/development.yml:109",
       "deploy/news-extractor/compose.native.yml:18"
     ],
     "class": "compose_output",
@@ -4070,7 +3641,7 @@
     "migration": "credentials require explicit secure import; never copy plaintext to public artifacts",
     "precedence": "legacy: environment; managed domain: encrypted credential store, including absent/deleted credentials; no environment fallback",
     "sources": [
-      "go-domain/airuntime/server.go:79"
+      "go-domain/airuntime/server.go:58"
     ],
     "class": "runtime",
     "managed_roles": []
@@ -4086,7 +3657,7 @@
     "migration": "retain effective value per consuming role; no automatic adoption implied",
     "precedence": "explicit value, then component default; see source locations for validation",
     "sources": [
-      "go-tools/cmd/scheduler-bridge/main.go:35"
+      "go-domain/airuntime/postgres_integration_test.go:21"
     ],
     "class": "fixture_only",
     "managed_roles": []
@@ -4102,8 +3673,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "persisted AI profile overrides initial defaults from selected domain config source",
     "sources": [
-      "go-domain/airuntime/server.go:71",
-      "go-domain/cmd/news-domain/runtime_config.go:25"
+      "go-domain/airuntime/server.go:50",
+      "go-domain/cmd/news-domain/runtime_config.go:28"
     ],
     "class": "runtime",
     "managed_roles": [
@@ -4306,10 +3877,8 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-domain/cmd/news-domain/main.go:300",
-      "go-domain/cmd/news-domain/runtime_config.go:25",
-      "go-domain/cmd/news-domain/runtime_config.go:26",
-      "go-web/internal/backend/backend.go:92",
+      "go-domain/cmd/news-domain/main.go:293",
+      "go-domain/cmd/news-domain/runtime_config.go:28",
       "go-web/internal/config/config.go:149",
       "go-web/internal/config/config.go:52",
       "go-web/internal/config/config.go:53"
@@ -4331,7 +3900,6 @@
     "migration": "preserve effective value and consuming role during adoption; verify managed parity before switching",
     "precedence": "selected role manifest takes precedence without environment fallback; legacy environment when no file is selected; component default if absent",
     "sources": [
-      "go-web/internal/backend/backend.go:91",
       "go-web/internal/config/config.go:148",
       "go-web/internal/config/config.go:52",
       "go-web/internal/config/config.go:53"

@@ -19,7 +19,7 @@ func TestArticleReaderMediaAndSafeSSR(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := template.New("reader").Funcs(template.FuncMap{"paragraphs": func(s string) []string { return []string{s} }, "addOne": func(i int) int { return i + 1 }}).Parse(string(source))
+	parsed, err := template.New("reader").Funcs(template.FuncMap{"paragraphs": func(s string) []string { return []string{s} }}).Parse(string(source))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,8 +6,7 @@ import (
 	"time"
 )
 
-// GenerateText is the in-process equivalent of the text generation RPC. It
-// shares provider admission, retries, circuit breaker and usage accounting.
+// GenerateText shares provider admission, retries, circuit breaker and usage accounting.
 func (s *Server) GenerateText(ctx context.Context, prompt, domain string) (string, error) {
 	return s.generateDirect(ctx, prompt, domain, "combined_analysis", 0.1, 2000)
 }
@@ -35,30 +34,18 @@ func (s *Server) generateDirect(ctx context.Context, prompt, domain, analysisTyp
 		}
 	}()
 	defer func() { close(stop); cancel() }()
-	if len(prompt) > maxRPCBody/2 || domain == "" || len(domain) > 8192 {
+	if len(prompt) > (5<<20)/2 || domain == "" || len(domain) > 8192 {
 		return "", errors.New("invalid_input")
 	}
 	snap, err := s.snapshot(ctx, "text")
 	if err != nil {
 		return "", err
 	}
-	req := generateRequest{Mode: "text", Prompt: prompt, Model: snap.model, AnalysisType: analysisType, Domain: domain, Options: generateOptions{Temperature: temperature, MaxTokens: maxTokens}}
+	req := generateRequest{Prompt: prompt, Options: generateOptions{Temperature: temperature, MaxTokens: maxTokens}}
 	out, err := s.generateWithSnapshot(ctx, snap, req)
 	if err != nil {
 		return "", err
 	}
-	s.enqueueUsage(usageRecord{domain: domain, analysisType: req.AnalysisType, usage: out.usage, accountingTokens: out.accountingTokens, accountingTokenSet: out.accountingTokenSet})
-	choices, ok := out.result["choices"].([]any)
-	if !ok || len(choices) == 0 {
-		return "", errors.New("invalid_result")
-	}
-	choice, ok := choices[0].(map[string]any)
-	if !ok {
-		return "", errors.New("invalid_result")
-	}
-	message, ok := choice["message"].(map[string]string)
-	if !ok {
-		return "", errors.New("invalid_result")
-	}
-	return message["content"], nil
+	s.enqueueUsage(usageRecord{domain: domain, analysisType: analysisType, usage: out.usage, accountingTokens: out.accountingTokens, accountingTokenSet: out.accountingTokenSet})
+	return out.text, nil
 }

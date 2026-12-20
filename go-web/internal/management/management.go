@@ -68,9 +68,6 @@ type SummaryQuery struct {
 	Category      string
 	Date          *string
 }
-type RetryRequest struct {
-	ArticleIDs []int64 `json:"article_ids"`
-}
 type ReprocessRequest struct {
 	Force          *bool `json:"force"`
 	ReextractMedia bool  `json:"reextract_media"`
@@ -106,12 +103,10 @@ type Repository interface {
 	SourceExists(context.Context, int64) (bool, error)
 	DailySummaries(context.Context, SummaryQuery) (map[string]any, error)
 	SummaryCategories(context.Context) (map[string]any, error)
-	Summary(context.Context, int64) (map[string]any, error)
 	ProcessingStatus(context.Context) (map[string]any, error)
 	DashboardStats(context.Context, int) (map[string]any, error)
 	AIUsageStats(context.Context, int) (map[string]any, error)
 	ProcessingStats(context.Context, int) (map[string]any, error)
-	ExtractorStats(context.Context) (map[string]any, error)
 	UpdateTelegramSettings(context.Context, TelegramSettings) error
 	ApproveAIMapping(context.Context, MappingRequest) (map[string]any, error)
 	DatabaseHealth(context.Context) (map[string]any, error)
@@ -141,14 +136,12 @@ func New(repo Repository, jobService *jobs.Service, notifier MappingCacheNotifie
 	return service
 }
 
-func (s *Service) SetTelegramSettingsNotifier(n TelegramSettingsNotifier) { s.telegramNotifier = n }
 func (s *Service) TelegramSettings(ctx context.Context) (json.RawMessage, error) {
 	if s.telegramConfiguration == nil {
 		return nil, ErrAdapterUnavailable
 	}
 	return s.telegramConfiguration.TelegramConfiguration(ctx)
 }
-func (s *Service) SetMappingCacheInvalidator(n MappingCacheInvalidator) { s.mappingInvalidator = n }
 
 func (s *Service) Sources(ctx context.Context) (map[string]any, error) { return s.repo.Sources(ctx) }
 func (s *Service) CreateSource(ctx context.Context, in SourceCreate) (map[string]any, error) {
@@ -318,9 +311,6 @@ func (s *Service) ProcessRun(ctx context.Context, key string) (map[string]any, e
 func (s *Service) EnqueueJob(ctx context.Context, kind string, payload map[string]any, key string) (map[string]any, error) {
 	return s.enqueue(ctx, kind, payload, key)
 }
-func (s *Service) ProcessRetry(ctx context.Context, in RetryRequest, key string) (map[string]any, error) {
-	return s.enqueue(ctx, "article_reprocess", map[string]any{"article_ids": in.ArticleIDs, "force": false, "reextract_media": false}, key)
-}
 func (s *Service) ProcessStatus(ctx context.Context) (map[string]any, error) {
 	return s.repo.ProcessingStatus(ctx)
 }
@@ -332,9 +322,6 @@ func (s *Service) AIUsageStats(ctx context.Context, days int) (map[string]any, e
 }
 func (s *Service) ProcessingStats(ctx context.Context, days int) (map[string]any, error) {
 	return s.repo.ProcessingStats(ctx, days)
-}
-func (s *Service) ExtractorStats(ctx context.Context) (map[string]any, error) {
-	return s.repo.ExtractorStats(ctx)
 }
 func (s *Service) UpdateTelegramSettings(ctx context.Context, in TelegramSettings) (map[string]any, error) {
 	if s.telegramNotifier == nil {
@@ -375,12 +362,6 @@ func (s *Service) DailySummaries(ctx context.Context, q SummaryQuery) (map[strin
 }
 func (s *Service) SummaryCategories(ctx context.Context) (map[string]any, error) {
 	return s.repo.SummaryCategories(ctx)
-}
-func (s *Service) Summary(ctx context.Context, id int64) (map[string]any, error) {
-	if id < 1 {
-		return nil, notFound("Summary not found")
-	}
-	return s.repo.Summary(ctx, id)
 }
 func (s *Service) GenerateSummaries(ctx context.Context, key string) (map[string]any, error) {
 	return s.enqueue(ctx, "summaries_generate", map[string]any{}, key)

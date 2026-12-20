@@ -178,10 +178,6 @@ document.addEventListener('click', function(e) {
 });
 
 // Admin functionality
-function showAdminButton() {
-    updateAdminAccessIndicator();
-}
-
 function updateAdminAccessIndicator() {
     const admin = window.adminAccessVerified === true;
     document.getElementById('modalAdminBar').hidden = !admin;
@@ -189,18 +185,9 @@ function updateAdminAccessIndicator() {
     document.documentElement.classList.toggle('reader-admin', admin);
 }
 
-window.toggleAdminAccess = async function() {
-    if (window.adminAccessVerified === true) {
-        window.location.href = window.localizedURL('/admin/');
-        return;
-    }
-    // Not logged in — redirect to admin (Authentik will handle login)
-    window.location.href = window.localizedURL('/admin/');
-};
-
 async function checkAdminAccess() {
     if (window.adminAccessVerified === true) {
-        showAdminButton();
+        updateAdminAccessIndicator();
         return;
     }
 
@@ -214,7 +201,6 @@ async function checkAdminAccess() {
             const data = await window.readApiResponse(response);
             if (data.admin) {
                 window.adminAccessVerified = true;
-                showAdminButton();
                 updateAdminAccessIndicator();
             }
         }

@@ -114,12 +114,6 @@ func TestEveryTypedOperationMatchesRegisteredPrivateExecutorRoute(t *testing.T) 
 			call: func(c *Client) error { _, err := c.TestTelegram(context.Background()); return err }},
 		{name: "telegram settings updated", method: http.MethodPost, path: "/telegram/settings-updated", body: `{}`,
 			call: func(c *Client) error { return c.TelegramSettingsUpdated(context.Background()) }},
-		{name: "process monitor", method: http.MethodGet, path: "/system/process-monitor",
-			call: func(c *Client) error { _, err := c.ProcessMonitor(context.Background()); return err }},
-		{name: "process cleanup", method: http.MethodPost, path: "/system/process-monitor/cleanup", body: `{}`,
-			call: func(c *Client) error { _, err := c.CleanupProcesses(context.Background()); return err }},
-		{name: "migrations run", method: http.MethodPost, path: "/migrations/run", body: `{}`,
-			call: func(c *Client) error { _, err := c.RunMigrations(context.Background()); return err }},
 	}
 
 	for _, tc := range tests {
@@ -181,7 +175,7 @@ func TestClientSanitizesBackendErrorsAndPreservesStatus(t *testing.T) {
 	}
 }
 
-func TestWorkerModeCategoryAnalysisAndProcessCleanupPreserveConflictOnce(t *testing.T) {
+func TestWorkerModeCategoryAnalysisPreservesConflictOnce(t *testing.T) {
 	for _, tc := range []struct {
 		name, path string
 		call       func(*Client) error
@@ -193,11 +187,6 @@ func TestWorkerModeCategoryAnalysisAndProcessCleanupPreserveConflictOnce(t *test
 				_, err := client.AnalyzeCategories(context.Background(), CategoryAnalysisRequest{})
 				return err
 			},
-		},
-		{
-			name: "process cleanup",
-			path: "/internal/web/v1/system/process-monitor/cleanup",
-			call: func(client *Client) error { _, err := client.CleanupProcesses(context.Background()); return err },
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -252,7 +241,7 @@ func TestClientBoundsJSONAndPreservesNotImplementedStatus(t *testing.T) {
 	client.http.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return response(http.StatusNotImplemented, `{"detail":"operation is not implemented"}`), nil
 	})
-	_, err = client.RunMigrations(context.Background())
+	_, err = client.TestTelegram(context.Background())
 	apiErr, ok := err.(*APIError)
 	if !ok || apiErr.Status != http.StatusNotImplemented {
 		t.Fatalf("error=%#v", err)
@@ -261,7 +250,7 @@ func TestClientBoundsJSONAndPreservesNotImplementedStatus(t *testing.T) {
 	client.http.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return response(http.StatusOK, strings.Repeat("x", maxJSONResponse+1)), nil
 	})
-	_, err = client.ProcessMonitor(context.Background())
+	_, err = client.TelegramConfiguration(context.Background())
 	apiErr, ok = err.(*APIError)
 	if !ok || apiErr.Status != http.StatusBadGateway {
 		t.Fatalf("error=%#v", err)
