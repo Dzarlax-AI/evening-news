@@ -102,7 +102,9 @@ func TestFCMTokenRefreshAndErrorClassification(t *testing.T) {
 	replies := make(chan outcome, 1)
 	s, n := fakeFCM(t, func(w http.ResponseWriter, r *http.Request) {
 		out := <-replies
-		w.Header().Set("Retry-After", out.after)
+		if out.after != "" {
+			w.Header().Set("Retry-After", out.after)
+		}
 		w.WriteHeader(out.code)
 		io.WriteString(w, out.body)
 	})
@@ -115,7 +117,12 @@ func TestFCMTokenRefreshAndErrorClassification(t *testing.T) {
 		{code: 400, body: `{"error":{"details":[{"@type":"type.googleapis.com/google.rpc.BadRequest","fieldViolations":[{"field":"message.token"}]}]}}`, invalid: true},
 		{code: 400, body: `{"error":{"details":[{"@type":"type.googleapis.com/google.firebase.fcm.v1.FcmError","errorCode":"INVALID_ARGUMENT"}]}}`},
 		{code: 404, body: unregistered, invalid: true}, {code: 404, body: "{}"},
+		{code: 429, delay: time.Minute},
+		{code: 429, after: "invalid", delay: time.Minute},
+		{code: 429, after: "0"},
+		{code: 429, after: "3", delay: 3 * time.Second},
 		{code: 429, after: "3601", delay: 3601 * time.Second},
+		{code: 503},
 		{code: 503, after: now.Add(time.Hour + 42*time.Second).Format(http.TimeFormat), delay: 42 * time.Second},
 		{code: 403, body: senderMismatch},
 		{code: 401, body: senderMismatch, config: true, delay: time.Minute},
@@ -149,16 +156,22 @@ func TestFCMTokenRefreshAndErrorClassification(t *testing.T) {
 
 func TestFCMOAuthFailureBeforeDispatch(t *testing.T) {
 	s, _ := fakeFCM(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected dispatch") })
-	for _, code := range []int{500, 502, 503, 504} {
+	for _, code := range []int{429, 500, 502, 503, 504} {
 		t.Run(strconv.Itoa(code), func(t *testing.T) {
 			broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Retry-After", "45")
+				if code != 429 {
+					w.Header().Set("Retry-After", "45")
+				}
 				w.WriteHeader(code)
 			}))
 			defer broken.Close()
 			s.tokenURL = broken.URL
 			result, err := s.send(context.Background(), pushRequest{})
-			if err != nil || result.Status != code || !result.shouldRetry() || result.RetryAfter != 45*time.Second || result.InvalidToken {
+			want := 45 * time.Second
+			if code == 429 {
+				want = time.Minute
+			}
+			if err != nil || result.Status != code || !result.shouldRetry() || result.RetryAfter != want || result.InvalidToken {
 				t.Fatal("OAuth failure misclassified")
 			}
 		})

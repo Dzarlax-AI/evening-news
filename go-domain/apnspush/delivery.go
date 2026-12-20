@@ -503,12 +503,12 @@ func (s *Service) sendChallenge(ctx context.Context, sender PushSender) error {
 	}
 	token, err := credentialstore.Open(s.Key, s.KeyID, s.InstallationID, routeAAD(s.Provider(), c.ID, c.Version), credentialstore.Envelope{Version: c.TokenVersion, KeyID: c.TokenKeyID, Nonce: c.TokenNonce, Ciphertext: c.TokenCiphertext})
 	if err != nil {
-		s.finishChallenge(ctx, c, "expired", 0, 0)
+		s.stopChallenge(ctx, c, 0)
 		return nil
 	}
 	nonceText, err := credentialstore.Open(s.Key, s.KeyID, s.InstallationID, s.Provider()+"-nonce:"+c.ID+":"+itoa64(c.Version), credentialstore.Envelope{Version: c.NonceVersion, KeyID: c.NonceKeyID, Nonce: c.NonceNonce, Ciphertext: c.NonceCiphertext})
 	if err != nil {
-		s.finishChallenge(ctx, c, "expired", 0, 0)
+		s.stopChallenge(ctx, c, 0)
 		return nil
 	}
 	payload, _ := json.Marshal(map[string]any{"aps": map[string]any{"content-available": 1}, "type": "installation_challenge", "installation_id": c.ID, "subscription_version": c.Version, "nonce": string(nonceText)})
@@ -530,9 +530,18 @@ func (s *Service) sendChallenge(ctx context.Context, sender PushSender) error {
 		s.invalidate(ctx, delivery{InstallationID: c.ID, Version: c.Version, TokenHash: c.TokenHash})
 		s.finishChallenge(ctx, c, "expired", result.Status, 0)
 	default:
-		s.finishChallenge(ctx, c, "expired", result.Status, 0)
+		s.stopChallenge(ctx, c, result.Status)
 	}
 	return nil
+}
+func (s *Service) stopChallenge(ctx context.Context, c challenge, status int) {
+	state := "expired"
+	// Re-registration overwrites accepted, so any earlier FCM attempt
+	// may have delivered this nonce. Keep it verifiable without replay.
+	if s.fcm && c.Attempts > 1 {
+		state = "unknown"
+	}
+	s.finishChallenge(ctx, c, state, status, 0)
 }
 func (s *Service) finishChallenge(ctx context.Context, c challenge, state string, status int, delay time.Duration) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
@@ -551,7 +560,7 @@ func (s *Service) retryChallenge(ctx context.Context, c challenge, status int, a
 		after = 5 * time.Minute
 	}
 	if c.Expires.Sub(s.now()) <= after || c.Attempts >= 5 {
-		s.finishChallenge(ctx, c, "expired", status, 0)
+		s.stopChallenge(ctx, c, status)
 		return
 	}
 	s.finishChallenge(ctx, c, "retry_wait", status, after)

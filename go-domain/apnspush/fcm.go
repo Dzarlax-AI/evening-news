@@ -97,7 +97,7 @@ func (s *FCMSender) accessToken(ctx context.Context) (string, Result) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return "", Result{Status: resp.StatusCode, ConfigFailure: resp.StatusCode != 429 && resp.StatusCode < 500, RetryAfter: retryAfter(resp.Header.Get("Retry-After"), s.now())}
+		return "", Result{Status: resp.StatusCode, ConfigFailure: resp.StatusCode != 429 && resp.StatusCode < 500, RetryAfter: fcmRetryAfter(resp, s.now())}
 	}
 	var reply struct {
 		Access   string `json:"access_token"`
@@ -140,7 +140,7 @@ func (s *FCMSender) send(ctx context.Context, r pushRequest) (Result, error) {
 		if res.Status == http.StatusBadGateway || res.Status == http.StatusGatewayTimeout {
 			return res, errors.New("FCM gateway outcome unknown")
 		}
-		res.RetryAfter = retryAfter(resp.Header.Get("Retry-After"), s.now())
+		res.RetryAfter = fcmRetryAfter(resp, s.now())
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 16384))
 		res.InvalidToken, res.ConfigFailure = classifyFCMError(res.Status, body)
 	}
@@ -154,13 +154,17 @@ func (s *FCMSender) send(ctx context.Context, r pushRequest) (Result, error) {
 	return res, nil
 }
 
-func retryAfter(value string, now time.Time) time.Duration {
+func fcmRetryAfter(resp *http.Response, now time.Time) time.Duration {
+	value := resp.Header.Get("Retry-After")
 	// No job lives longer than one day. Saturate larger delays beyond expiry.
 	if n, err := strconv.ParseUint(value, 10, 64); err == nil {
 		return time.Duration(min(n, 86400)) * time.Second
 	}
 	if at, err := http.ParseTime(value); err == nil {
 		return min(24*time.Hour, max(0, at.Sub(now)))
+	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return time.Minute
 	}
 	return 0
 }

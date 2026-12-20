@@ -330,6 +330,66 @@ func TestPostgresFCMChallengeBackoffAndLateProof(t *testing.T) {
 	}
 }
 
+func TestPostgresFCMAcceptedProofSurvivesResendFailure(t *testing.T) {
+	ctx := context.Background()
+	f := newStoryFixture(t)
+	worker := f.service.FCMWorker()
+	f.exec("UPDATE push_cutover SET fcm_enabled=true")
+	platform := "android"
+	for _, tc := range []struct {
+		name        string
+		status      int
+		after, body string
+	}{
+		{"retry past expiry", 429, "3601", ""},
+		{"terminal rejection", 400, "", badPayload},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id, _ := newUUID()
+			cap := randomCapability(t)
+			in := Registration{InstallationID: id, Platform: &platform, DeviceToken: hex.EncodeToString([]byte(id)), Environment: "production", Locale: "ru"}
+			nonce := make(chan string, 1)
+			var calls atomic.Int32
+			sender, _ := fakeFCM(t, func(w http.ResponseWriter, r *http.Request) {
+				switch calls.Add(1) {
+				case 1:
+					var m fcmWire
+					if json.NewDecoder(r.Body).Decode(&m) != nil {
+						t.Error("invalid proof")
+					}
+					nonce <- m.Message.Data["nonce"]
+					w.WriteHeader(200)
+				case 2:
+					w.Header().Set("Retry-After", tc.after)
+					w.WriteHeader(tc.status)
+					fmt.Fprint(w, tc.body)
+				default:
+					t.Error("unexpected proof replay")
+				}
+			})
+			for _, want := range []string{"accepted", "unknown", "unknown"} {
+				if _, _, err := f.service.Register(ctx, in, cap, "192.0.2.1"); err != nil {
+					t.Fatal(err)
+				}
+				if err := worker.Process(ctx, sender, 1); err != nil {
+					t.Fatal(err)
+				}
+				var state string
+				if err := f.pool.QueryRow(ctx, "SELECT state FROM push_challenges WHERE installation_id=$1", id).Scan(&state); err != nil || state != want {
+					t.Fatalf("challenge state %q, want %q", state, want)
+				}
+			}
+			if calls.Load() != 2 {
+				t.Fatal("expected one send and one resend")
+			}
+			active, err := f.service.Activate(ctx, id, cap, "192.0.2.1", <-nonce, 1)
+			if err != nil || active.State != "active" {
+				t.Fatal("resend failure revoked the original proof")
+			}
+		})
+	}
+}
+
 func TestPostgresFCMGatewayAndMismatchChallenges(t *testing.T) {
 	ctx := context.Background()
 	f := newStoryFixture(t)
