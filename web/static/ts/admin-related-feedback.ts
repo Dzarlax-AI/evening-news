@@ -4,10 +4,12 @@
     source_title: string;
     source_name: string;
     source_published_at?: string;
+    source_fetched_at?: string;
     related_article_id: number;
     related_title: string;
     related_source_name: string;
     related_published_at?: string;
+    related_fetched_at?: string;
     similarity_score: number;
     created_at: string;
   }
@@ -46,7 +48,7 @@
     return isNaN(d.valueOf()) ? '—' : d.toLocaleString(locale);
   };
 
-  const formatArticleCell = (id: number, title: string, sourceName: string, publishedAt?: string): HTMLTableCellElement => {
+  const formatArticleCell = (id: number, title: string, sourceName: string, publishedAt?: string, fetchedAt?: string): HTMLTableCellElement => {
     const td = document.createElement('td');
     td.className = 'related-feedback-article';
     const link = document.createElement('a');
@@ -58,10 +60,8 @@
 
     const metaParts: string[] = [`#${id}`];
     if (sourceName) metaParts.push(sourceName);
-    if (publishedAt) {
-      const d = new Date(publishedAt);
-      if (!isNaN(d.valueOf())) metaParts.push(d.toLocaleDateString(locale));
-    }
+    const date = window.publicationLabel(publishedAt, fetchedAt, 'date');
+    if (date) metaParts.push(date);
     const meta = document.createElement('span');
     meta.className = 'related-feedback-meta';
     meta.textContent = metaParts.join(' · ');
@@ -111,8 +111,8 @@
           dateTd.textContent = formatDateTime(item.created_at);
           tr.append(dateTd);
 
-          tr.append(formatArticleCell(item.source_article_id, item.source_title, item.source_name, item.source_published_at));
-          tr.append(formatArticleCell(item.related_article_id, item.related_title, item.related_source_name, item.related_published_at));
+          tr.append(formatArticleCell(item.source_article_id, item.source_title, item.source_name, item.source_published_at, item.source_fetched_at));
+          tr.append(formatArticleCell(item.related_article_id, item.related_title, item.related_source_name, item.related_published_at, item.related_fetched_at));
 
           const scoreTd = document.createElement('td');
           scoreTd.className = 'related-feedback-score';

@@ -530,10 +530,8 @@ func (p *Processor) processOne(ctx context.Context, f store.Fence, a store.Artic
 						fields["media_files"] = fresh.MediaFiles
 					}
 				}
-				if a.PublishedAt == nil || a.PublishedAt.Year() < 2020 {
-					if d := parseDate(fresh.PublicationDate); d != nil {
-						fields["published_at"] = d
-					}
+				if d := publicationUpgrade(a, fresh.PublicationDate); d != nil {
+					fields["published_at"] = d
 				}
 			} else if forceExtract {
 				return p.finish(ctx, f, a, attempt, fp, Outcome{State: StateRetryWait, Fields: fields, Error: "content_refresh_unavailable"})
@@ -846,13 +844,30 @@ func parseDate(raw string) *time.Time {
 		"2006-01-02",
 	} {
 		if t, e := time.Parse(layout, raw); e == nil {
-			// Python's dateutil path strips timezone metadata without converting
-			// the wall clock. PostgreSQL stores this field as a naive timestamp.
-			x := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
+			x := t.UTC()
+			if x.Year() < 1990 || x.After(time.Now().Add(2*time.Minute)) {
+				return nil
+			}
 			return &x
 		}
 	}
 	return nil
+}
+
+func publicationUpgrade(a store.Article, raw string) *time.Time {
+	if a.SourceType == "telegram" && !ExtractableURL(a.URL) {
+		return nil
+	}
+	d := parseDate(raw)
+	if d == nil || a.PublishedAt == nil {
+		return d
+	}
+	old := a.PublishedAt.UTC()
+	day := d.Truncate(24 * time.Hour)
+	if !old.Equal(old.Truncate(24*time.Hour)) || d.Equal(day) || day.Before(old.AddDate(0, 0, -1)) || day.After(old.AddDate(0, 0, 1)) {
+		return nil
+	}
+	return d
 }
 
 func isSummarySourceType(sourceType string) bool {

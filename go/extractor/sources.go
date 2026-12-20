@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
-	"github.com/mmcdole/gofeed"
+
 	nethtml "golang.org/x/net/html"
 )
 
@@ -99,7 +99,7 @@ func extractReddit(in Input, r Result) Result {
 	if runeLen(selftext) > 200 {
 		r.Description = string([]rune(selftext)[:200])
 	}
-	if f, ok := p["created_utc"].(float64); ok {
+	if f, ok := p["created_utc"].(float64); ok && f >= 631152000 && f < 253402300800 {
 		r.PublicationDate = time.Unix(int64(f), 0).UTC().Format(time.RFC3339)
 	}
 	if hint == "image" || looksImage(str("url")) {
@@ -144,7 +144,7 @@ func looksImage(s string) bool {
 }
 func extractFeed(in Input, r Result) Result {
 	r.Trace = append(r.Trace, "rss_parse")
-	f, err := gofeed.NewParser().ParseString(in.RSSXML)
+	f, err := publicationFeedParser().ParseString(in.RSSXML)
 	if err != nil {
 		r.Error = "invalid_feed: " + err.Error()
 		return r
@@ -182,13 +182,8 @@ func extractFeed(in Input, r Result) Result {
 			r.Author = strings.TrimSpace(raw.Items[in.EntryIndex].Author)
 		}
 	}
-	if e.PublishedParsed != nil {
-		r.PublicationDate = e.PublishedParsed.UTC().Format(time.RFC3339)
-	} else if e.UpdatedParsed != nil {
-		r.PublicationDate = e.UpdatedParsed.UTC().Format(time.RFC3339)
-	}
-	if r.PublicationDate == "" {
-		r.PublicationDate = sourceNow(in)
+	if date := rssPublishedAt(e, r.URL); date != nil {
+		r.PublicationDate = date.Format(time.RFC3339Nano)
 	}
 	for _, en := range e.Enclosures {
 		if r.ImageURL == "" && strings.HasPrefix(en.Type, "image/") {
@@ -321,24 +316,22 @@ func extractCustom(in Input, r Result) Result {
 	}
 	dates := in.Selectors["date"]
 	if len(dates) == 0 {
-		dates = []string{"time", "[datetime]", ".date", ".timestamp", ".published", ".created", ".updated", ".publish-date", ".post-date"}
+		dates = []string{"time", "[datetime]", ".date", ".timestamp", ".published", ".created", ".publish-date", ".post-date"}
 	}
+	dateScope := listingDateScope(e)
 	for _, q := range dates {
-		s := selectSafe(e, q).First()
+		s := selectSafe(dateScope, q).First()
 		v := s.AttrOr("datetime", s.AttrOr("content", text(s)))
 		if v != "" {
-			if date := sourceDateCandidate(v); date != "" {
+			if date := sourceDateCandidate(v, in.URL); date != "" {
 				r.PublicationDate = date
 				break
 			}
 		}
 	}
 	if r.PublicationDate == "" {
-		value := []rune(customContainerDescription(e))
-		r.PublicationDate = sourceDateCandidate(string(value[:min(len(value), 300)]))
-	}
-	if r.PublicationDate == "" {
-		r.PublicationDate = sourceNow(in)
+		value := []rune(customContainerDescription(dateScope))
+		r.PublicationDate = sourceDateCandidate(string(value[:min(len(value), 300)]), in.URL)
 	}
 	r.Method = "custom_selectors"
 	if in.Strategy == "ai_selectors" {
@@ -379,12 +372,8 @@ func extractTelegram(ctx context.Context, in Input, r Result) Result {
 	} else if post := msg.AttrOr("data-post", ""); post != "" {
 		r.URL = "https://t.me/" + post
 	}
-	r.PublicationDate = msg.Find("a.tgme_widget_message_date time[datetime],time[datetime]").First().AttrOr("datetime", "")
-	if r.PublicationDate != "" {
-		r.PublicationDate = normalizeDate(r.PublicationDate)
-	}
-	if r.PublicationDate == "" {
-		r.PublicationDate = sourceNow(in)
+	if posted := telegramPostDate(msg); posted != nil {
+		r.PublicationDate = posted.Format(time.RFC3339Nano)
 	}
 	var external string
 	msg.Find("a[href]").EachWithBreak(func(_ int, a *goquery.Selection) bool {
@@ -425,12 +414,14 @@ func extractTelegram(ctx context.Context, in Input, r Result) Result {
 	}
 	if external != "" {
 		r.URL = external
+		r.PublicationDate = ""
 		if runeLen(r.Content) < 200 && in.LinkedHTML != "" {
 			ni := in
 			ni.URL = external
 			ni.HTML = in.LinkedHTML
 			ni.Strategy = "readability"
-			rr := extractWeb(ctx, ni, Result{})
+			rr := extractWeb(ctx, ni, Result{URL: external})
+			r.PublicationDate = rr.PublicationDate
 			if runeLen(rr.Content) > 2*runeLen(r.Content) {
 				r.Content = rr.Content
 				r.Trace = append(r.Trace, "telegram_external_expansion")
@@ -493,22 +484,12 @@ func stableRef(kind, s string) string {
 	return fmt.Sprintf("#%s_%x", kind, sum[:8])
 }
 
-func sourceNow(in Input) string {
-	t := time.Now().UTC()
-	if in.Now != "" {
-		if parsed, e := time.Parse(time.RFC3339Nano, in.Now); e == nil {
-			t = parsed.UTC()
-		}
-	}
-	return t.Format("2006-01-02T15:04:05.999999")
-}
-
-func sourceDateCandidate(value string) string {
-	if date := normalizeMetadataDate(value); date != "" {
+func sourceDateCandidate(value, source string) string {
+	if date := normalizeMetadataDate(value, source); date != "" {
 		return date
 	}
 	for _, value := range metadataDate.FindAllString(value, -1) {
-		if date := normalizeMetadataDate(value); date != "" {
+		if date := normalizeMetadataDate(value, source); date != "" {
 			return date
 		}
 	}

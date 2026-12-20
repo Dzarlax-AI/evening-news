@@ -47,6 +47,7 @@ func safeURL(value any) bool {
 	u, e := url.Parse(s)
 	return e == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil
 }
+func optionalPublication(v any) bool { return v == nil || v == "" || utcDate(v) }
 func utcDate(v any) bool {
 	s, ok := str(v)
 	if !ok {
@@ -199,7 +200,7 @@ func validRSS(v any, name string) bool {
 		if !exact(a, keys...) {
 			return false
 		}
-		if _, ok = str(a["title"]); !ok || !safeURL(a["url"]) || a["source_type"] != "rss" || a["source_name"] != name || !utcDate(a["published_at"]) {
+		if _, ok = str(a["title"]); !ok || !safeURL(a["url"]) || a["source_type"] != "rss" || a["source_name"] != name || !optionalPublication(a["published_at"]) {
 			return false
 		}
 		for _, key := range []string{"content", "summary", "image_url"} {
@@ -378,7 +379,7 @@ func validTelegramArticle(v any, name string) bool {
 			return false
 		}
 	}
-	if m["published_at"] != nil && !dateWithZone(m["published_at"]) {
+	if !optionalPublication(m["published_at"]) {
 		return false
 	}
 	media, ok := arr(m["media_files"])
@@ -398,7 +399,20 @@ func validTelegramArticle(v any, name string) bool {
 		}
 	}
 	raw, ok := obj(m["raw_data"])
-	if !ok || !exact(raw, "channel", "access_method", "content_length", "media_info", "has_media", "media_count", "external_links", "hashtags", "original_link", "forwarded_from", "message_id", "telegram_url") {
+	keys := []string{"channel", "access_method", "content_length", "media_info", "has_media", "media_count", "external_links", "hashtags", "original_link", "forwarded_from", "message_id", "telegram_url"}
+	if value, exists := raw["posted_at"]; exists {
+		if !optionalPublication(value) {
+			return false
+		}
+		keys = append(keys, "posted_at")
+	}
+	if value, exists := raw["admission_uncertain"]; exists {
+		if _, valid := value.(bool); !valid {
+			return false
+		}
+		keys = append(keys, "admission_uncertain")
+	}
+	if !ok || !exact(raw, keys...) {
 		return false
 	}
 	for _, k := range []string{"channel", "access_method", "telegram_url"} {
@@ -496,7 +510,7 @@ func validPage(v any, s Source, d map[string]any) bool {
 				return false
 			}
 		}
-		if item["source"] != s.Name || item["source_url"] != s.URL || !safeURL(item["link"]) || !utcDate(item["published"]) {
+		if item["source"] != s.Name || item["source_url"] != s.URL || !safeURL(item["link"]) || !optionalPublication(item["published"]) {
 			return false
 		}
 		title, _ := str(item["title"])

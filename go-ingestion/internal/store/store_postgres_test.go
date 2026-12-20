@@ -262,10 +262,21 @@ func TestPostgresFencedArticleCommitAndQueuePrivilegeBoundary(t *testing.T) {
 	// must still honor candidateURLs' canonical-first order.
 	canonicalURL, aliasURL := "https://z.example/story", "https://t.me/channel/123"
 	insertURLPair(canonicalURL, aliasURL, "canonical before update", "alias stays intact")
+	initialDate := time.Date(2026, 12, 18, 10, 30, 0, 0, time.UTC)
+	if _, err := lease.Exec(ctx, `UPDATE articles SET published_at=$1,fetched_at=$1 WHERE url=$2`, initialDate, canonicalURL); err != nil {
+		t.Fatal("date fixture")
+	}
+	refresh := articleForURLs("canonical updated", canonicalURL, aliasURL)
+	later := initialDate.Add(29 * time.Hour)
+	refresh.PublishedAt = &later
 	urlFence := beginURLSourceRun(6)
-	urlCounts, err := s.CommitSource(ctx, urlFence, source, []Article{articleForURLs("canonical updated", canonicalURL, aliasURL)}, "success", "", nil)
+	urlCounts, err := s.CommitSource(ctx, urlFence, source, []Article{refresh}, "success", "", nil)
 	if err != nil || urlCounts.Updated != 1 || urlCounts.Saved != 0 || urlCounts.Skipped != 0 {
 		t.Fatalf("canonical URL must win duplicate lookup: counts=%+v err=%v", urlCounts, err)
+	}
+	var unchanged bool
+	if err := lease.QueryRow(ctx, `SELECT published_at=$1 AND fetched_at=$1 FROM articles WHERE url=$2`, initialDate, canonicalURL).Scan(&unchanged); err != nil || !unchanged {
+		t.Fatal("29-hour refresh changed article dates")
 	}
 	var canonicalTitle, aliasTitle, receiptState string
 	var receiptUpdated, receiptSkipped int
@@ -505,7 +516,7 @@ func setupFenceFixture(ctx context.Context, admin *pgx.Conn, schema, role string
 
 func TestTelegramContextRetainsOriginalTextAndEvidence(t *testing.T) {
 	article := Article{SourceType: "telegram", RawData: map[string]any{
-		"source_text": "Synthetic Telegram caption", "has_media": true,
+		"posted_at": "2026-12-18T10:30:00Z", "source_text": "Synthetic Telegram caption", "has_media": true,
 		"admission_uncertain": false,
 		"external_links":      []any{"https://example.test/story"}, "original_link": "https://example.test/story",
 		"telegram_url": "https://t.me/fixture/42",
@@ -516,7 +527,7 @@ func TestTelegramContextRetainsOriginalTextAndEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	links, _ := got["external_links"].([]any)
-	if got["telegram_url"] != "https://t.me/fixture/42" {
+	if got["posted_at"] != "2026-12-18T10:30:00Z" || got["telegram_url"] != "https://t.me/fixture/42" {
 		t.Fatalf("telegram permalink not retained: %#v", got)
 	}
 	for _, bad := range []string{"https://evil.test/fixture/42", "http://t.me/fixture/42", "https://t.me/fixture/42?x=1", "https://t.me/fixture"} {

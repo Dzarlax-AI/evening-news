@@ -18,10 +18,11 @@
           "thumbnail": "https://cdn.example.org/file/photo-two.jpg"
         }
       ],
-      "published_at": "2026-10-21T16:30:00Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": "2026-10-21T16:30:00Z",
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 47,
@@ -73,10 +74,11 @@
           "source": "direct_audio"
         }
       ],
-      "published_at": "2026-10-22T00:15:00Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": "2026-10-22T00:15:00Z",
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 43,
@@ -126,6 +128,7 @@
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": "2026-10-21T22:00:00Z",
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 37,
@@ -165,10 +168,11 @@
           "source": "sticker"
         }
       ],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 0,
@@ -243,10 +247,11 @@
           "source": "contact"
         }
       ],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 63,
@@ -291,10 +296,11 @@
       "summary": null,
       "image_url": null,
       "media_files": [],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 199,
@@ -331,6 +337,7 @@
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": "2026-10-22T00:00:00Z",
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 108,
@@ -363,10 +370,11 @@
       "summary": null,
       "image_url": null,
       "media_files": [],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 86,
@@ -403,6 +411,7 @@
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": "2026-10-22T03:00:00Z",
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 109,
@@ -439,6 +448,7 @@
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": "2026-10-22T03:00:00.123456789Z",
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 97,
@@ -498,10 +508,11 @@
           "source": "direct_audio"
         }
       ],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 87,
@@ -534,10 +545,11 @@
       "summary": null,
       "image_url": null,
       "media_files": [],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 80,
@@ -583,10 +595,11 @@
           "thumbnail": "https://cdn.example.org/background-photo.jpg"
         }
       ],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 74,
@@ -619,10 +632,11 @@
       "summary": null,
       "image_url": null,
       "media_files": [],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 17,
@@ -657,10 +671,11 @@
       "summary": null,
       "image_url": null,
       "media_files": [],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 81,
@@ -693,10 +708,11 @@
       "summary": null,
       "image_url": null,
       "media_files": [],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 105,
@@ -739,10 +755,11 @@
           "source": "direct_video"
         }
       ],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 97,
@@ -775,10 +792,11 @@
       "summary": null,
       "image_url": null,
       "media_files": [],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 77,
@@ -811,10 +829,11 @@
       "summary": null,
       "image_url": null,
       "media_files": [],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 0,
@@ -849,10 +868,11 @@
       "summary": null,
       "image_url": null,
       "media_files": [],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 96,
@@ -894,10 +914,11 @@
           "source": "direct_audio"
         }
       ],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 83,
@@ -937,10 +958,11 @@
           "source": "sticker"
         }
       ],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 63,
@@ -980,10 +1002,11 @@
           "source": "sticker"
         }
       ],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 74,
@@ -1022,10 +1045,11 @@
           "thumbnail": "https://cdn.example.org/lazy-content.jpg"
         }
       ],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 84,
@@ -1060,10 +1084,11 @@
       "summary": null,
       "image_url": null,
       "media_files": [],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/testchannel",
         "content_length": 62,
@@ -1098,10 +1123,11 @@
       "summary": null,
       "image_url": null,
       "media_files": [],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 68,
@@ -1136,10 +1162,11 @@
       "summary": null,
       "image_url": null,
       "media_files": [],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/TestChannel",
         "content_length": 68,
@@ -1174,10 +1201,11 @@
       "summary": null,
       "image_url": null,
       "media_files": [],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 55,
@@ -1210,10 +1238,11 @@
       "summary": null,
       "image_url": null,
       "media_files": [],
-      "published_at": "2026-10-22T12:34:56Z",
+      "published_at": null,
       "source_type": "telegram",
       "source_name": "Offline Telegram Fixture",
       "raw_data": {
+        "posted_at": null,
         "channel": "testchannel",
         "access_method": "https://t.me/s/testchannel",
         "content_length": 56,

@@ -1,5 +1,7 @@
 # Telegram channel extraction in Go
 
+Plain posts use the post date. Linked articles use the source publication date from ingestion enrichment or processing and remain null until known. Both keep the Telegram timestamp separately in `telegram_context.posted_at` as RFC3339 UTC, or null when missing.
+
 The private extractor service exposes `POST /v1/telegram/fetch`. It fetches a
 public Telegram preview over guarded HTTP and uses at most one native Cloak
 render when HTTP fails in an eligible way or contains no posts. It uses the

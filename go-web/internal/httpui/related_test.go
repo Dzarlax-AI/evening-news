@@ -167,6 +167,9 @@ func TestPublicRelatedBackfillChronologicalOrderAndNoStore(t *testing.T) {
 	if len(ruResp.Items) != 3 || ruResp.Items[0].ID != 202 || ruResp.Items[1].ID != 203 || ruResp.Items[2].ID != 201 {
 		t.Fatalf("expected chronological order [202, 203, 201], got %+v", ruResp.Items)
 	}
+	if ruResp.Items[1].PublishedAt != "" {
+		t.Fatal("fetch time reported as publication")
+	}
 	if ruResp.Items[0].ArticleURL != "/article/202" {
 		t.Fatalf("unexpected article URL: %q", ruResp.Items[0].ArticleURL)
 	}

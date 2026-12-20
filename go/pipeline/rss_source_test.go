@@ -43,8 +43,8 @@ func TestRSSSourceFetchFeedUsesBoundedPublicTransportAndFixedNow(t *testing.T) {
 	if !admitted || !fetched || gotOptions.Timeout != 60*time.Second || gotOptions.MaxWireBytes != RSSMaxFeedBytes || gotOptions.MaxDecodedBytes != RSSMaxFeedBytes {
 		t.Fatalf("RSS transport bounds/admission mismatch: admitted=%v fetched=%v options=%+v", admitted, fetched, gotOptions)
 	}
-	if got.Articles[2].PublishedAt != "2026-10-23T09:12:13Z" {
-		t.Fatalf("missing-date fallback should use injected UTC now, got %q", got.Articles[2].PublishedAt)
+	if got.Articles[2].PublishedAt != nil {
+		t.Fatalf("missing date should be null, got %v", got.Articles[2].PublishedAt)
 	}
 }
 

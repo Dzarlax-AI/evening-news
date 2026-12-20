@@ -64,9 +64,7 @@
         return /^https:\/\//.test(url) ? url.replace(/&#0?38;|&amp;/g, '&') : '';
     }
     function dateOf(a) {
-        if (!a.published_at) return '';
-        const d = new Date(a.published_at);
-        return isNaN(d) ? '' : d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+        return window.publicationLabel(a.published_at, a.fetched_at, "date");
     }
     function setSort(next) {
         sort = next;

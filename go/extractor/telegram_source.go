@@ -116,7 +116,7 @@ func ParseTelegramPostMediaBounded(pageHTML, pageURL, postID string, maxBytes in
 }
 
 // ParseTelegramChannel extracts ordered posts from captured Telegram channel HTML.
-// fallbackTime is used only for posts whose page markup has no parseable date.
+// The snapshot clock is never a publication timestamp.
 func ParseTelegramChannel(pageHTML, pageURL, sourceName string, limit int, fallbackTime time.Time) ([]TelegramArticle, error) {
 	if limit <= 0 || fallbackTime.IsZero() || strings.TrimSpace(pageURL) == "" || strings.TrimSpace(sourceName) == "" {
 		return nil, ErrTelegramInvalidInput
@@ -152,7 +152,7 @@ func ParseTelegramChannel(pageHTML, pageURL, sourceName string, limit int, fallb
 		if len(articles) >= limit {
 			return false
 		}
-		article, ok, err := parseTelegramPost(msg, pageURL, channel, sourceName, fallbackTime)
+		article, ok, err := parseTelegramPost(msg, pageURL, channel, sourceName)
 		if err != nil {
 			postErr = err
 			return false
@@ -184,12 +184,16 @@ func telegramChannelName(page *url.URL) string {
 	return ""
 }
 
-func parseTelegramPost(original *goquery.Selection, pageURL, channel, sourceName string, fallback time.Time) (TelegramArticle, bool, error) {
+func parseTelegramPost(original *goquery.Selection, pageURL, channel, sourceName string) (TelegramArticle, bool, error) {
 	msg := original.Clone()
 	forwarded := optionalTelegramText(original.Find(".tgme_widget_message_forwarded_from").First())
 	messageURL := telegramPostURL(original, channel)
 	messageID := telegramPostID(original, messageURL)
-	published := telegramPostDate(original, fallback)
+	published := telegramPostDate(original)
+	var postedAt any
+	if published != nil {
+		postedAt = published.Format(time.RFC3339Nano)
+	}
 	externalLinks := telegramExternalLinks(original, pageURL)
 	originalLink := telegramOriginalLink(externalLinks)
 	media := telegramSourceMedia(original, pageURL)
@@ -243,6 +247,7 @@ func parseTelegramPost(original *goquery.Selection, pageURL, channel, sourceName
 	finalURL := messageURL
 	if originalLink != nil {
 		finalURL = *originalLink
+		published = nil
 	}
 	var imagePtr *string
 	if imageURL != "" {
@@ -253,13 +258,13 @@ func parseTelegramPost(original *goquery.Selection, pageURL, channel, sourceName
 		URL:         finalURL,
 		Content:     content,
 		Summary:     nil,
-		PublishedAt: &published,
+		PublishedAt: published,
 		SourceType:  "telegram",
 		SourceName:  sourceName,
 		ImageURL:    imagePtr,
 		MediaFiles:  media,
 		RawData: map[string]any{
-			"channel": channel, "access_method": pageURL, "content_length": runeLen(content),
+			"posted_at": postedAt, "channel": channel, "access_method": pageURL, "content_length": runeLen(content),
 			"media_info": mediaInfo, "has_media": hasMedia,
 			"media_count": len(media), "external_links": externalLinks, "hashtags": telegramHashtags(content),
 			"admission_uncertain": admissionUncertain,
@@ -387,26 +392,27 @@ func telegramPostID(msg *goquery.Selection, permalink string) any {
 	return nil
 }
 
-func telegramPostDate(msg *goquery.Selection, fallback time.Time) time.Time {
-	for _, selector := range []string{"time[datetime]", ".datetime", ".date", "[data-time]"} {
+func telegramPostDate(msg *goquery.Selection) *time.Time {
+	for _, selector := range []string{"a.tgme_widget_message_date time[datetime]", "time[datetime]", ".datetime", ".date", "[data-time]"} {
 		el := msg.Find(selector).First()
 		if el.Length() == 0 {
 			continue
 		}
 		if raw := el.AttrOr("datetime", ""); raw != "" {
-			for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02"} {
-				if parsed, err := time.Parse(layout, raw); err == nil {
-					return parsed.UTC().Truncate(time.Microsecond)
-				}
+			if t, ok := publicationTime(raw, ""); ok {
+				return &t
 			}
 		}
 		if raw := el.AttrOr("data-time", ""); raw != "" {
 			if seconds, err := strconv.ParseFloat(raw, 64); err == nil && !math.IsNaN(seconds) && !math.IsInf(seconds, 0) {
-				return time.Unix(0, int64(seconds*1e9)).UTC().Round(time.Microsecond)
+				if seconds >= 631152000 && seconds < 253402300800 {
+					t := time.Unix(int64(seconds), int64((seconds-math.Trunc(seconds))*1e9)).UTC().Round(time.Microsecond)
+					return &t
+				}
 			}
 		}
 	}
-	return fallback.UTC().Truncate(time.Microsecond)
+	return nil
 }
 
 func telegramExternalLinks(msg *goquery.Selection, pageURL string) []string {

@@ -1,5 +1,7 @@
 # Go Page Monitor
 
+Dates belong to the selected card, including a link enclosing its heading. Missing dates and “just now” yield null. “Today” yields the UTC calendar day. On studenti.org.rs and its subdomains, listing and article timestamps marked Z represent Europe/Belgrade wall time, including daylight saving.
+
 The Go service owns Page Monitor capture and parsing. The News app requires its
 authenticated service URL and token at startup and does not fall back to Python
 HTTP or CDP. Browser-enabled sources require the separately configured native

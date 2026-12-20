@@ -41,7 +41,7 @@ func TestParseRSSSourceMatchesPythonRSSArticleSemantics(t *testing.T) {
 	if first.ImageURL == nil || *first.ImageURL != "https://publisher.example/cover.jpg" {
 		t.Fatalf("enclosure should win image priority, got %v", first.ImageURL)
 	}
-	if first.PublishedAt != "2002-10-02T11:00:00Z" {
+	if first.PublishedAt == nil || first.PublishedAt.Format(time.RFC3339) != "2002-10-02T11:00:00Z" {
 		t.Fatalf("published date = %q", first.PublishedAt)
 	}
 	if first.RawData["guid"] != "urn:story:1" || first.RawData["author"] != "Иван Иванов" {
@@ -52,14 +52,14 @@ func TestParseRSSSourceMatchesPythonRSSArticleSemantics(t *testing.T) {
 		t.Fatalf("tags = %#v", first.RawData["tags"])
 	}
 	second := got[1]
-	if second.PublishedAt != "2021-04-05T06:07:08Z" || second.ImageURL == nil || *second.ImageURL != "https://publisher.example/content.webp" {
+	if second.PublishedAt == nil || second.PublishedAt.Format(time.RFC3339) != "2021-04-05T06:07:08Z" || second.ImageURL == nil || *second.ImageURL != "https://publisher.example/content.webp" {
 		t.Fatalf("updated date/media content fallback mismatch: %+v", second)
 	}
 	third := got[2]
 	if third.Summary == nil || !strings.Contains(*third.Summary, "Summary") || third.Content != nil || third.ImageURL == nil || *third.ImageURL != "https://publisher.example/inline.png?size=large" {
 		t.Fatalf("description and HTML image fallback mismatch: %+v", third)
 	}
-	if got[3].PublishedAt != "2017-09-07T10:00:00Z" {
+	if got[3].PublishedAt == nil || got[3].PublishedAt.Format(time.RFC3339) != "2017-09-07T10:00:00Z" {
 		t.Fatalf("created date fallback = %q", got[3].PublishedAt)
 	}
 }
@@ -80,7 +80,7 @@ func TestParseRSSSourceMatchesPythonAtomArticleSemantics(t *testing.T) {
 	if first.Content == nil || *first.Content != "Полный <strong>текст</strong>" || first.Summary != nil {
 		t.Fatalf("Python Article content priority mismatch: content=%v summary=%v", rssTestString(first.Content), rssTestString(first.Summary))
 	}
-	if first.PublishedAt != "2022-02-02T00:00:00Z" || first.ImageURL == nil || *first.ImageURL != "https://publisher.example/atom-thumb.png" {
+	if first.PublishedAt == nil || first.PublishedAt.Format(time.RFC3339) != "2022-02-02T00:00:00Z" || first.ImageURL == nil || *first.ImageURL != "https://publisher.example/atom-thumb.png" {
 		t.Fatalf("Atom date/image mismatch: %+v", first)
 	}
 	if first.RawData["guid"] != "urn:atom:1" || first.RawData["author"] != "Редакция" {
@@ -305,5 +305,28 @@ func TestParseRSSSourceRejectsUnboundedAndCanceledRequests(t *testing.T) {
 	entries.WriteString(`</channel></rss>`)
 	if _, err := ParseRSSSource(context.Background(), entries.String(), "https://publisher.example/feed", "Fixture", 0, time.Now()); !errors.Is(err, ErrRSSResourceLimit) {
 		t.Fatalf("unbounded feed error = %v", err)
+	}
+}
+
+func TestFeedPublicationPriority(t *testing.T) {
+	for _, tc := range []struct{ fields, want string }{
+		{`<published>2026-12-19T17:39:33-05:00</published>`, "2026-12-19T22:39:33Z"},
+		{`<dc:date>2026-12-18</dc:date>`, "2026-12-18T00:00:00Z"},
+		{`<published>bad</published><dc:created>2026-12-17</dc:created>`, "2026-12-17T00:00:00Z"},
+		{"", "2026-12-20T12:00:00Z"},
+		{"<published>Dec 19</published>", ""}, {"<published>1989-12-31</published>", ""}, {"<published>invalid</published>", ""},
+	} {
+		xml := `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/"><entry><title>Example article</title><link href="https://example.org/1"/><updated>2026-12-20T12:00:00Z</updated>` + tc.fields + `</entry></feed>`
+		rows, err := ParseRSSSource(context.Background(), xml, "https://example.org/feed", "Feed", 1, time.Time{})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("parse feed: %v", err)
+		}
+		got := ""
+		if d := rows[0].PublishedAt; d != nil {
+			got = d.Format(time.RFC3339)
+		}
+		if got != tc.want {
+			t.Errorf("%s got %s want %s", tc.fields, got, tc.want)
+		}
 	}
 }

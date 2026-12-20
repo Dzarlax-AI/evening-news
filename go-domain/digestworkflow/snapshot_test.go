@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+	"time"
 )
 
 // Frozen against Python uuid.uuid5 and the legacy category mapping.
@@ -51,5 +52,12 @@ func TestCapturedLegacySnapshotIdentity(t *testing.T) {
 		if categoryLabel(r.Category, display) != fixture.Labels[i] {
 			t.Fatal("legacy label differs")
 		}
+	}
+}
+
+func TestEditionUsesUTCFetchDayAcrossLocalMidnight(t *testing.T) {
+	cutoff := time.Date(2026, 12, 20, 0, 15, 0, 0, time.FixedZone("CET", 3600))
+	if (Workflow{}).editionDate(cutoff) != "2026-12-19" || (Workflow{EditionDate: cutoff}).editionDate(cutoff.Add(24*time.Hour)) != "2026-12-19" {
+		t.Fatal("edition day shifted")
 	}
 }

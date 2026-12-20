@@ -328,9 +328,9 @@ func TestFetchBatchRejectsWrongTypedDeferredPayload(t *testing.T) {
 
 func TestMakeDescriptorMatchesPythonPageMonitorSelectorDefaults(t *testing.T) {
 	expected := sourceConfig{
-		ArticleSelectors: []string{"article", ".article", ".news-item", ".post", ".entry", ".changelog-item", ".update-item", ".release-note", ".content li", ".main li", "ul.updates li", "ul.news li", ".content > div", ".main > div", ".updates > div", `[class*="item"]`, `[class*="post"]`, `[class*="article"]`, "h2, h3, h4", ".title", ".headline", ".heading"},
+		ArticleSelectors: []string{"article", ".article", ".news-item", ".post", ".entry", ".changelog-item", ".update-item", ".release-note", ".content li", ".main li", "ul.updates li", "ul.news li", ".content > div", ".main > div", ".updates > div", `[class*="item"]`, `[class*="post"]`, `[class*="article"]`, "a[href] h2, a[href] h3, a[href] h4", "h2, h3, h4", ".title", ".headline", ".heading"},
 		TitleSelectors:   []string{"h1", "h2", "h3", "h4", ".title", ".headline", ".heading", "a[href]", ".link", ".post-title", ".article-title"},
-		DateSelectors:    []string{"time", "time[datetime]", "[datetime]", ".date", ".timestamp", ".published", ".created", ".updated", ".publish-date", ".published-date", ".creation-date", ".post-date", ".article-date", ".news-date", ".entry-date", ".blog-date", ".meta .date", ".meta time", ".metadata .date", ".info .date", ".post-meta .date", ".article-meta .date", ".entry-meta .date", ".commit-date", ".release-date", ".version-date", ".update-date", ".changelog-date", ".timeline .date", ".byline .date", ".author-date", ".publish-info .date", `[class*="date"]`, `[class*="time"]`, `[class*="publish"]`, `[id*="date"]`, `[id*="time"]`},
+		DateSelectors:    []string{"time", "time[datetime]", "[datetime]", ".date", ".timestamp", ".published", ".created", ".publish-date", ".published-date", ".creation-date", ".post-date", ".article-date", ".news-date", ".entry-date", ".blog-date", ".meta .date", ".meta time", ".metadata .date", ".info .date", ".post-meta .date", ".article-meta .date", ".entry-meta .date", ".commit-date", ".release-date", ".version-date", ".changelog-date", ".timeline .date", ".byline .date", ".author-date", ".publish-info .date", `[class*="date"]`, `[class*="time"]`, `[class*="publish"]`, `[id*="date"]`, `[id*="time"]`},
 		LinkSelectors:    []string{"a[href]", ".link", ".read-more", ".permalink"},
 	}
 
@@ -597,5 +597,36 @@ func TestPageArticleHashMatchesPythonUnicodeCodepointPrefix(t *testing.T) {
 	const want = "c430c5fc47a73cbc24a358545595cf59"
 	if got != want {
 		t.Fatalf("Python-compatible Unicode hash mismatch: got %s want %s", got, want)
+	}
+}
+
+func TestLinkedTelegramPublicationAndUndatedListing(t *testing.T) {
+	posted := "2026-12-20T07:00:00Z"
+	a := telegramArticle{Content: "original caption", SourceType: "telegram", RawData: map[string]any{"original_link": "https://example.org/story", "posted_at": posted}}
+	ensureTelegramSourceContext(&a)
+	if a.PublishedAt != nil {
+		t.Fatal("linked post has a publication before enrichment")
+	}
+	applyTelegramContent(&a, "short", "2026-12-19T17:39:33-05:00")
+	if a.PublishedAt == nil || a.PublishedAt.Format(time.RFC3339) != "2026-12-19T22:39:33Z" || a.RawData["posted_at"] != posted {
+		t.Fatal("source and post clocks mixed")
+	}
+	var r collectResult
+	if err := json.Unmarshal([]byte(`{"type":"custom","page_monitor":{"items":[{"title":"Replicate release","link":"https://replicate.com/one","description":"120 stars","published":null}]}}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	items := normalize(r, store.Source{}, nil)
+	if len(items) != 1 || items[0].PublishedAt != nil {
+		t.Fatal("missing date changed in ingestion")
+	}
+	item := r.PageMonitor.Items[0]
+	old := store.PageState{PreviousHashes: map[string]string{"0": pageArticleHash(item.Title, item.Link, item.Description)}}
+	if len(pageState(old, r.PageMonitor, nil).CandidateIndexes) != 0 {
+		t.Fatal("unchanged listing selected")
+	}
+	r.PageMonitor.Items[0].Description = "121 stars"
+	changed := normalize(r, store.Source{}, pageState(old, r.PageMonitor, nil))
+	if len(changed) != 1 || changed[0].PublishedAt != nil {
+		t.Fatal("changed star count fabricated publication")
 	}
 }

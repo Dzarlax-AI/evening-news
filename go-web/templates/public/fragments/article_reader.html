@@ -9,7 +9,7 @@
     <h1 id="modalTitle" class="modal-title">{{.Article.Title}}</h1>
     <div class="modal-meta">
       <span id="modalSource" class="modal-source">{{.Article.SourceName}}</span>
-      <time id="modalDate" datetime="{{.Article.PublishedISO}}">{{.Article.PublishedAt}}</time>
+      <time id="modalDate" data-fetched="{{.Article.FetchedISO}}" datetime="{{.Article.PublishedISO}}">{{.Article.PublishedAt}}</time>
     </div>
     <div class="reader-actions">
       <span id="readerSourceLink">{{if .Article.SourceURL}}<a class="reader-action" href="{{.Article.SourceURL}}" target="_blank" rel="noopener noreferrer">{{if eq .Locale "sr-Latn"}}Otvori original{{else}}Открыть оригинал{{end}}</a>{{end}}</span>

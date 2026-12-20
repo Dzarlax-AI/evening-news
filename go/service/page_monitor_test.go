@@ -105,7 +105,7 @@ func TestPageMonitorAllowsLongSelectedTitleMinimum(t *testing.T) {
 }
 
 func TestPageMonitorCancellationRetainsRunnerPrefix(t *testing.T) {
-	item := extractor.PageMonitorItem{Title: "Accepted prefix", Published: time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)}
+	item := extractor.PageMonitorItem{Title: "Accepted prefix"}
 	runner := &pageMonitorTestRunner{onRun: func(ctx context.Context, _ PageMonitorRequest) PageMonitorResponse {
 		<-ctx.Done()
 		return PageMonitorResponse{Outcome: "partial", Items: []extractor.PageMonitorItem{item}, NeedsSelectorStudy: true, StudyHTML: "large captured html"}

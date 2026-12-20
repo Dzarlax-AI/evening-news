@@ -654,7 +654,11 @@ func updateExisting(ctx context.Context, tx pgx.Tx, old dbArticle, a Article) (b
 		return false, errors.New("article metadata savepoint unavailable")
 	}
 	defer rollback(sp)
-	result, err := sp.Exec(ctx, `UPDATE articles SET title=COALESCE(NULLIF($2,''),title),source_title=COALESCE(left(NULLIF($2,''),500),source_title),content=COALESCE($3,content),url=COALESCE(NULLIF($4,''),url),image_url=COALESCE($5,image_url),published_at=COALESCE($6,published_at),hash_content=COALESCE(NULLIF($7,''),hash_content),telegram_context=COALESCE($8::jsonb,telegram_context) WHERE id=$1 AND NOT (processed IS TRUE AND COALESCE(summary,'')<>'')`, old.ID, a.Title, nullableNonempty(a.Content), a.URL, nullableNonempty(a.ImageURL), published, contentHash(a.Title, a.URL), nullableJSON(telegramContext(a)))
+	result, err := sp.Exec(ctx, `UPDATE articles SET title=COALESCE(NULLIF($2,''),title),source_title=COALESCE(left(NULLIF($2,''),500),source_title),content=COALESCE($3,content),url=COALESCE(NULLIF($4,''),url),image_url=COALESCE($5,image_url),published_at=CASE
+ WHEN published_at IS NULL THEN $6::timestamp
+ WHEN published_at::time = time '00:00' AND $6::timestamp::time <> time '00:00'
+ AND abs($6::timestamp::date - published_at::date) <= 1 THEN $6::timestamp
+ ELSE published_at END,hash_content=COALESCE(NULLIF($7,''),hash_content),telegram_context=COALESCE($8::jsonb,telegram_context) WHERE id=$1 AND NOT (processed IS TRUE AND COALESCE(summary,'')<>'')`, old.ID, a.Title, nullableNonempty(a.Content), a.URL, nullableNonempty(a.ImageURL), published, contentHash(a.Title, a.URL), nullableJSON(telegramContext(a)))
 	if err != nil {
 		if pgCode(err) == "23505" {
 			if rollbackErr := sp.Rollback(ctx); rollbackErr != nil {
@@ -713,7 +717,7 @@ func telegramContext(a Article) json.RawMessage {
 		}
 	}
 	context := map[string]any{
-		"source_text": sourceText, "metadata_known": mediaKnown && linksKnown,
+		"posted_at": a.RawData["posted_at"], "source_text": sourceText, "metadata_known": mediaKnown && linksKnown,
 		"has_media": hasMedia, "external_links": links,
 		"admission_uncertain": !admissionUncertainKnown || admissionUncertain,
 	}

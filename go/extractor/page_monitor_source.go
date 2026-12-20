@@ -34,14 +34,14 @@ type PageMonitorSelectors struct {
 }
 
 type PageMonitorItem struct {
-	Title       string    `json:"title"`
-	Link        string    `json:"link"`
-	Description string    `json:"description"`
-	Published   time.Time `json:"published"`
-	ContentType string    `json:"content_type"`
-	ID          string    `json:"id"`
-	Source      string    `json:"source"`
-	SourceURL   string    `json:"source_url"`
+	Title       string     `json:"title"`
+	Link        string     `json:"link"`
+	Description string     `json:"description"`
+	Published   *time.Time `json:"published"`
+	ContentType string     `json:"content_type"`
+	ID          string     `json:"id"`
+	Source      string     `json:"source"`
+	SourceURL   string     `json:"source_url"`
 }
 
 type PageMonitorOptions struct {
@@ -248,22 +248,24 @@ func pageMonitorItem(in PageMonitorOptions, element *goquery.Selection, now time
 	} else {
 		link = in.URL
 	}
-	published, ok := pageMonitorSelectedDate(in.Context, element, in.LearnedDateSelectors, true, now)
+	scope := listingDateScope(element)
+	published, ok := pageMonitorSelectedDate(in.Context, scope, in.LearnedDateSelectors, true, now, in.URL)
 	if in.Context.Err() != nil {
 		return PageMonitorItem{}, false
 	}
 	if !ok {
-		published, ok = pageMonitorSelectedDate(in.Context, element, in.Selectors.Date, false, now)
+		published, ok = pageMonitorSelectedDate(in.Context, scope, in.Selectors.Date, false, now, in.URL)
 	}
 	if !ok {
-		text := pageMonitorText(element, false)
+		text := pageMonitorText(scope, false)
 		if len([]rune(text)) > 300 {
 			text = string([]rune(text)[:300])
 		}
 		published, ok = pageMonitorDateFromText(text, now)
 	}
-	if !ok {
-		published = now
+	var date *time.Time
+	if ok && published.Year() >= 1990 {
+		date = &published
 	}
 	description := pageMonitorText(element, true)
 	if len([]rune(description)) > 500 {
@@ -273,7 +275,7 @@ func pageMonitorItem(in PageMonitorOptions, element *goquery.Selection, now time
 	if in.Context.Err() != nil {
 		return PageMonitorItem{}, false
 	}
-	return PageMonitorItem{Title: title, Link: link, Description: description, Published: published, ContentType: contentType, ID: pageMonitorMD5(title + link), Source: in.SourceName, SourceURL: in.URL}, true
+	return PageMonitorItem{Title: title, Link: link, Description: description, Published: date, ContentType: contentType, ID: pageMonitorMD5(title + link), Source: in.SourceName, SourceURL: in.URL}, true
 }
 
 func pageMonitorHTTPLink(link *url.URL) bool {
@@ -341,7 +343,21 @@ func pageMonitorLink(ctx context.Context, s *goquery.Selection, selectors []stri
 	}
 	return "", false
 }
-func pageMonitorSelectedDate(ctx context.Context, s *goquery.Selection, selectors []string, learned bool, now time.Time) (time.Time, bool) {
+
+// A heading may be only part of the clickable card. Never widen the
+// search to a list or a parent containing other links.
+func listingDateScope(s *goquery.Selection) *goquery.Selection {
+	if link := s.Closest("a[href]"); link.Length() > 0 {
+		s = link
+	}
+	if s.Find(modifiedDates).Length() > 0 {
+		s = s.Clone()
+		s.Find(modifiedDates).Remove()
+	}
+	return s
+}
+
+func pageMonitorSelectedDate(ctx context.Context, s *goquery.Selection, selectors []string, learned bool, now time.Time, source string) (time.Time, bool) {
 	for _, q := range selectors {
 		if ctx.Err() != nil {
 			return time.Time{}, false
@@ -359,13 +375,13 @@ func pageMonitorSelectedDate(ctx context.Context, s *goquery.Selection, selector
 		}
 		v, _ := dateElement.Attr("datetime")
 		if v != "" {
-			if d, ok := pageMonitorDate(v, now); ok {
+			if d, ok := listingDate(v, now, source); ok {
 				return d, true
 			}
 		}
 		if !learned || v == "" {
 			v = pageMonitorText(dateElement, false)
-			if d, ok := pageMonitorDate(v, now); ok {
+			if d, ok := listingDate(v, now, source); ok {
 				return d, true
 			}
 		}
@@ -405,7 +421,6 @@ func pageMonitorText(s *goquery.Selection, separator bool) string {
 func pageMonitorMD5(s string) string { h := md5.Sum([]byte(s)); return hex.EncodeToString(h[:]) }
 
 var pmRelativeDate = regexp.MustCompile(`(?i)(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago`)
-var pmLongFraction = regexp.MustCompile(`T\d{2}:\d{2}:\d{2}\.\d{7,}Z$`)
 var pmEmbeddedDatePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(\d{4})-(\d{2})-(\d{2})\b`),
 	regexp.MustCompile(`(?i)\b(\w+)\s+(\d{1,2}),?\s+(\d{4})\b`),
@@ -420,20 +435,23 @@ var pmEmbeddedDatePatterns = []*regexp.Regexp{
 }
 
 func pageMonitorDate(s string, now time.Time) (time.Time, bool) {
+	return listingDate(s, now, "")
+}
+func listingDate(s string, now time.Time, source string) (time.Time, bool) {
 	s = strings.TrimSpace(s)
-	if s == "" || pmLongFraction.MatchString(s) {
+	if len(s) > 10 && s[10] == 'T' {
+		if d, ok := publicationTime(s, source); ok && !d.After(now.Add(24*time.Hour)) && !d.Before(now.AddDate(0, 0, -730)) {
+			return d, true
+		}
 		return time.Time{}, false
 	}
-	formats := []string{"2006-01-02", "2006-01-02T15:04:05", "2006-01-02T15:04:05Z", "2006-01-02T15:04:05.999999Z", "2006-01-02 15:04:05", "2006/01/02", "2006/01/02 15:04:05", "January 2, 2006", "Jan 2, 2006", "1/2/2006", "1-2-2006", "2 January 2006", "2 Jan 2006", "2/1/2006", "2.1.2006", "2-1-2006", "2006-01-02 15:04", "2.1.2006 15:04", "January 2006", "2006-01"}
+	formats := []string{"2006-01-02", "2006-01-02 15:04:05", "2006/01/02", "2006/01/02 15:04:05", "January 2, 2006", "Jan 2, 2006", "1/2/2006", "1-2-2006", "2 January 2006", "2 Jan 2006", "2/1/2006", "2.1.2006", "2-1-2006", "2006-01-02 15:04", "2.1.2006 15:04", "January 2006", "2006-01"}
 	for _, f := range formats {
 		var d time.Time
 		var e error
 		d, e = time.ParseInLocation(f, s, time.UTC)
 		if e == nil {
-			if f == "January 2006" || f == "2006-01" {
-				d = d.AddDate(0, 0, 0)
-			}
-			if d.After(now.Add(24*time.Hour)) || d.Before(now.AddDate(0, 0, -730)) {
+			if d.Year() < 1990 || d.After(now.Add(24*time.Hour)) || d.Before(now.AddDate(0, 0, -730)) {
 				continue
 			}
 			return d.UTC(), true
@@ -468,8 +486,8 @@ func pageMonitorDate(s string, now time.Time) (time.Time, bool) {
 			return now.AddDate(0, 0, -x.days), true
 		}
 	}
-	if strings.Contains(lower, "today") || strings.Contains(lower, "just now") {
-		return now, true
+	if strings.Contains(lower, "today") && !strings.Contains(lower, "just now") {
+		return now.UTC().Truncate(24 * time.Hour), true
 	}
 	return time.Time{}, false
 }
