@@ -71,6 +71,8 @@ The application processes use Go. The optional browser stack has its own Python 
 
 ## Quick start
 
+For an existing installation, read the [upgrade notes](docs/upgrading.md) before replacing images or configuration.
+
 Requirements: Docker with Compose v2 and Make.
 
 ```sh

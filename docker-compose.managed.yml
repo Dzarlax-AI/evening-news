@@ -89,7 +89,6 @@ services:
       NEWS_RUNTIME_FILE: /run/news/runtime.json
     volumes:
       - managed_domain:/run/news:ro
-      - app_cache:/app/cache
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -169,4 +168,3 @@ volumes:
   # PostgreSQL 17 data of installations created before PostgreSQL 18. Never
   # written by the PostgreSQL 18 profile; remove it only after the upgrade.
   managed_postgres:
-  app_cache:

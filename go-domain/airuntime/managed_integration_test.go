@@ -99,7 +99,7 @@ func TestManagedProviderCredentialSnapshotRotationAndDeletion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req := generateRequest{Mode: "text", Prompt: "synthetic input", Options: generateOptions{MaxTokens: 10}}
+			req := generateRequest{Prompt: "synthetic input", Options: generateOptions{MaxTokens: 10}}
 			if _, err = server.generateWithSnapshot(ctx, first, req); err != nil {
 				t.Fatal(err)
 			}
@@ -142,14 +142,13 @@ func TestManagedTelegramClearedDestinationAndStoreFailureDoNotFallBack(t *testin
 	if _, err := settings.UpdateTelegram(ctx, appsettings.TelegramUpdate{ChatID: "synthetic-main"}); err != nil {
 		t.Fatal(err)
 	}
-	req := telegramRequest{Channel: "main", Method: "sendMessage", Text: "synthetic message"}
-	if _, err := server.sendTelegram(ctx, req); err != nil {
+	if _, err := server.SendServiceTest(ctx, "synthetic message"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := settings.UpdateTelegram(ctx, appsettings.TelegramUpdate{ExpectedRevision: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := server.sendTelegram(ctx, req); err == nil {
+	if _, err := server.SendServiceTest(ctx, "synthetic message"); err == nil {
 		t.Fatal("cleared destination revived legacy default")
 	}
 	if _, err := server.managedDestination(ctx); err == nil {
@@ -158,7 +157,7 @@ func TestManagedTelegramClearedDestinationAndStoreFailureDoNotFallBack(t *testin
 	if _, err := server.db.Exec(ctx, `DROP TABLE settings`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := server.sendTelegram(ctx, req); err == nil {
+	if _, err := server.SendServiceTest(ctx, "synthetic message"); err == nil {
 		t.Fatal("settings failure fell back to legacy")
 	}
 	if calls != 1 {

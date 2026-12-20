@@ -67,8 +67,7 @@ func run() error {
 	if cfg.Managed {
 		authService.UseManaged(auth.NewManagedStore(db.Pool(), cfg.InstallationID))
 	}
-	started := time.Now().UTC()
-	ui := httpui.New(httpui.Config{Reader: db, PublicAdmin: func(r *http.Request) bool { _, ok := authService.PublicAdmin(r); return ok }, TemplatesDir: "templates", StaticDir: "../web/static", StartedAt: started, Version: "2.0.0", SiteBaseURL: cfg.SiteBaseURL})
+	ui := httpui.New(httpui.Config{Reader: db, PublicAdmin: func(r *http.Request) bool { _, ok := authService.PublicAdmin(r); return ok }, TemplatesDir: "templates", StaticDir: "../web/static", SiteBaseURL: cfg.SiteBaseURL})
 	mux := http.NewServeMux()
 	if err := httpui.RegisterDocs(mux, "contracts/openapi.json"); err != nil {
 		return err

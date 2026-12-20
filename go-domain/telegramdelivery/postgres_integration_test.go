@@ -1,7 +1,6 @@
 package telegramdelivery_test
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -240,50 +239,23 @@ func TestReceiptAndFencePostgres(t *testing.T) {
 	if err = pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM editorial_digest_editions WHERE job_id=$1 AND rendered->>'rich_html'<>'' AND edition->>'locale'='ru')`, job).Scan(&persisted); err != nil || !persisted {
 		t.Fatal("edition not readable")
 	}
-	// Exercise authenticated native accept/status through real PostgreSQL and
+	// Exercise direct digest execution through real PostgreSQL and
 	// a local fake Telegram provider, including repeat intent suppression.
 	inputPrice, outputPrice, cachedPrice := 1.0, 2.0, 0.5
-	runtime := airuntime.NewServer(airuntime.Config{Prices: map[string]airuntime.ModelPrice{"gemini/fixture-model": {Input: &inputPrice, Output: &outputPrice, CachedInput: &cachedPrice}}, Model: "fixture-model", Token: "01234567890123456789012345678901", RPS: 3, Endpoint: provider.URL + "/v1/models", APIKey: "fixture", DigestModel: "fixture-model", SiteBase: "https://news.fixture.test", TelegramToken: "fixture", TelegramMain: "fixture-main", TelegramService: "fixture-service", TelegramEndpoint: provider.URL + "/telegram", TelegramRich: true}, pool)
+	runtime := airuntime.NewServer(airuntime.Config{Prices: map[string]airuntime.ModelPrice{"gemini/fixture-model": {Input: &inputPrice, Output: &outputPrice, CachedInput: &cachedPrice}}, Model: "fixture-model", RPS: 3, Endpoint: provider.URL + "/v1/models", APIKey: "fixture", DigestModel: "fixture-model", SiteBase: "https://news.fixture.test", TelegramToken: "fixture", TelegramMain: "fixture-main", TelegramService: "fixture-service", TelegramEndpoint: provider.URL + "/telegram", TelegramRich: true}, pool)
 	call := func(operation, operationID string, input map[string]any) map[string]any {
 		raw, _ := json.Marshal(input)
 		sum := sha256.Sum256(raw)
 		fingerprint := hex.EncodeToString(sum[:])
 		instance := "00000000-0000-0000-0000-000000000007"
-		body := map[string]any{"version": 1, "request_id": "fixture", "deadline_at": deadline.Format(time.RFC3339Nano), "input": map[string]any{"operation": operation, "operation_id": operationID, "domain_instance_id": instance, "envelope": map[string]any{"version": 1, "job_id": job, "attempt_generation": 1, "owner_id": owner, "generation": 1, "backend_pid": wp, "executor_instance_id": execID, "deadline_at": deadline.Format(time.RFC3339Nano)}, "input_fingerprint": fingerprint, "input": input, "kind": "news_digest", "payload": map[string]any{}, "executor_backend_pid": ep}}
-		request, _ := json.Marshal(body)
-		req := httptest.NewRequest(http.MethodPost, "/v2/digest/operations", bytes.NewReader(request))
-		req.Header.Set("Authorization", "Bearer "+"01234567890123456789012345678901")
-		out := httptest.NewRecorder()
-		runtime.Handler().ServeHTTP(out, req)
-		if out.Code != 200 {
-			t.Fatalf("accept failed: %d", out.Code)
+		result, err := runtime.ExecuteDigest(ctx, airuntime.DigestInput{
+			Operation: operation, OperationID: operationID, DomainInstanceID: instance, Fingerprint: fingerprint, Input: raw, Fence: fence,
+			Envelope: authority.Envelope{Version: 1, JobID: job, AttemptGeneration: 1, OwnerID: owner, Generation: 1, BackendPID: wp, ExecutorInstanceID: execID, DeadlineAt: deadline.Format(time.RFC3339Nano)},
+		})
+		if err != nil {
+			t.Fatalf("direct %s failed: %v", operation, err)
 		}
-		key := job + "/1/" + operation + "/" + operationID
-		values := url.Values{"key": []string{key}, "domain_instance_id": []string{instance}}
-		for i := 0; i < 200; i++ {
-			request := httptest.NewRequest(http.MethodGet, "/v2/digest/operations?"+values.Encode(), nil)
-			request.Header.Set("Authorization", "Bearer "+"01234567890123456789012345678901")
-			rec := httptest.NewRecorder()
-			runtime.Handler().ServeHTTP(rec, request)
-			var response struct {
-				Result struct {
-					State  string         `json:"state"`
-					Result map[string]any `json:"result"`
-				} `json:"result"`
-			}
-			if json.Unmarshal(rec.Body.Bytes(), &response) != nil {
-				t.Fatal("invalid operation receipt")
-			}
-			if response.Result.State == "succeeded" {
-				return response.Result.Result
-			}
-			if response.Result.State == "failed" {
-				t.Fatal("native operation failed")
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		t.Fatal("native operation timed out")
-		return nil
+		return result
 	}
 
 	// Exercise the actual private runtime generation and accounting, using the
@@ -292,7 +264,7 @@ func TestReceiptAndFencePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	generated := call("summaries_generate", "00000000-0000-0000-0000-000000000006", map[string]any{})
-	if generated["summaries_generated"] != float64(1) || providerCalls.Load() != 2 {
+	if generated["summaries_generated"] != 1 || providerCalls.Load() != 2 {
 		t.Fatalf("runtime generation=%v calls=%d", generated, providerCalls.Load())
 	}
 	var exactCost *float64
@@ -309,7 +281,7 @@ func TestReceiptAndFencePostgres(t *testing.T) {
 		t.Fatalf("edition cost=%v provider=%q model=%q err=%v", editionCost, editionProvider, editionModel, err)
 	}
 	generated = call("summaries_generate", "00000000-0000-0000-0000-000000000012", map[string]any{})
-	if generated["summaries_generated"] != float64(1) || providerCalls.Load() != 2 {
+	if generated["summaries_generated"] != 1 || providerCalls.Load() != 2 {
 		t.Fatalf("runtime regenerated: %v calls=%d", generated, providerCalls.Load())
 	}
 	if err = pool.QueryRow(ctx, `SELECT count(*) FROM ai_usage_tracking WHERE analysis_type='digest'`).Scan(&usageCount); err != nil || usageCount != 1 {
@@ -574,13 +546,9 @@ func TestReceiptAndFencePostgres(t *testing.T) {
 	if _, err = pool.Exec(ctx, `DROP TABLE settings`); err != nil {
 		t.Fatal("settings failure fixture failed")
 	}
-	alertBody, _ := json.Marshal(map[string]any{"version": 1, "request_id": "fixture-alert", "deadline_at": deadline.Format(time.RFC3339Nano), "channel": "service", "method": "sendMessage", "text": "synthetic alert"})
-	alertReq := httptest.NewRequest(http.MethodPost, "/v1/telegram/send", bytes.NewReader(alertBody))
-	alertReq.Header.Set("Authorization", "Bearer "+"01234567890123456789012345678901")
-	alertOut := httptest.NewRecorder()
 	beforeAlert := telegramCalls.Load()
-	runtime.Handler().ServeHTTP(alertOut, alertReq)
-	if alertOut.Code != 200 || telegramCalls.Load() != beforeAlert+1 || lastDestination.Load() != "fixture-service" {
+	alert, err := runtime.SendServiceTest(ctx, "synthetic alert")
+	if err != nil || alert.State != telegramdelivery.Sent || telegramCalls.Load() != beforeAlert+1 || lastDestination.Load() != "fixture-service" {
 		t.Fatal("alert fallback failed")
 	}
 	if _, err = pool.Exec(ctx, `UPDATE background_worker_status SET generation=2`); err != nil {

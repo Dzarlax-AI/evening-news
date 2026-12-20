@@ -58,9 +58,6 @@ func RegisterBackend(mux *http.ServeMux, service *auth.Service, ops backend.Oper
 	admin("PUT /api/v1/configuration/operational", h.configuration)
 	admin("POST /api/v1/categories/ai-category-analysis", h.analyzeCategories)
 	admin("POST /api/v1/telegram/test", h.testTelegram)
-	admin("GET /api/v1/system/process-monitor", h.processMonitor)
-	admin("POST /api/v1/system/process-monitor/cleanup", h.cleanupProcesses)
-	admin("POST /api/v1/system/migrations/run", h.runMigrations)
 	admin("POST /api/v1/push/canary", h.pushCanary)
 	mux.HandleFunc("POST /api/public/push/installations", h.push)
 	mux.HandleFunc("PUT /api/public/push/installations/{id}", h.push)
@@ -177,15 +174,6 @@ func (h *backendHandler) analyzeCategories(w http.ResponseWriter, r *http.Reques
 }
 func (h *backendHandler) testTelegram(w http.ResponseWriter, r *http.Request) {
 	h.call(w, r, func(ctx context.Context) (json.RawMessage, error) { return h.ops.TestTelegram(ctx) })
-}
-func (h *backendHandler) processMonitor(w http.ResponseWriter, r *http.Request) {
-	h.call(w, r, func(ctx context.Context) (json.RawMessage, error) { return h.ops.ProcessMonitor(ctx) })
-}
-func (h *backendHandler) cleanupProcesses(w http.ResponseWriter, r *http.Request) {
-	h.call(w, r, func(ctx context.Context) (json.RawMessage, error) { return h.ops.CleanupProcesses(ctx) })
-}
-func (h *backendHandler) runMigrations(w http.ResponseWriter, r *http.Request) {
-	h.call(w, r, func(ctx context.Context) (json.RawMessage, error) { return h.ops.RunMigrations(ctx) })
 }
 
 func decodeBackendJSON(w http.ResponseWriter, r *http.Request, dst any) error {

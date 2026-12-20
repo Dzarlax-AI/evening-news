@@ -7,21 +7,12 @@ import (
 )
 
 const (
-	CodeInvalidInput            = "invalid_input"
-	CodeResourceLimit           = "resource_limit"
-	CodeInsufficientContent     = "insufficient_content"
-	CodeProviderNotConfigured   = "provider_not_configured"
-	CodeProviderConfiguration   = "provider_invalid_configuration"
-	CodeProviderRequestTooLarge = "provider_request_too_large"
-	CodeProviderTimeout         = "provider_timeout"
-	CodeProviderCancelled       = "provider_cancelled"
-	CodeProviderTransport       = "provider_transport_error"
-	CodeProviderRead            = "provider_response_read_error"
-	CodeProviderResponseTooBig  = "provider_response_too_large"
-	CodeProviderInvalid         = "provider_invalid_response"
-	CodeProviderEmpty           = "provider_empty_response"
-	CodeProviderInvalidJSON     = "provider_invalid_json"
-	CodeProviderHTTP            = "provider_http_error"
+	CodeInvalidInput          = "invalid_input"
+	CodeResourceLimit         = "resource_limit"
+	CodeProviderNotConfigured = "provider_not_configured"
+	CodeProviderConfiguration = "provider_invalid_configuration"
+	CodeProviderInvalid       = "provider_invalid_response"
+	CodeProviderInvalidJSON   = "provider_invalid_json"
 )
 
 type AnalysisError struct {
@@ -31,29 +22,6 @@ type AnalysisError struct {
 func (e *AnalysisError) Error() string { return e.Detail.Code }
 
 func errCode(code string) error { return &AnalysisError{Detail: Error{Code: code}} }
-
-func errStatus(code string, status int, retryAfter *float64) error {
-	return &AnalysisError{Detail: Error{Code: code, StatusCode: &status, RetryAfterSeconds: retryAfter}}
-}
-
-func errTransport(code string, retryable bool) error {
-	return &AnalysisError{Detail: Error{Code: code, RetryableTransport: retryable}}
-}
-
-func ErrorResponse(err error) Response {
-	var analysisErr *AnalysisError
-	if errors.As(err, &analysisErr) {
-		return Response{Version: 1, OK: false, Error: &analysisErr.Detail}
-	}
-	return Response{Version: 1, OK: false, Error: &Error{Code: "analysis_failed"}}
-}
-
-// RetryableTransport reports whether an error happened before a provider response
-// and is safe for the runtime's bounded transport retry policy.
-func RetryableTransport(err error) bool {
-	var analysisErr *AnalysisError
-	return errors.As(err, &analysisErr) && analysisErr.Detail.RetryableTransport
-}
 
 func validateRequest(r Request) error {
 	if (r.Version != 1 && r.Version != 2) || r.MaxTextChars < 1 || r.MaxTextChars > maxGeminiRequest ||

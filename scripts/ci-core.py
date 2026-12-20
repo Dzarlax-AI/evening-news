@@ -219,8 +219,6 @@ def pr_full_fallback(out, source):
 # major, which avoids repeating checkout, Go setup and database startup for
 # modules whose tests take seconds.
 SOLO_MODULES = ("go-domain", "go", "go-web")
-# Modules with no database-backed tests run against a single PostgreSQL major.
-DATABASE_FREE_MODULES = ("go",)
 POSTGRES_MAJORS = ("18",)
 GO_DIRECTIVE = re.compile(r"(?m)^go (\d+\.\d+(?:\.\d+)?)\s*$")
 
@@ -257,8 +255,7 @@ def test_groups(root, modules, packages=None):
         name = members[0] if len(members) == 1 else "+".join(members)
         if len({go_version(root, m) for m in members}) != 1:
             raise Failure("test_group_go_version_mismatch")
-        majors = POSTGRES_MAJORS[-1:] if all(m in DATABASE_FREE_MODULES for m in members) else POSTGRES_MAJORS
-        for major in majors:
+        for major in POSTGRES_MAJORS:
             scope = " ".join(m + "=" + ",".join(packages.get(m, ["./..."])) for m in members)
             include.append({"postgres": major, "group": name, "modules": " ".join(members), "packages": scope,
                             "go_mod": members[0] + "/go.mod",
@@ -506,13 +503,10 @@ def gate(a):
             args += ["--catalog", bundle / "catalog.json"]
         run(args, env=env)
         run([Path(os.environ["NEWS_CI_TOOLS"]) / "managed-adoption-gate", "--postgres-major", pg, "--output-dir", out / ("managed-adoption-" + pg)])
-    receipts = [read(out / ("acceptance-" + pg) / "receipt.json") for pg in POSTGRES_MAJORS]
-    first = receipts[0]
-    if any(receipt != first for receipt in receipts[1:]):
-        raise Failure("postgres_receipts_differ")
+    receipt = read(out / ("acceptance-" + POSTGRES_MAJORS[0]) / "receipt.json")
     verify_images(bundle)
     (out / "accepted").mkdir()
-    write(out / "accepted/receipt.json", first)
+    write(out / "accepted/receipt.json", receipt)
     outputs(fixture_key=fingerprint, fixture_new=fresh, gate_artifact="core-acceptance-" + a.head + "-" + a.key)
 
 

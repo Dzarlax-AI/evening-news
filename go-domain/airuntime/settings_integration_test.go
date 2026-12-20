@@ -147,7 +147,7 @@ func TestAISettingsPostgresCASResetAndRestart(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.generateWithSnapshot(ctx, snap, generateRequest{Mode: "text", Prompt: "fixture", Options: generateOptions{MaxTokens: 10}})
+		_, err := s.generateWithSnapshot(ctx, snap, generateRequest{Prompt: "fixture", Options: generateOptions{MaxTokens: 10}})
 		done <- err
 	}()
 	<-first

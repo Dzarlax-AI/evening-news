@@ -2217,7 +2217,7 @@
       "provenance": {
         "kind": "synthetic",
         "derived_from": [
-          "docs/go-real-source-readability-review.md"
+          "docs/archive/2026/extraction/go-real-source-readability-review.md"
         ]
       },
       "input": {
@@ -2248,7 +2248,7 @@
       "provenance": {
         "kind": "synthetic",
         "derived_from": [
-          "docs/go-real-source-readability-review.md"
+          "docs/archive/2026/extraction/go-real-source-readability-review.md"
         ]
       },
       "input": {
@@ -2278,7 +2278,7 @@
       "provenance": {
         "kind": "synthetic",
         "derived_from": [
-          "docs/go-real-source-readability-review.md"
+          "docs/archive/2026/extraction/go-real-source-readability-review.md"
         ]
       },
       "input": {
@@ -2309,7 +2309,7 @@
       "provenance": {
         "kind": "synthetic",
         "derived_from": [
-          "docs/go-real-source-readability-review.md"
+          "docs/archive/2026/extraction/go-real-source-readability-review.md"
         ]
       },
       "input": {
@@ -2337,7 +2337,7 @@
       "provenance": {
         "kind": "synthetic",
         "derived_from": [
-          "docs/go-real-source-readability-review.md"
+          "docs/archive/2026/extraction/go-real-source-readability-review.md"
         ]
       },
       "input": {
@@ -2368,7 +2368,7 @@
       "provenance": {
         "kind": "synthetic",
         "derived_from": [
-          "docs/go-real-source-readability-review.md"
+          "docs/archive/2026/extraction/go-real-source-readability-review.md"
         ]
       },
       "input": {
@@ -2402,7 +2402,7 @@
       "provenance": {
         "kind": "synthetic",
         "derived_from": [
-          "docs/go-real-source-readability-review.md",
+          "docs/archive/2026/extraction/go-real-source-readability-review.md",
           "go/extractor/date_regression_test.go"
         ]
       },
@@ -2429,7 +2429,7 @@
       "provenance": {
         "kind": "synthetic",
         "derived_from": [
-          "docs/go-real-source-readability-review.md",
+          "docs/archive/2026/extraction/go-real-source-readability-review.md",
           "go/extractor/date_regression_test.go"
         ]
       },

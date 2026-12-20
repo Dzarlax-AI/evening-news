@@ -791,7 +791,7 @@ func TestContractRequestExampleIsParseable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var req Request
+	var req fixtureRequest
 	if err := json.Unmarshal(b, &req); err != nil {
 		t.Fatal(err)
 	}
@@ -802,7 +802,7 @@ func TestContractRequestExampleIsParseable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var response Response
+	var response fixtureResponse
 	if err := json.Unmarshal(responseBytes, &response); err != nil {
 		t.Fatal(err)
 	}
@@ -858,7 +858,7 @@ func TestEvidenceLimitCountsUnicodeCharactersAndRequiresExactSourceText(t *testi
 }
 
 func TestRenderHasDateAndSnapshotCountsInEveryFormat(t *testing.T) {
-	var req Request
+	var req fixtureRequest
 	requestBytes, err := os.ReadFile(filepath.Join("..", "testdata", "generate-request.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -866,7 +866,7 @@ func TestRenderHasDateAndSnapshotCountsInEveryFormat(t *testing.T) {
 	if err := json.Unmarshal(requestBytes, &req); err != nil {
 		t.Fatal(err)
 	}
-	var response Response
+	var response fixtureResponse
 	responseBytes, err := os.ReadFile(filepath.Join("..", "testdata", "generate-response.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -896,4 +896,20 @@ func TestRenderHasDateAndSnapshotCountsInEveryFormat(t *testing.T) {
 	if !strings.Contains(rendered.RichHTML, "Исключено: 1") || !strings.Contains(rendered.PlainParts[0], "Исключено: 1") || !strings.Contains(rendered.PreviewText, "Исключено: 1") {
 		t.Fatal("exclusion count is missing from a renderer output")
 	}
+}
+
+type fixtureRequest struct {
+	Operation string   `json:"operation"`
+	Locale    string   `json:"locale"`
+	Snapshot  Snapshot `json:"snapshot"`
+	Edition   *Edition `json:"edition,omitempty"`
+}
+
+type fixtureResponse struct {
+	OK            bool           `json:"ok"`
+	Edition       *Edition       `json:"edition,omitempty"`
+	Rendered      *Rendered      `json:"rendered,omitempty"`
+	ProviderUsage *ProviderUsage `json:"provider_usage,omitempty"`
+	ResultHash    string         `json:"result_hash,omitempty"`
+	ErrorCode     string         `json:"error_code,omitempty"`
 }

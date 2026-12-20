@@ -67,6 +67,47 @@ func reportDB(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+func TestStoredProposalFreshnessPostgres(t *testing.T) {
+	pool := reportDB(t)
+	ctx := t.Context()
+	type proposal struct {
+		ID, Target int64
+		Stale      *bool
+	}
+	read := func() []proposal {
+		t.Helper()
+		var rows []proposal
+		raw, err := Proposals(ctx, pool)
+		if err != nil || json.Unmarshal(raw, &rows) != nil || rows == nil {
+			t.Fatal("invalid proposal list")
+		}
+		return rows
+	}
+	if len(read()) != 0 {
+		t.Fatal("unexpected proposals without a library")
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO story_library_runs(started_at,ends_at,total,approximate,processed,finished)
+ VALUES ('2025-01-01','2025-06-01',2,0,2,true);
+ INSERT INTO story_library_versions(run_id,story_id,revision,available_at,data)
+ VALUES(1,1,1,now(),'{}'),(1,2,1,now(),'{}');
+ INSERT INTO story_library_proposals(run_id,batch_id,story_id,revision,target_id,target_revision,payload)
+ VALUES(1,1,1,1,2,1,'{"preview":{"action":"merge"}}')`); err != nil {
+		t.Fatalf("proposal fixture failed %T", err)
+	}
+	check := func(stale bool) {
+		t.Helper()
+		rows := read()
+		if len(rows) != 1 || rows[0].ID != 1 || rows[0].Target != 2 || rows[0].Stale == nil || *rows[0].Stale != stale {
+			t.Fatalf("expected stored proposal with stale=%t", stale)
+		}
+	}
+	check(false)
+	if _, err := pool.Exec(ctx, `INSERT INTO story_library_versions(run_id,story_id,revision,available_at,data) VALUES(1,2,2,now(),'{}')`); err != nil {
+		t.Fatalf("target revision failed %T", err)
+	}
+	check(true)
+}
+
 func TestLibraryReportAndReviewPostgres(t *testing.T) {
 	pool := reportDB(t)
 	ctx := t.Context()
@@ -92,7 +133,7 @@ func TestLibraryReportAndReviewPostgres(t *testing.T) {
 		t.Fatal("missing off state")
 	}
 	exec(`INSERT INTO story_library_runs(started_at,ends_at,total,approximate,processed) VALUES ('2025-01-01','2025-06-01',2,1,2)`)
-	exec(`INSERT INTO story_library_calls(run_id,operation,kind,nano) VALUES(1,'a','edit',10000000)`)
+	exec(`INSERT INTO story_library_calls(run_id,operation,kind,nano,unknown) VALUES(1,'a','edit',3000000,true),(1,'b','edit',7000000,false)`)
 	exec(`INSERT INTO story_library_items(run_id,seq,article_id,ready_at,approximate,title,summary) VALUES
 	(1,1,7,'2025-01-01',true,'old','secret'),(1,2,9,'2025-02-01',false,'later','secret')`)
 	early, late := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)
@@ -124,7 +165,7 @@ func TestLibraryReportAndReviewPostgres(t *testing.T) {
 	if p := read(Query{Search: "барич", Before: late}); p.Topics[0].Title != "old" || len(p.Topics[0].Links) != 1 || p.Topics[0].Revision != 2 || p.Topics[0].Revived {
 		t.Fatal("future revision leaked")
 	}
-	if p := read(Query{Group: "revived", From: late, Until: late.Add(time.Hour)}); len(p.Topics) != 1 || p.Topics[0].Links[1].CanConfirm || p.Current || p.CostUSD != 0.01 {
+	if p := read(Query{Group: "revived", From: late, Until: late.Add(time.Hour)}); len(p.Topics) != 1 || p.Topics[0].Links[1].CanConfirm || p.Current || p.CostUSD != 0.01 || p.Calls != 2 || p.ReservedUSD != 0.003 || p.ConfirmedUSD != 0.007 {
 		t.Fatal("staging run")
 	}
 	if p := read(Query{From: early.Add(time.Minute), Until: late}); len(p.Topics) != 0 {
@@ -221,4 +262,17 @@ func TestLibraryReportEqualEditionTimes(t *testing.T) {
 			t.Errorf("incorrect creation time for edition %d", i+1)
 		}
 	}
+}
+
+func libraryDDL(t *testing.T) ([]byte, error) {
+	t.Helper()
+	var ddl []byte
+	for _, name := range []string{"034", "035", "036"} {
+		raw, e := os.ReadFile("../migration/sql/" + name + ".sql")
+		if e != nil {
+			return nil, e
+		}
+		ddl = append(ddl, raw...)
+	}
+	return ddl, nil
 }

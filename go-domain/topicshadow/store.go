@@ -42,7 +42,7 @@ func (r Runner) acquire(ctx context.Context, now time.Time) (bool, error) {
 }
 
 func (r Runner) scanStart(now time.Time) time.Time {
-	if r.Semantic != nil && !r.WarmupFrom.IsZero() {
+	if !r.WarmupFrom.IsZero() {
 		return r.WarmupFrom
 	}
 	return scanStart(now, r.replay)
@@ -159,56 +159,14 @@ func (r Runner) next(ctx context.Context, cutoff, retryClock time.Time) (queuedA
 	return item, err == nil, err
 }
 
-// rankedTopic keeps the activity visible at the article's cutoff alongside
-// the current revision, which finish uses for the write fence.
-type rankedTopic struct {
-	shadowTopic
-	activity time.Time
-	status   LifecycleStatus
-}
-
-func (r Runner) topics(ctx context.Context, at time.Time) ([]rankedTopic, error) {
-	rows, err := r.Pool.Query(ctx, `SELECT t.topic_id::text,t.revision,t.state,t.card,t.first_source_at,t.first_available_at,
-		t.opened_at,t.last_material_at,t.quieted_at,t.material_count, activity.at,
-		CASE WHEN t.opened_at IS NULL OR t.opened_at > $2 THEN 'candidate'
-		     WHEN activity.at <= $2 - interval '168 hours' THEN 'dormant'
-		     ELSE 'active' END
-		FROM topic_shadow_topics t
-		LEFT JOIN LATERAL (
-			SELECT max(e.available_at) AS at FROM topic_shadow_events e
-			WHERE e.policy_version=t.policy_version AND e.topic_id=t.topic_id
-			  AND e.kind IN ('opened','updated','returned') AND e.available_at <= $2
-		) history ON t.last_material_at > $2
-		CROSS JOIN LATERAL (SELECT coalesce(
-			CASE WHEN t.last_material_at <= $2 THEN t.last_material_at ELSE history.at END,
-			t.first_available_at) AS at) activity
-		WHERE t.policy_version=$1 AND t.first_available_at <= $2
-		  AND coalesce(t.last_material_at,t.first_available_at) >= $2 - interval '30 days'
-		  AND activity.at >= $2 - interval '30 days'
-		ORDER BY activity.at DESC,t.topic_id LIMIT 3000`, r.Version, at)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (rankedTopic, error) {
-		var topic rankedTopic
-		var err error
-		topic.shadowTopic, err = scanTopicFields(row, &topic.activity, &topic.status)
-		return topic, err
-	})
-}
-
 func scanTopic(row pgx.CollectableRow) (shadowTopic, error) {
-	return scanTopicFields(row)
-}
-
-func scanTopicFields(row pgx.CollectableRow, extra ...any) (shadowTopic, error) {
 	var t shadowTopic
 	var status string
 	var card json.RawMessage
 	var opened, last, quieted *time.Time
 	fields := []any{&t.State.CandidateID, &t.Revision, &status, &card, &t.FirstSourceAt, &t.State.FirstAvailableAt,
 		&opened, &last, &quieted, &t.State.MaterialCount}
-	err := row.Scan(append(fields, extra...)...)
+	err := row.Scan(fields...)
 	if err == nil {
 		err = json.Unmarshal(card, &t.TopicCard)
 	}

@@ -125,6 +125,11 @@ func ReadRenderedCompose(path string) (RenderedCompose, error) {
 		}
 		out.Services[service] = values
 	}
+	for _, name := range []string{"worker", "article-processing", "article-ingestion", "scheduler"} {
+		if out.ServiceNames[name] {
+			return RenderedCompose{}, errors.New("move the standalone News worker, ingestion, processing and scheduler services into background before adoption")
+		}
+	}
 	hasApp, hasWeb := out.ServiceNames["app"], out.ServiceNames["web"]
 	if hasApp == hasWeb || !out.ServiceNames["executor"] || !out.ServiceNames["background"] || !out.ServiceNames["extractor"] || len(out.Services["app"])+len(out.Services["web"]) == 0 || len(out.Services["executor"]) == 0 || len(out.Services["background"]) == 0 || len(out.Services["extractor"]) == 0 {
 		return RenderedCompose{}, errors.New("unsupported Compose service set")

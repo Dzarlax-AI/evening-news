@@ -323,10 +323,6 @@ func TestPostgresManagementSourceCategoryArticleAndSummaryContracts(t *testing.T
 	if err != nil || processing["totals"].(map[string]int64)["articles_processed"] != 3 {
 		t.Fatalf("processing stats: %#v %v", processing, err)
 	}
-	extractor, err := r.ExtractorStats(ctx)
-	if err != nil || len(extractor["domain_stats"].([]map[string]any)) != 1 {
-		t.Fatalf("extractor stats: %#v %v", extractor, err)
-	}
 	chat, serviceChat := "-100fixture", "-100service"
 	if err = r.UpdateTelegramSettings(ctx, management.TelegramSettings{ChatID: &chat, ServiceChatID: &serviceChat}); err != nil {
 		t.Fatal(err)
@@ -354,13 +350,8 @@ func TestPostgresManagementSourceCategoryArticleAndSummaryContracts(t *testing.T
 	if err != nil || cats["total_categories"] != 2 {
 		t.Fatalf("summary categories: %#v %v", cats, err)
 	}
-	var sumID int64
-	if err = pool.QueryRow(ctx, `SELECT id FROM daily_summaries WHERE category='Tech'`).Scan(&sumID); err != nil {
-		t.Fatal(err)
-	}
-	summary, err := r.Summary(ctx, sumID)
-	if err != nil || summary["summary_text"] != "summary" {
-		t.Fatalf("summary: %#v %v", summary, err)
+	if daily["summaries"].([]map[string]any)[0]["summary_text"] != "summary" {
+		t.Fatal("missing historical summary text")
 	}
 	status, err := r.ProcessingStatus(ctx)
 	if err != nil || status["worker_available"] != true || status["queued_jobs"] != int64(0) {

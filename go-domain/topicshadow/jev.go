@@ -52,32 +52,9 @@ func (c *JevClient) Decide(ctx context.Context, input string, questions []Choice
 	if c == nil || strings.TrimSpace(c.apiKey) == "" || strings.ContainsAny(c.apiKey, "\r\n") {
 		return DecisionsResult{}, &DecisionsError{Code: "configuration"}
 	}
-	if len(input) == 0 || len(input) > maxInputBytes || !utf8Valid(input) {
-		return DecisionsResult{}, &DecisionsError{Code: "invalid_request"}
-	}
-	if err := validateQuestions(questions); err != nil {
+	body, err := marshalJevRequest(input, questions)
+	if err != nil {
 		return DecisionsResult{}, err
-	}
-	type question struct {
-		Type         string            `json:"type"`
-		Instructions string            `json:"instructions"`
-		Criteria     map[string]string `json:"criteria"`
-	}
-	qs := map[string]question{}
-	for _, q := range questions {
-		criteria := map[string]string{}
-		for _, v := range q.Choices {
-			criteria[v.Value] = v.Description
-		}
-		qs[q.Name] = question{"choice", q.Instructions, criteria}
-	}
-	body, err := json.Marshal(struct {
-		Model     string              `json:"model"`
-		State     any                 `json:"state"`
-		Questions map[string]question `json:"questions"`
-	}{JevModel, map[string]string{"input": input}, qs})
-	if err != nil || len(body) > maxRequestBytes {
-		return DecisionsResult{}, &DecisionsError{Code: "invalid_request"}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, jevEndpoint, bytes.NewReader(body))
 	if err != nil {
@@ -114,7 +91,7 @@ func (c *JevClient) Decide(ctx context.Context, input string, questions []Choice
 			Output int `json:"output_tokens"`
 		} `json:"usage"`
 	}
-	if json.Unmarshal(data, &wire) != nil || strings.TrimSpace(wire.Model) == "" || len(wire.Answers) != len(qs) || wire.Usage.Input < 0 || wire.Usage.Output < 0 {
+	if json.Unmarshal(data, &wire) != nil || strings.TrimSpace(wire.Model) == "" || len(wire.Answers) != len(questions) || wire.Usage.Input < 0 || wire.Usage.Output < 0 {
 		return bad()
 	}
 	out := DecisionsResult{Model: wire.Model, Usage: TokenUsage{InputTokens: wire.Usage.Input, OutputTokens: wire.Usage.Output, TotalTokens: wire.Usage.Input + wire.Usage.Output}}
@@ -205,4 +182,35 @@ func jevDuplicateKeys(data []byte) error {
 		return &DecisionsError{Code: "invalid_response"}
 	}
 	return nil
+}
+
+func marshalJevRequest(input string, questions []ChoiceQuestion) ([]byte, error) {
+	if len(input) == 0 || len(input) > maxInputBytes || !utf8Valid(input) {
+		return nil, &DecisionsError{Code: "invalid_request"}
+	}
+	if err := validateQuestions(questions); err != nil {
+		return nil, err
+	}
+	type question struct {
+		Type         string            `json:"type"`
+		Instructions string            `json:"instructions"`
+		Criteria     map[string]string `json:"criteria"`
+	}
+	qs := map[string]question{}
+	for _, q := range questions {
+		criteria := map[string]string{}
+		for _, v := range q.Choices {
+			criteria[v.Value] = v.Description
+		}
+		qs[q.Name] = question{"choice", q.Instructions, criteria}
+	}
+	body, err := json.Marshal(struct {
+		Model     string              `json:"model"`
+		State     any                 `json:"state"`
+		Questions map[string]question `json:"questions"`
+	}{JevModel, map[string]string{"input": input}, qs})
+	if err != nil || len(body) > maxRequestBytes {
+		return nil, &DecisionsError{Code: "invalid_request"}
+	}
+	return body, nil
 }

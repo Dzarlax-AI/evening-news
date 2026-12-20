@@ -28,8 +28,8 @@ list can shift positions between calls. State stores only bounded position/hash
 maps and the current snapshot, with no server cache or stored HTML.
 
 Go ingestion owns collection progress, bounded cursor/hash metadata, and article
-persistence. The Python executor retains the selector-learning callback for a
-captured snapshot and stores learned selectors in the existing memory service.
+persistence. The Go domain handles selector learning for captured snapshots at
+`POST /internal/v1/ingestion/selectors` and stores learned selectors.
 Only articles accepted by the fenced Go ingestion run are persisted. The source
 probe remains observational and does not update cursor or selector state.
 

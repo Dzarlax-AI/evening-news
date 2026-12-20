@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"io"
 	"log"
 	"strconv"
@@ -47,38 +48,44 @@ func topicShadowSettingsFrom(get func(string) string) topicShadowSettings {
 		return topicShadowSettings{reason: "enabled without a valid daily request limit"}
 	}
 	settings := topicShadowSettings{enabled: true, dailyRequestLimit: limit}
-	switch strings.TrimSpace(get("NEWS_TOPIC_SHADOW_MODE")) {
-	case "", "luna":
-	case "qdrant-jev":
-		semantic, err := readSemanticShadowSettings(get)
-		if err != nil {
-			return topicShadowSettings{reason: "invalid Qdrant/Jev setting"}
-		}
-		settings.semantic = &semantic
-	default:
-		return topicShadowSettings{reason: "unknown topic shadow mode"}
+	if strings.TrimSpace(get("NEWS_TOPIC_SHADOW_MODE")) != "qdrant-jev" {
+		return topicShadowSettings{reason: "set NEWS_TOPIC_SHADOW_MODE=qdrant-jev or disable NEWS_TOPIC_SHADOW_ENABLED"}
 	}
+	semantic, err := readSemanticShadowSettings(get)
+	if err != nil {
+		return topicShadowSettings{reason: "invalid Qdrant/Jev setting"}
+	}
+	settings.semantic = &semantic
 	return settings
 }
 
-// topicShadowReport emits a private operator report for the domain database.
-// With no cutoff it exports the latest saved snapshot; otherwise the cutoff
-// must be an exact RFC3339 timestamp.
-func topicShadowReport(args []string, out io.Writer) error {
-	if len(args) > 1 {
-		return errors.New("invalid report arguments")
+func parseTopicReportArgs(args []string) (string, time.Time, error) {
+	flags := flag.NewFlagSet("topic-shadow-report", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	policy := flags.String("policy", topicshadow.DefaultPolicyVersion, "saved edition policy")
+	if flags.Parse(args) != nil || flags.NArg() > 1 || (*policy != topicshadow.SemanticPolicyVersion && *policy != topicshadow.LunaPolicyVersion) {
+		return "", time.Time{}, errors.New("usage: topic-shadow-report [--policy qdrant-jev-topics-v1|luna-topics-v1] [RFC3339 cutoff]")
 	}
-	cutoff := time.Time{}
-	if len(args) == 1 {
-		parsed, err := time.Parse(time.RFC3339, args[0])
+	var cutoff time.Time
+	if flags.NArg() == 1 {
+		parsed, err := time.Parse(time.RFC3339, flags.Arg(0))
 		if err != nil {
-			return errors.New("invalid report cutoff")
+			return "", time.Time{}, errors.New("invalid report cutoff")
 		}
 		cutoff = parsed
 	}
+	return *policy, cutoff, nil
+}
+
+// With no cutoff, export the latest saved snapshot for the selected policy.
+func topicShadowReport(args []string, out io.Writer) error {
+	policy, cutoff, err := parseTopicReportArgs(args)
+	if err != nil {
+		return err
+	}
 	source, err := loadSource()
 	if err != nil {
-		return errors.New("invalid runtime manifest")
+		return operatorError(err, "invalid runtime manifest")
 	}
 	databaseURL := strings.TrimSpace(source.get("DATABASE_URL"))
 	if databaseURL == "" {
@@ -98,20 +105,24 @@ func topicShadowReport(args []string, out io.Writer) error {
 	if err := pool.Ping(ctx); err != nil {
 		return errors.New("database unavailable")
 	}
-	return topicshadow.WriteReport(ctx, pool, topicshadow.DefaultPolicyVersion, cutoff, out)
+	return topicshadow.WriteReport(ctx, pool, policy, cutoff, out)
 }
 
 // runTopicShadowLoop is intentionally isolated from the request server and
 // other domain jobs. All errors are reduced to safe operational messages.
-func runTopicShadowLoop(ctx context.Context, pool *pgxpool.Pool, owner string, credentials *credentialstore.Store, standaloneKey string, guard *authority.Guard, settings topicShadowSettings) {
+func runTopicShadowLoop(ctx context.Context, pool *pgxpool.Pool, owner string, credentials *credentialstore.Store, guard *authority.Guard, settings topicShadowSettings) {
 	if !settings.enabled {
 		if settings.reason != "" {
 			log.Print("topic shadow unavailable: ", settings.reason)
 		}
 		return
 	}
+	if credentials == nil {
+		log.Print("semantic topic shadow unavailable: managed credentials required")
+		return
+	}
 	interval := topicShadowInterval
-	if settings.semantic != nil && settings.semantic.archivePending(ctx, pool) {
+	if settings.semantic.archivePending(ctx, pool) {
 		interval = topicShadowArchiveInterval
 	}
 	ticker := time.NewTicker(interval)
@@ -130,68 +141,44 @@ func runTopicShadowLoop(ctx context.Context, pool *pgxpool.Pool, owner string, c
 			if guard == nil || guard.Check(ctx) != nil {
 				continue
 			}
-			apiKey := strings.TrimSpace(standaloneKey)
-			if credentials != nil {
-				resolveCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-				raw, meta, err := credentials.Resolve(resolveCtx, "openai")
-				cancel()
-				if err != nil || !meta.Configured || len(raw) == 0 {
-					log.Print("topic shadow unavailable: OpenAI credential not configured")
-					setInterval(topicShadowInterval)
-					continue
-				}
-				apiKey = string(raw)
-				for i := range raw {
-					raw[i] = 0
-				}
-			}
-			if apiKey == "" {
+			resolveCtx, stop := context.WithTimeout(ctx, 3*time.Second)
+			raw, meta, err := credentials.Resolve(resolveCtx, "openai")
+			stop()
+			if err != nil || !meta.Configured || len(raw) == 0 {
+				clear(raw)
 				log.Print("topic shadow unavailable: OpenAI credential not configured")
+				setInterval(topicShadowInterval)
 				continue
 			}
+			apiKey := string(raw)
+			clear(raw)
 			runner := topicshadow.Runner{
-				Pool: pool, Version: topicshadow.DefaultPolicyVersion, Owner: owner,
-				Client: topicshadow.NewDecisionsClient(apiKey, nil), DailyRequestLimit: settings.dailyRequestLimit,
+				Pool: pool, Version: topicshadow.SemanticPolicyVersion, Owner: owner,
+				DailyRequestLimit: settings.dailyRequestLimit,
 			}
 			passCtx, cancel := context.WithTimeout(ctx, topicShadowTimeout)
-			if settings.semantic != nil {
-				if credentials == nil {
-					log.Print("semantic topic shadow unavailable: managed credentials required")
-					cancel()
-					continue
-				}
-				resolveCtx, stop := context.WithTimeout(passCtx, 3*time.Second)
-				raw, meta, err := credentials.Resolve(resolveCtx, "jev")
-				stop()
-				if err != nil || !meta.Configured || len(raw) == 0 {
-					clear(raw)
-					log.Print("semantic topic shadow unavailable: Jev credential not configured")
-					setInterval(topicShadowInterval)
-					cancel()
-					continue
-				}
-				jevKey := string(raw)
+			resolveCtx, stop = context.WithTimeout(passCtx, 3*time.Second)
+			raw, meta, err = credentials.Resolve(resolveCtx, "jev")
+			stop()
+			if err != nil || !meta.Configured || len(raw) == 0 {
 				clear(raw)
-				complete, err := settings.semantic.run(passCtx, runner, apiKey, jevKey)
+				log.Print("semantic topic shadow unavailable: Jev credential not configured")
+				setInterval(topicShadowInterval)
 				cancel()
-				switch {
-				case err != nil:
-					log.Printf("semantic topic shadow pass paused: reason=%s", semanticShadowError(err))
-					setInterval(topicShadowInterval)
-				case complete:
-					setInterval(topicShadowInterval)
-				default:
-					setInterval(topicShadowArchiveInterval)
-				}
 				continue
 			}
-			report, err := runner.RunPass(passCtx, time.Now().UTC(), topicShadowBatch)
+			jevKey := string(raw)
+			clear(raw)
+			complete, err := settings.semantic.run(passCtx, runner, apiKey, jevKey)
 			cancel()
-			if err != nil && ctx.Err() == nil {
-				log.Printf("topic shadow pass unavailable: reason=%s", topicshadow.PassErrorCode(err))
-			} else if report.Deferred && ctx.Err() == nil {
-				log.Printf("topic shadow pass deferred: reason=%s processed=%d reviewed=%d scanned=%t",
-					report.DeferredReason, report.Processed, report.Reviewed, report.Scanned)
+			switch {
+			case err != nil:
+				log.Printf("semantic topic shadow pass paused: reason=%s", semanticShadowError(err))
+				setInterval(topicShadowInterval)
+			case complete:
+				setInterval(topicShadowInterval)
+			default:
+				setInterval(topicShadowArchiveInterval)
 			}
 		}
 	}

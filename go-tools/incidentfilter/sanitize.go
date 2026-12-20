@@ -53,17 +53,6 @@ func integer(v any, min, max int64) any {
 	}
 	return i
 }
-func number(v any) any {
-	n, ok := v.(json.Number)
-	if !ok {
-		return nil
-	}
-	f, e := n.Float64()
-	if e != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 1e18 {
-		return nil
-	}
-	return n
-}
 func finite(v any, allowed map[string]bool) string {
 	s, ok := v.(string)
 	if ok && allowed[s] {

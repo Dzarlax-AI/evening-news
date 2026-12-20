@@ -632,7 +632,7 @@ func TestSerbianRetryReadinessAndDefiniteRejectionAreNotSuccessful(t *testing.T)
 				}
 				return &http.Response{StatusCode: code, Header: http.Header{"Retry-After": []string{"60"}}, Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"ok":false,"error_code":%d,"parameters":{"retry_after":60}}`, code))), Request: r}, nil
 			})}
-			server := &Server{db: pool, credentials: credentials, client: client, limiter: NewSlidingWindow(3), config: Config{TelegramToken: "fixture-token", TelegramMain: "synthetic-ru", TelegramService: "synthetic-service", TelegramEndpoint: "https://telegram.fixture", SiteBase: "https://news.fixture"}, digest: &digestRegistry{entries: make(map[string]*digestReceipt)}}
+			server := &Server{db: pool, credentials: credentials, client: client, limiter: NewSlidingWindow(3), config: Config{TelegramToken: "fixture-token", TelegramMain: "synthetic-ru", TelegramService: "synthetic-service", TelegramEndpoint: "https://telegram.fixture", SiteBase: "https://news.fixture"}, digest: &digestRegistry{}}
 			v := digestInput{Operation: "serbian_digest_retry", OperationID: "20000000-0000-4000-8000-000000000027", DomainInstanceID: domainID, Envelope: digestEnvelope{JobID: job, Attempt: 1, Deadline: deadline.Format(time.RFC3339Nano)}, Kind: kind, Payload: payload}
 			var result map[string]any
 			if tc.partialStatus != 0 {

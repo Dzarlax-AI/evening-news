@@ -36,9 +36,9 @@ func (s *semanticFixtureIndex) Neighbors(_ context.Context, a IndexedArticle, li
 	return out, nil
 }
 
-type semanticFixtureJev struct{}
+type semanticFixtureJev struct{ noOfficialChange bool }
 
-func (semanticFixtureJev) Decide(_ context.Context, input string, questions []ChoiceQuestion) (DecisionsResult, error) {
+func (f semanticFixtureJev) Decide(_ context.Context, input string, questions []ChoiceQuestion) (DecisionsResult, error) {
 	result := DecisionsResult{Model: "fixture"}
 	for _, q := range questions {
 		value := q.Choices[0].Value
@@ -58,6 +58,9 @@ func (semanticFixtureJev) Decide(_ context.Context, input string, questions []Ch
 			}
 		case "official_change":
 			value = "yes"
+			if f.noOfficialChange {
+				value = "no"
+			}
 		}
 		var probabilities []ChoiceProbability
 		for _, c := range q.Choices {

@@ -36,7 +36,7 @@ func TestProfileSnapshotKeepsProviderAndModel(t *testing.T) {
 	s.config.ActiveProvider = "gemini"
 	s.config.APIKey = "fake"
 	s.config.Model = "other-model"
-	out, err := s.generateWithSnapshot(ctx, snap, generateRequest{Mode: "text", Prompt: "hello", Options: generateOptions{Temperature: .1, MaxTokens: 10}})
+	out, err := s.generateWithSnapshot(ctx, snap, generateRequest{Prompt: "hello", Options: generateOptions{Temperature: .1, MaxTokens: 10}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestRetryAfterCannotOutliveOperationDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	_, err = s.generateWithSnapshot(ctx, snap, generateRequest{Mode: "text", Prompt: "fixture", Options: generateOptions{MaxTokens: 10}})
+	_, err = s.generateWithSnapshot(ctx, snap, generateRequest{Prompt: "fixture", Options: generateOptions{MaxTokens: 10}})
 	if err == nil || calls != 1 || time.Since(start) > time.Second/2 {
 		t.Fatalf("err=%v calls=%d", err, calls)
 	}

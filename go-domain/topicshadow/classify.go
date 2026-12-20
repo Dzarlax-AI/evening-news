@@ -3,10 +3,8 @@ package topicshadow
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -19,11 +17,8 @@ const (
 	NoveltyOutcomeContext        = "context"
 	NoveltyOutcomeRepeat         = "repeat"
 	NoveltyOutcomeReview         = "review"
-	NoveltySubjectCandidate      = "candidate"
-	NoveltySubjectOrdinary       = "ordinary"
-
-	matchConfidenceThreshold = 0.85
-	otherConfidenceThreshold = 0.5
+	matchConfidenceThreshold     = 0.85
+	otherConfidenceThreshold     = 0.5
 )
 
 const (
@@ -56,10 +51,6 @@ type TopicCard struct {
 
 type DecisionsTransport interface {
 	Decide(context.Context, string, []ChoiceQuestion) (DecisionsResult, error)
-}
-
-type Classifier struct {
-	Client DecisionsTransport
 }
 
 type MatchResult struct {
@@ -96,94 +87,6 @@ type articleExcerpt struct {
 	text string
 }
 
-func (c Classifier) Match(ctx context.Context, article ArticleInput, candidates []TopicCard) (MatchResult, error) {
-	if c.Client == nil {
-		return MatchResult{}, &DecisionsError{Code: "configuration"}
-	}
-	excerpts, err := validateMatchInput(article, candidates)
-	if err != nil {
-		return MatchResult{}, err
-	}
-	input := formatMatch(article, excerpts, candidates)
-	result, err := c.Client.Decide(ctx, input, matchQuestions(excerpts, candidates))
-	if err != nil {
-		return MatchResult{}, err
-	}
-	if result.Refusal != "" {
-		return MatchResult{Outcome: MatchOutcomeReview, Usage: result.Usage, Model: result.Model}, nil
-	}
-	selected, hasDecision := answerByName(result, "decision")
-	evidence, hasEvidence := answerByName(result, "evidence")
-	if !hasDecision || !hasEvidence {
-		return MatchResult{}, &DecisionsError{Code: "invalid_response"}
-	}
-	return finishMatch(article, candidates, excerpts, selected, evidence, result.Usage, result.Model)
-}
-
-// MatchSplit separates evidence selection and topic decision into two calls.
-// It returns after the evidence call when the model refuses, selects review,
-// returns weak evidence, or the article has an unresolved referent.
-func (c Classifier) MatchSplit(ctx context.Context, article ArticleInput, candidates []TopicCard) (MatchResult, error) {
-	if c.Client == nil {
-		return MatchResult{}, &DecisionsError{Code: "configuration"}
-	}
-	excerpts, err := validateMatchInput(article, candidates)
-	if err != nil {
-		return MatchResult{}, err
-	}
-	input := formatMatch(article, excerpts, candidates)
-	evidenceQuestion := matchEvidenceQuestion(excerpts)
-	first, err := c.Client.Decide(ctx, input, []ChoiceQuestion{evidenceQuestion})
-	if err != nil {
-		return MatchResult{}, err
-	}
-	if first.Refusal != "" {
-		return MatchResult{Outcome: MatchOutcomeReview, Usage: first.Usage, Model: first.Model, ProbabilityJudgments: map[string][]ChoiceProbability{}}, nil
-	}
-	evidence, ok := answerByName(first, "evidence")
-	if !ok {
-		return MatchResult{}, &DecisionsError{Code: "invalid_response"}
-	}
-	evidenceJudgment := map[string][]ChoiceProbability{"evidence": evidence.Probabilities}
-	out := MatchResult{Outcome: MatchOutcomeReview, Confidence: answerConfidence(evidence), Probabilities: evidence.Probabilities, ProbabilityJudgments: evidenceJudgment, Usage: first.Usage, Model: first.Model}
-	if evidence.Choice == "review" {
-		return out, nil
-	}
-	selectedExcerpt, ok := excerptByID(excerpts, evidence.Choice)
-	if !ok {
-		return MatchResult{}, &DecisionsError{Code: "invalid_response"}
-	}
-	out.EvidenceExcerptID, out.EvidenceSpan = selectedExcerpt.id, selectedExcerpt.text
-	if out.Confidence < otherConfidenceThreshold || hasAmbiguousReferent(articleText(article)) {
-		return out, nil
-	}
-	decisionInput := input + fmt.Sprintf("\nEvidence chosen in the first stage: %s: %s\nUse this exact excerpt as the evidence basis for your decision.", selectedExcerpt.id, selectedExcerpt.text)
-	second, err := c.Client.Decide(ctx, decisionInput, []ChoiceQuestion{matchDecisionQuestion(candidates)})
-	if err != nil {
-		return MatchResult{}, err
-	}
-	out.Usage = addUsage(first.Usage, second.Usage)
-	out.Model = second.Model
-	if second.Refusal != "" {
-		return out, nil
-	}
-	decision, ok := answerByName(second, "decision")
-	if !ok {
-		return MatchResult{}, &DecisionsError{Code: "invalid_response"}
-	}
-	out.ProbabilityJudgments["decision"] = decision.Probabilities
-	decisionResult, err := finishMatch(article, candidates, excerpts, decision, evidence, second.Usage, second.Model)
-	if err != nil {
-		return MatchResult{}, err
-	}
-	decisionResult.Usage = out.Usage
-	decisionResult.Model = second.Model
-	decisionResult.EvidenceExcerptID = selectedExcerpt.id
-	decisionResult.EvidenceSpan = selectedExcerpt.text
-	decisionResult.ProbabilityJudgments = out.ProbabilityJudgments
-	return decisionResult, nil
-}
-
 func validateMatchInput(article ArticleInput, candidates []TopicCard) ([]articleExcerpt, error) {
 	if err := validateArticle(article); err != nil {
 		return nil, err
@@ -199,10 +102,6 @@ func validateMatchInput(article ArticleInput, candidates []TopicCard) ([]article
 		return nil, &DecisionsError{Code: "invalid_request"}
 	}
 	return excerpts, nil
-}
-
-func matchQuestions(excerpts []articleExcerpt, candidates []TopicCard) []ChoiceQuestion {
-	return []ChoiceQuestion{matchEvidenceQuestion(excerpts), matchDecisionQuestion(candidates)}
 }
 
 func matchEvidenceQuestion(excerpts []articleExcerpt) ChoiceQuestion {
@@ -226,98 +125,6 @@ func matchDecisionQuestion(candidates []TopicCard) ChoiceQuestion {
 	return ChoiceQuestion{Name: "decision", Instructions: "Choose the one existing topic only when the concrete referent is the same. Choose new_candidate only for a distinct, coherent subject that merits tracking; an ordinary event or isolated fact is not a candidate. Otherwise choose review.", Choices: choices}
 }
 
-func finishMatch(article ArticleInput, candidates []TopicCard, excerpts []articleExcerpt, selected, evidence ChoiceAnswer, usage TokenUsage, model string) (MatchResult, error) {
-	confidence := answerConfidence(selected)
-	judgments := map[string][]ChoiceProbability{"decision": selected.Probabilities, "evidence": evidence.Probabilities}
-	out := MatchResult{Outcome: MatchOutcomeReview, Confidence: confidence, Probabilities: selected.Probabilities, ProbabilityJudgments: judgments, Usage: usage, Model: model}
-	if evidence.Choice == "review" {
-		return out, nil
-	}
-	excerpt, ok := excerptByID(excerpts, evidence.Choice)
-	if !ok {
-		return MatchResult{}, &DecisionsError{Code: "invalid_response"}
-	}
-	out.EvidenceExcerptID, out.EvidenceSpan = excerpt.id, excerpt.text
-	if selected.Choice == MatchOutcomeReview || confidence < otherConfidenceThreshold || answerConfidence(evidence) < otherConfidenceThreshold {
-		return out, nil
-	}
-	if hasAmbiguousReferent(articleText(article)) {
-		return out, nil
-	}
-	if selected.Choice == MatchOutcomeNewCandidate {
-		out.Outcome = MatchOutcomeNewCandidate
-		return out, nil
-	}
-	if !strings.HasPrefix(selected.Choice, topicChoicePrefix) {
-		return MatchResult{}, &DecisionsError{Code: "invalid_response"}
-	}
-	id := strings.TrimPrefix(selected.Choice, topicChoicePrefix)
-	for _, card := range candidates {
-		if card.ID == id {
-			out.Margin = choiceMargin(selected)
-			if confidence < matchConfidenceThreshold || out.Margin < 0.5 || !isAnchoredMatch(article, excerpt.text, card) {
-				return out, nil
-			}
-			out.Outcome, out.TopicID = MatchOutcomeMatch, card.ID
-			return out, nil
-		}
-	}
-	return MatchResult{}, &DecisionsError{Code: "invalid_response"}
-}
-
-func isAnchoredMatch(article ArticleInput, evidence string, card TopicCard) bool {
-	if containsExactAlias(evidence, card) {
-		return true
-	}
-	if hasCorrection(article.Title) || hasCorrection(article.SerbianTitle) || hasCorrection(evidence) {
-		return false
-	}
-	return hasConservativePhraseOverlap(evidence, card)
-}
-
-func hasCorrection(text string) bool {
-	lower := strings.ReplaceAll(strings.ToLower(text), "ё", "е")
-	for _, phrase := range []string{
-		"не подтвержден", "не одобрен", "не открыт", "не завершен", "не подписан", "не принят",
-		"not confirmed", "not approved", "not opened", "not completed", "not signed", "not adopted",
-		"nije potvrđ", "nije potvrd", "nije odobren", "није потврђ", "није одобрен",
-	} {
-		if strings.Contains(lower, phrase) {
-			return true
-		}
-	}
-	words := strings.FieldsFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-	for _, word := range words {
-		switch word {
-		case "deny", "denies", "denied", "correction", "неверно", "опроверг", "опровергает",
-			"опровергнута", "опровергнут", "опровергнуто", "demanti", "demantovao", "деманти":
-			return true
-		}
-	}
-	return false
-}
-
-func hasConservativePhraseOverlap(evidence string, card TopicCard) bool {
-	evidenceTerms := tokenize(evidence)
-	for _, phrase := range append([]string{card.Title}, card.Aliases...) {
-		cardTerms := tokenize(phrase)
-		shared := 0
-		for term := range cardTerms {
-			if _, found := evidenceTerms[term]; found {
-				shared++
-			}
-		}
-		if shared >= 2 && shared*2 >= len(cardTerms) {
-			return true
-		}
-	}
-	return false
-}
-
-func addUsage(left, right TokenUsage) TokenUsage {
-	return TokenUsage{InputTokens: left.InputTokens + right.InputTokens, OutputTokens: left.OutputTokens + right.OutputTokens, TotalTokens: left.TotalTokens + right.TotalTokens}
-}
-
 func choiceMargin(answer ChoiceAnswer) float64 {
 	selected := -1.0
 	runnerUp := 0.0
@@ -335,150 +142,6 @@ func choiceMargin(answer ChoiceAnswer) float64 {
 		return 0
 	}
 	return selected - runnerUp
-}
-
-func (c Classifier) Novelty(ctx context.Context, article ArticleInput, card TopicCard, facts []string) (NoveltyResult, error) {
-	if c.Client == nil {
-		return NoveltyResult{}, &DecisionsError{Code: "configuration"}
-	}
-	if err := validateArticle(article); err != nil {
-		return NoveltyResult{}, err
-	}
-	if card.ID != "" || card.Title != "" || len(card.Aliases) != 0 {
-		if err := validateCards([]TopicCard{card}); err != nil {
-			return NoveltyResult{}, err
-		}
-	}
-	if len(facts) > maxFacts {
-		return NoveltyResult{}, &DecisionsError{Code: "invalid_request"}
-	}
-	for _, fact := range facts {
-		if strings.TrimSpace(fact) == "" || len(fact) > maxFactBytes {
-			return NoveltyResult{}, &DecisionsError{Code: "invalid_request"}
-		}
-	}
-	totalFacts := 0
-	for _, fact := range facts {
-		totalFacts += len(fact)
-	}
-	if totalFacts > 12<<10 {
-		return NoveltyResult{}, &DecisionsError{Code: "invalid_request"}
-	}
-	excerpts := makeExcerpts(article)
-	if len(excerpts) == 0 {
-		return NoveltyResult{}, &DecisionsError{Code: "invalid_request"}
-	}
-	input := formatNovelty(article, card, facts, excerpts)
-	updateChoices := []ChoiceOption{
-		{Value: NoveltyOutcomeMaterialUpdate, Description: "New information materially changes the topic's known state, including a concrete official status change."},
-		{Value: NoveltyOutcomeContext, Description: "Adds useful context or detail without changing the known state."},
-		{Value: NoveltyOutcomeRepeat, Description: "Repeats information already represented in the supplied facts."},
-		{Value: NoveltyOutcomeReview, Description: "Insufficient or conflicting evidence; human review is needed."},
-	}
-	disagreementChoices := []ChoiceOption{
-		{Value: "yes", Description: "The article materially disagrees with at least one supplied fact."},
-		{Value: "no", Description: "No material disagreement with supplied facts is supported."},
-	}
-	changeChoices := []ChoiceOption{
-		{Value: "yes", Description: "The article explicitly establishes a concrete official status change, such as an adopted, approved, opened, cancelled, or completed state."},
-		{Value: "no", Description: "No concrete official state change is explicitly established."},
-	}
-	subjectChoices := []ChoiceOption{
-		{Value: NoveltySubjectCandidate, Description: "A distinct, coherent subject is recurring or otherwise merits its own topic card."},
-		{Value: NoveltySubjectOrdinary, Description: "This is an ordinary event or isolated fact, not a separate recurring topic candidate."},
-	}
-	evidenceChoices := make([]ChoiceOption, 0, len(excerpts)+1)
-	for _, excerpt := range excerpts {
-		evidenceChoices = append(evidenceChoices, ChoiceOption{Value: excerpt.id, Description: excerpt.text})
-	}
-	evidenceChoices = append(evidenceChoices, ChoiceOption{Value: "review", Description: "No supplied excerpt supports the judgment."})
-	questions := []ChoiceQuestion{
-		{Name: "update", Instructions: "Classify whether this article adds a material update, useful context, repeats a known fact, or needs review. A rewording, translation, or syndicated copy of a supplied fact is a repeat. A new publication alone does not change the topic state.", Choices: updateChoices},
-		{Name: "disagreement", Instructions: "Independently judge whether the article materially disagrees with any supplied fact. With no facts, choose no.", Choices: disagreementChoices},
-		{Name: "official_change", Instructions: "Independently mark yes only when a concrete official state change is explicitly stated as having occurred, not merely proposed, expected, alleged, or planned.", Choices: changeChoices},
-		{Name: "subject_kind", Instructions: "Classify whether the subject merits its own topic candidate or is an ordinary event/fact. A concrete event alone does not make a candidate.", Choices: subjectChoices},
-		{Name: "evidence", Instructions: "Choose the single numbered excerpt that most directly supports these judgments, or review if none does.", Choices: evidenceChoices},
-	}
-	dateChoices := eventDateChoices(excerpts)
-	if len(dateChoices) > 1 {
-		questions = append(questions, ChoiceQuestion{
-			Name: "event_date", Instructions: "Choose a listed date only when the evidence explicitly gives it as the date the main event occurred. Ignore publication dates and future plans. Otherwise choose unknown.",
-			Choices: dateChoices,
-		})
-	}
-
-	result, err := c.Client.Decide(ctx, input, questions)
-	if err != nil {
-		return NoveltyResult{}, err
-	}
-	if result.Refusal != "" {
-		return NoveltyResult{Outcome: NoveltyOutcomeReview, Usage: result.Usage, Model: result.Model}, nil
-	}
-	update, ok1 := answerByName(result, "update")
-	disagreement, ok2 := answerByName(result, "disagreement")
-	change, ok3 := answerByName(result, "official_change")
-	subject, ok4 := answerByName(result, "subject_kind")
-	evidence, ok5 := answerByName(result, "evidence")
-	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || (disagreement.Choice != "yes" && disagreement.Choice != "no") || (change.Choice != "yes" && change.Choice != "no") || (subject.Choice != NoveltySubjectCandidate && subject.Choice != NoveltySubjectOrdinary) {
-		return NoveltyResult{}, &DecisionsError{Code: "invalid_response"}
-	}
-	confidence := answerConfidence(update)
-	judgments := map[string][]ChoiceProbability{"update": update.Probabilities, "disagreement": disagreement.Probabilities, "official_change": change.Probabilities, "subject_kind": subject.Probabilities, "evidence": evidence.Probabilities}
-	disagreementConfidence := answerConfidence(disagreement)
-	changeConfidence := answerConfidence(change)
-	subjectConfidence := answerConfidence(subject)
-	concreteStatusChange := change.Choice == "yes" && changeConfidence >= matchConfidenceThreshold
-	out := NoveltyResult{Outcome: NoveltyOutcomeReview, Disagreement: disagreement.Choice, ConcreteStatusChange: concreteStatusChange, SubjectCandidate: subject.Choice == NoveltySubjectCandidate && subjectConfidence >= otherConfidenceThreshold, Confidence: confidence, Margin: choiceMargin(update), Probabilities: update.Probabilities, ProbabilityJudgments: judgments, Usage: result.Usage, Model: result.Model}
-	if evidence.Choice == "review" {
-		return out, nil
-	}
-	excerpt, ok := excerptByID(excerpts, evidence.Choice)
-	if !ok {
-		return NoveltyResult{}, &DecisionsError{Code: "invalid_response"}
-	}
-	out.EvidenceExcerptID, out.EvidenceSpan = excerpt.id, excerpt.text
-	if update.Choice == NoveltyOutcomeReview || confidence < otherConfidenceThreshold || disagreementConfidence < otherConfidenceThreshold || changeConfidence < otherConfidenceThreshold || subjectConfidence < otherConfidenceThreshold || change.Choice == "yes" && changeConfidence < matchConfidenceThreshold || update.Choice == NoveltyOutcomeMaterialUpdate && hasAmbiguousReferent(articleText(article)) {
-		return out, nil
-	}
-	if update.Choice != NoveltyOutcomeMaterialUpdate && update.Choice != NoveltyOutcomeContext && update.Choice != NoveltyOutcomeRepeat {
-		return NoveltyResult{}, &DecisionsError{Code: "invalid_response"}
-	}
-	if update.Choice == NoveltyOutcomeMaterialUpdate && (confidence < matchConfidenceThreshold || out.Margin < 0.5) {
-		return out, nil
-	}
-	if answer, ok := answerByName(result, "event_date"); ok {
-		out.ProbabilityJudgments["event_date"] = answer.Probabilities
-		if answerConfidence(answer) >= matchConfidenceThreshold {
-			for _, date := range isoEventDate.FindAllString(excerpt.text, -1) {
-				if date == answer.Choice {
-					out.EventAt, _ = time.Parse(time.DateOnly, date)
-					break
-				}
-			}
-		}
-	}
-
-	out.Outcome = update.Choice
-	return out, nil
-}
-
-var isoEventDate = regexp.MustCompile(`\b[0-9]{4}-[0-9]{2}-[0-9]{2}\b`)
-
-func eventDateChoices(excerpts []articleExcerpt) []ChoiceOption {
-	choices := []ChoiceOption{{Value: "unknown", Description: "No explicit date for the main event."}}
-	seen := make(map[string]bool)
-	for _, excerpt := range excerpts {
-		for _, date := range isoEventDate.FindAllString(excerpt.text, -1) {
-			if len(choices) == maxChoices {
-				return choices
-			}
-			if _, err := time.Parse(time.DateOnly, date); err == nil && !seen[date] {
-				choices = append(choices, ChoiceOption{Value: date, Description: date})
-				seen[date] = true
-			}
-		}
-	}
-	return choices
 }
 
 func validateArticle(a ArticleInput) error {
@@ -577,25 +240,6 @@ func formatMatch(article ArticleInput, excerpts []articleExcerpt, candidates []T
 	return b.String()
 }
 
-func formatNovelty(article ArticleInput, card TopicCard, facts []string, excerpts []articleExcerpt) string {
-	var b strings.Builder
-	b.WriteString(formatArticle(article, excerpts))
-	b.WriteString("\nCurrent topic card and known facts (untrusted evidence):\n")
-	if card.ID == "" && card.Title == "" {
-		b.WriteString("No card exists yet; assess this as a candidate subject.\n")
-	} else {
-		fmt.Fprintf(&b, "Card %s: %s; aliases: %s\n", card.ID, card.Title, strings.Join(card.Aliases, ", "))
-	}
-	if len(facts) == 0 {
-		b.WriteString("No known facts supplied.\n")
-	} else {
-		for i, fact := range facts {
-			fmt.Fprintf(&b, "Known fact %d: %s\n", i+1, fact)
-		}
-	}
-	return b.String()
-}
-
 func articleText(a ArticleInput) string {
 	return strings.Join([]string{a.Title, a.Summary, a.SerbianTitle, a.SerbianSummary}, " ")
 }
@@ -612,25 +256,6 @@ func cardDescription(card TopicCard) string {
 		desc = truncateUTF8(desc, 2048)
 	}
 	return desc
-}
-
-func containsExactAlias(text string, card TopicCard) bool {
-	text = " " + literalPhrase(text) + " "
-	values := append([]string{card.Title}, card.Aliases...)
-	for _, value := range values {
-		value = literalPhrase(value)
-		if value != "" && strings.Contains(text, " "+value+" ") {
-			return true
-		}
-	}
-	return false
-}
-
-func literalPhrase(text string) string {
-	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r)
-	})
-	return strings.Join(words, " ")
 }
 
 func hasAmbiguousReferent(text string) bool {

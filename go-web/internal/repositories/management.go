@@ -627,23 +627,6 @@ func (r *ManagementRepository) SummaryCategories(ctx context.Context) (map[strin
 	}
 	return map[string]any{"categories": out, "total_categories": len(out)}, rows.Err()
 }
-func (r *ManagementRepository) Summary(ctx context.Context, id int64) (map[string]any, error) {
-	var date time.Time
-	var category, text string
-	var count int64
-	var created, updated *time.Time
-	err := r.pool.QueryRow(ctx, `SELECT date,category,summary_text,articles_count,created_at,updated_at FROM daily_summaries WHERE id=$1`, id).Scan(&date, &category, &text, &count, &created, &updated)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, &management.APIError{Status: 404, Detail: "Summary not found"}
-	}
-	if err != nil {
-		return nil, err
-	}
-	if updated == nil {
-		updated = created
-	}
-	return map[string]any{"id": id, "date": date.Format("2006-01-02"), "category": category, "summary_text": text, "articles_count": count, "created_at": isoNaive(created), "updated_at": isoNaive(updated)}, nil
-}
 func (r *ManagementRepository) ProcessingStatus(ctx context.Context) (map[string]any, error) {
 	var queued, active int64
 	if err := r.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state IN ('queued','interrupted')),count(*) FILTER (WHERE state='running') FROM background_jobs`).Scan(&queued, &active); err != nil {

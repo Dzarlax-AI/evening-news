@@ -10,7 +10,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -116,7 +115,6 @@ func capabilityHash(v string) ([]byte, bool) {
 	h := sha256.Sum256(b)
 	return h[:], true
 }
-func (s *Service) safe(r *http.Request) bool { return s.valid() && r != nil }
 func (s *Service) addressHash(ip string) []byte {
 	parsed := net.ParseIP(ip)
 	if parsed == nil {

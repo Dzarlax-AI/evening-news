@@ -1,6 +1,6 @@
 # Captured extraction replay
 
-This Go 1.25.6 module contains captured extraction replay and a separately invoked private extraction service. The replay CLI does not connect to production databases, fetch pages, start a browser, call AI services, or send messages. Loopback prototype adapters remain separate from the public HTTP/browser transport used by the service. See [service contracts and operations](../docs/extractor-service.md).
+This Go module contains captured extraction replay and a separately invoked private extraction service. The replay CLI does not connect to production databases, fetch pages, start a browser, call AI services, or send messages. Loopback prototype adapters remain separate from the public HTTP/browser transport used by the service. See [service contracts and operations](../docs/extractor-service.md).
 
 From `go/`:
 
@@ -11,7 +11,7 @@ go run ./cmd/extract-replay -corpus ../tests/fixtures/go-parity/manifest.json -c
 go build -o extract-replay.exe ./cmd/extract-replay
 ```
 
-The CLI reads the version 1 manifest used by the Python replay harness. It emits one JSONL record per case per cycle. Unknown input fields, unsupported strategies, missing expectations, and failed expectations do not silently pass. Object fields in `expected.fields` are recursive projections; arrays retain strict length and order. This lets semantic poll/contact/location checks omit process-dependent identifiers. Cases run concurrently, so output order is unspecified; join by `case_id` and `cycle`.
+The CLI reads the version 1 manifest from the original replay harness. It emits one JSONL record per case per cycle. Unknown input fields, unsupported strategies, missing expectations, and failed expectations do not silently pass. Object fields in `expected.fields` are recursive projections; arrays retain strict length and order. This lets semantic poll/contact/location checks omit process-dependent identifiers. Cases run concurrently, so output order is unspecified; join by `case_id` and `cycle`.
 
 Exit codes: 0 means all supplied assertions passed; 1 means one or more case assertions failed; 2 means invalid arguments, manifest, or output errors. Passing a synthetic corpus is not an all-methods compatibility result.
 
@@ -45,8 +45,7 @@ The Go readability library differs from Python readability. Body/metadata equiva
 
 The service entrypoint is `go run ./cmd/extract-service`; it requires a dedicated
 `EXTRACTOR_SERVICE_TOKEN` and defaults to port 8080. It has no sender or database.
-Python integration is disabled by default. Building the service does not activate
-it in production; production rollout remains separately gated.
+The News clients use the authenticated [private extraction API](../docs/extractor-service.md).
 
 ## Controlled live transport checks
 
@@ -58,4 +57,4 @@ $env:GO_BROWSER_TEST_REQUIRED='1'
 go test -count=1 ./...
 ```
 
-Run serially against that browser: concurrent reviewers change its global target set and invalidate ownership assertions. Without the endpoint, live tests skip. The loopback adapter disables workers, frames, popups and WebSockets through additional CSP installed before parsing. It preserves existing CSP and bounds both wire responses and decoded source conservatively. These tests do not implement production orchestration. See [current evidence and limitations](../docs/go-benchmark-report.md).
+Run serially against that browser: concurrent reviewers change its global target set and invalidate ownership assertions. Without the endpoint, live tests skip. The loopback adapter disables workers, frames, popups and WebSockets through additional CSP installed before parsing. It preserves existing CSP and bounds both wire responses and decoded source conservatively. These tests do not implement production orchestration. See [current evidence and limitations](../docs/archive/2026/extraction/go-benchmark-report.md).

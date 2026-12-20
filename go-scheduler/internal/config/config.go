@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -29,8 +28,6 @@ type Config struct {
 	StartPaused bool
 	BuildID     string
 }
-
-func Load() (Config, error) { return LoadFrom(os.Getenv) }
 
 func LoadFrom(getenv func(string) string) (Config, error) {
 	var c Config

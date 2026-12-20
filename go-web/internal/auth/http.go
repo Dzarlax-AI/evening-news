@@ -24,14 +24,12 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /auth/login", s.handleLogin)
 	mux.HandleFunc("GET /auth/me", s.handleMe)
 	mux.HandleFunc("POST /auth/refresh", s.handleRefresh)
-	mux.HandleFunc("GET /auth/security-status", s.handleSecurityStatus)
 	mux.HandleFunc("POST /auth/logout", func(w http.ResponseWriter, _ *http.Request) {
 		if s.managed != nil {
 			http.SetCookie(w, &http.Cookie{Name: AdminCookie, Value: "", Path: "/", HttpOnly: true, Secure: !s.config.Development, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 		}
 		writeJSON(w, 200, map[string]string{"message": "Logged out successfully. Please discard your token."})
 	})
-	mux.HandleFunc("GET /auth-status", s.handleAuthStatus)
 	mux.HandleFunc("GET /api/public/admin-check", s.handleAdminCheck)
 }
 
@@ -94,19 +92,6 @@ func (s *Service) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, tokenResponse{AccessToken: token, TokenType: "bearer", ExpiresIn: int(TokenTTL.Seconds()), Level: p.Level})
 }
 
-func (s *Service) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
-	configured := s.config.Password != ""
-	if s.managed != nil {
-		var err error
-		configured, err = s.managed.configured(r.Context())
-		if err != nil {
-			writeJSON(w, 503, map[string]string{"detail": "Authentication unavailable"})
-			return
-		}
-	}
-	writeJSON(w, 200, map[string]any{"admin_auth_configured": configured, "admin_username": s.config.Username, "password_set": configured})
-}
-
 func (s *Service) handleAdminCheck(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.PublicAdmin(r)
 	if !ok {
@@ -114,21 +99,6 @@ func (s *Service) handleAdminCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"admin": true, "user": p.Username})
-}
-
-func (s *Service) handleSecurityStatus(w http.ResponseWriter, r *http.Request) {
-	configured := s.config.Password != ""
-	if s.managed != nil {
-		var err error
-		configured, err = s.managed.configured(r.Context())
-		if err != nil {
-			writeJSON(w, 503, map[string]string{"detail": "Authentication unavailable"})
-			return
-		}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	writeJSON(w, 200, map[string]any{"admin_auth_configured": configured, "jwt_expiration_hours": 24, "rate_limiting_enabled": true, "lockout_threshold": lockThreshold, "lockout_duration_minutes": 5, "failed_attempts_count": len(s.failed), "locked_ips_count": len(s.locked)})
 }
 
 func asAuthError(err error) *AuthError {

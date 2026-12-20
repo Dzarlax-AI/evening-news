@@ -55,15 +55,26 @@ type routeInventory struct {
 	} `json:"registered_routes"`
 }
 
-// Keep this empty by default: every frozen baseline method must resolve to a
-// concrete Go ServeMux pattern. Any approved gap must have a method/path key and
-// a short reason here, and should be removed once its route is implemented.
-var routeCoverageAllowlist = map[string]string{}
+// Retirements are checked against the untouched historical registration fixture.
+var retiredRoutes = map[string]bool{
+	"/api/v1/stats/queue":                    true,
+	"/health/app":                            true,
+	"/docs/oauth2-redirect":                  true,
+	"/api/v1/process/retry":                  true,
+	"/api/v1/system/migrations/run":          true,
+	"/api/v1/summaries/{summary_id}":         true,
+	"/auth/security-status":                  true,
+	"/auth-status":                           true,
+	"/api/v1/system/process-monitor/cleanup": true,
+	"/api/v1/system/process-monitor":         true,
+	"/api/v1/system/info":                    true,
+	"/api/v1/stats/extractor":                true,
+}
 
 func assembleInventoryMux(t *testing.T) (*http.ServeMux, *fakeBackendOps) {
 	t.Helper()
 	service := auth.New(auth.Config{Username: "admin", Password: "test-only", JWTSecret: "test-only-signing-key", Development: true})
-	ui := New(Config{Reader: inventoryReader{}, PublicAdmin: func(*http.Request) bool { return false }, TemplatesDir: "../../templates", StaticDir: "../../../web/static", StartedAt: time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC)})
+	ui := New(Config{Reader: inventoryReader{}, PublicAdmin: func(*http.Request) bool { return false }, TemplatesDir: "../../templates", StaticDir: "../../../web/static"})
 	mux := http.NewServeMux()
 	ui.Register(mux)
 	service.Register(mux)
@@ -136,6 +147,12 @@ func TestFrozenRouteInventoryMatchesAssembledMux(t *testing.T) {
 				mux.ServeHTTP(resp, req)
 				matched := normalizeMuxPattern(req.Pattern)
 				want := normalizeMuxPattern(route.Path)
+				if retiredRoutes[route.Path] {
+					if (resp.Code != http.StatusNotFound && !(method == http.MethodPost && resp.Code == http.StatusMethodNotAllowed)) || matched == want {
+						t.Errorf("retired route resolved: %q status=%d", req.Pattern, resp.Code)
+					}
+					return
+				}
 				if method == http.MethodHead {
 					// Go's ServeMux correctly serves HEAD through the matching GET route.
 					matchedMethod := req.Pattern
@@ -145,10 +162,6 @@ func TestFrozenRouteInventoryMatchesAssembledMux(t *testing.T) {
 				}
 				if matched != want {
 					key := method + " " + route.Path
-					if reason, ok := routeCoverageAllowlist[key]; ok && strings.TrimSpace(reason) != "" {
-						t.Logf("explicit route migration allowance: %s: %s", key, reason)
-						return
-					}
 					missing = append(missing, key+" (matched "+req.Pattern+")")
 					t.Errorf("no matching registered Go route: pattern=%q status=%d", req.Pattern, resp.Code)
 				}
@@ -169,7 +182,7 @@ func TestDocsRoutesServeFrozenOpenAPIWithoutRemoteAssets(t *testing.T) {
 	if err := RegisterDocs(mux, "../../contracts/openapi.json"); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/docs", "/redoc", "/docs/oauth2-redirect"} {
+	for _, path := range []string{"/docs", "/redoc"} {
 		resp := httptest.NewRecorder()
 		mux.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, path, nil))
 		if resp.Code != http.StatusOK || !strings.HasPrefix(resp.Header().Get("Content-Type"), "text/html") {
@@ -188,7 +201,7 @@ func TestDocsRoutesServeFrozenOpenAPIWithoutRemoteAssets(t *testing.T) {
 	if err := json.Unmarshal(resp.Body.Bytes(), &served); err != nil {
 		t.Fatal(err)
 	}
-	if len(served["paths"].(map[string]any)) != 96 {
+	if len(served["paths"].(map[string]any)) != 85 {
 		t.Fatalf("unexpected frozen schema path count: %d", len(served["paths"].(map[string]any)))
 	}
 }
@@ -215,6 +228,11 @@ func TestCheckedInOpenAPIPreservesBaselineAndAddsAISettings(t *testing.T) {
 	if err := json.Unmarshal(contractBytes, &got); err != nil {
 		t.Fatal(err)
 	}
+	baseline := want.(map[string]any)
+	for path := range retiredRoutes {
+		delete(baseline["paths"].(map[string]any), path)
+	}
+	delete(baseline["components"].(map[string]any)["schemas"].(map[string]any), "SelectedRetryRequest")
 	gotRoot := got.(map[string]any)
 	paths := gotRoot["paths"].(map[string]any)
 	stats := paths["/admin/stats"].(map[string]any)["get"].(map[string]any)
@@ -266,16 +284,16 @@ func TestDocumentationShellLocalesAndFrozenData(t *testing.T) {
 	if err := RegisterDocs(mux, "../../contracts/openapi.json"); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/docs", "/redoc", "/docs/oauth2-redirect"} {
+	for _, path := range []string{"/docs", "/redoc"} {
 		ru := request(mux, "GET", path)
 		sr := request(mux, "GET", path+"?locale=sr-Latn")
 		if ru.Code != 200 || !strings.Contains(ru.Body.String(), `lang="ru"`) || sr.Code != 200 || !strings.Contains(sr.Body.String(), `lang="sr-Latn"`) {
 			t.Fatalf("%s locales: ru=%d sr=%d", path, ru.Code, sr.Code)
 		}
-		if path != "/docs/oauth2-redirect" && !strings.Contains(sr.Body.String(), `href="/static/css/dzarlax.css"`) {
+		if !strings.Contains(sr.Body.String(), `href="/static/css/dzarlax.css"`) {
 			t.Fatal("language switcher design-system styles missing")
 		}
-		if path != "/docs/oauth2-redirect" && (!strings.Contains(ru.Body.String(), "Операции") || !strings.Contains(sr.Body.String(), "Operacije") || ru.Header().Get("ETag") == sr.Header().Get("ETag")) {
+		if !strings.Contains(ru.Body.String(), "Операции") || !strings.Contains(sr.Body.String(), "Operacije") || ru.Header().Get("ETag") == sr.Header().Get("ETag") {
 			t.Fatalf("%s localized shell or cache mismatch", path)
 		}
 		if w := request(mux, "GET", path+"?locale=unknown"); w.Code != http.StatusNotFound {

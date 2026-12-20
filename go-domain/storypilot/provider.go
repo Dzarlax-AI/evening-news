@@ -6,17 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"net/http"
 	"strings"
 	"time"
 )
 
 const (
-	textModel        = "gpt-6-luna"
-	vectorModel      = "text-embedding-3-small"
-	vectorDimensions = 1536
-	maxWireBytes     = 2 << 20
+	textModel    = "gpt-6-luna"
+	maxWireBytes = 2 << 20
 )
 
 var (
@@ -37,7 +34,6 @@ type Provider struct {
 }
 
 type providerUsage struct {
-	Prompt  int64 `json:"prompt_tokens"`
 	Input   int64 `json:"input_tokens"`
 	Output  int64 `json:"output_tokens"`
 	Total   int64 `json:"total_tokens"`
@@ -57,28 +53,21 @@ type providerResult struct {
 	Model    string          `json:"model"`
 	Status   string          `json:"status"`
 	Usage    providerUsage   `json:"usage"`
-	Data     json.RawMessage `json:"data"`
 	Output   json.RawMessage `json:"output"`
 }
 
-func (r providerResult) cost(model string, maxInput, maxOutput int64) (nano, input, output int64, ok bool) {
-	if model == textModel && r.Tier != "default" {
+func (r providerResult) cost(maxInput, maxOutput int64) (nano, input, output int64, ok bool) {
+	if r.Tier != "default" {
 		return
 	}
-	if r.Model != model {
-		version, matches := strings.CutPrefix(r.Model, model+"-")
+	if r.Model != textModel {
+		version, matches := strings.CutPrefix(r.Model, textModel+"-")
 		if _, err := time.Parse("2006-01-02", version); !matches || err != nil {
 			return
 		}
 	}
 	u := r.Usage
-	if model == vectorModel {
-		if u.Prompt <= 0 || u.Prompt > maxInput || u.Prompt != u.Total {
-			return
-		}
-		return 20 * u.Prompt, u.Prompt, 0, true
-	}
-	if model != textModel || u.Input <= 0 || u.Input > maxInput || u.Output < 0 || u.Output > maxOutput || u.Total != u.Input+u.Output || u.Details == nil {
+	if u.Input <= 0 || u.Input > maxInput || u.Output < 0 || u.Output > maxOutput || u.Total != u.Input+u.Output || u.Details == nil {
 		return
 	}
 	d := u.Details
@@ -88,7 +77,7 @@ func (r providerResult) cost(model string, maxInput, maxOutput int64) (nano, inp
 	return (u.Input-d.Read-d.Write)*100 + d.Read*10 + d.Write*125 + u.Output*500, u.Input, u.Output, true
 }
 
-func (p *Provider) send(ctx context.Context, model string, payload any, maxTokens int) (providerResult, error) {
+func (p *Provider) send(ctx context.Context, payload any, maxTokens int) (providerResult, error) {
 	var empty providerResult
 	if p == nil || p.Key == nil || p.Reserve == nil || p.Finish == nil {
 		return empty, errConfig
@@ -99,18 +88,14 @@ func (p *Provider) send(ctx context.Context, model string, payload any, maxToken
 	}
 	// Even byte-level tokenization, framing and all cache writes fit the hold.
 	inputBound := int64(len(body) + 512)
-	kind, rate := "responses", int64(125)
-	if model == vectorModel {
-		kind, rate = "embeddings", 20
-	}
-	hold := inputBound*rate + int64(maxTokens)*500
+	hold := inputBound*125 + int64(maxTokens)*500
 	callCtx, cancel := context.WithTimeout(ctx, 100*time.Second)
 	defer cancel()
 	key, err := p.Key(callCtx)
 	if err != nil || strings.TrimSpace(key) == "" || strings.ContainsAny(key, "\r\n") {
 		return empty, errConfig
 	}
-	req, err := http.NewRequestWithContext(callCtx, http.MethodPost, "https://api.openai.com/v1/"+kind, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(callCtx, http.MethodPost, "https://api.openai.com/v1/responses", bytes.NewReader(body))
 	if err != nil {
 		return empty, errInput
 	}
@@ -118,12 +103,12 @@ func (p *Provider) send(ctx context.Context, model string, payload any, maxToken
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	client := http.Client{Transport: p.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	id, err := p.Reserve(callCtx, kind, hold)
+	id, err := p.Reserve(callCtx, "responses", hold)
 	if err != nil {
 		return empty, err
 	}
 	result := callOnce(&client, req)
-	nano, in, out, known := result.cost(model, inputBound, int64(maxTokens))
+	nano, in, out, known := result.cost(inputBound, int64(maxTokens))
 	if !known {
 		nano = hold
 	}
@@ -199,7 +184,7 @@ func (p *Provider) Ask(ctx context.Context, instruction string, input any, schem
 		return errInput
 	}
 	format := map[string]any{"type": "json_schema", "name": "story", "strict": true, "schema": schema}
-	result, err := p.send(ctx, textModel, map[string]any{
+	result, err := p.send(ctx, map[string]any{
 		"model": textModel, "service_tier": "default", "store": false, "instructions": instruction, "input": string(data),
 		"max_output_tokens": maxTokens, "text": map[string]any{"format": format},
 	}, maxTokens)
@@ -245,41 +230,4 @@ func (p *Provider) Ask(ctx context.Context, instruction string, input any, schem
 		return errWire
 	}
 	return nil
-}
-
-func (p *Provider) Embed(ctx context.Context, texts []string) ([][]float32, error) {
-	if len(texts) == 0 || len(texts) > 32 {
-		return nil, errInput
-	}
-	for _, text := range texts {
-		if strings.TrimSpace(text) == "" || len(text) > 8191 {
-			return nil, errInput
-		}
-	}
-	result, err := p.send(ctx, vectorModel, map[string]any{"model": vectorModel, "input": texts, "dimensions": vectorDimensions, "encoding_format": "float"}, 0)
-	if err != nil {
-		return nil, err
-	}
-	var data []struct {
-		Index     *int      `json:"index"`
-		Embedding []float32 `json:"embedding"`
-	}
-	if json.Unmarshal(result.Data, &data) != nil || len(data) != len(texts) {
-		return nil, errWire
-	}
-	vec := make([][]float32, len(texts))
-	for _, d := range data {
-		if d.Index == nil || *d.Index < 0 || *d.Index >= len(vec) || vec[*d.Index] != nil || len(d.Embedding) != vectorDimensions {
-			return nil, errWire
-		}
-		norm := 0.0
-		for _, v := range d.Embedding {
-			norm += float64(v) * float64(v)
-		}
-		if math.IsNaN(norm) || math.Abs(norm-1) > 0.01 {
-			return nil, errWire
-		}
-		vec[*d.Index] = d.Embedding
-	}
-	return vec, nil
 }

@@ -77,7 +77,7 @@ func TestBoundaryStreamsBeforeDeadlineAndCancelsLateWrites(t *testing.T) {
 	})}
 	server := httptest.NewServer(b)
 	defer server.Close()
-	req, _ := http.NewRequest("GET", server.URL+"/internal/web/v1/system/info", nil)
+	req, _ := http.NewRequest("GET", server.URL+"/internal/web/v1/telegram/configuration", nil)
 	req.Header.Set("Authorization", "Bearer fixture")
 	resp, err := server.Client().Do(req)
 	if err != nil || resp.StatusCode != 200 {

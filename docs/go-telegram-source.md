@@ -6,24 +6,19 @@ render when HTTP fails in an eligible way or contains no posts. It uses the
 existing browser and disposable owned contexts. Auth, policy, resource-limit,
 rate-limit, cancellation and deadline failures do not trigger blind retries.
 
-Go owns Telegram collection, parsing, linked expansion, and article persistence
-through the Go ingestion service. Python retains source configuration and
-observational source probes. Explicit admin media refresh is a narrow compatibility
-exception: Python fetches the exact historical post over bounded HTTPS and uses
-the retained media helper. It does not run source collection, article extraction,
-a browser, or a fallback. The Go channel API currently has no post-specific
-request; changing that API is outside this cleanup. Missing/failed captures
-preserve stored media. Telegram HTTP fetches overlap within the source
+Go ingestion calls the extractor and saves the articles in PostgreSQL.
+Go web manages sources and queues observational probes for the Go domain.
+For explicit media refresh, the domain fetches the exact historical post
+over bounded HTTPS. Missing or failed captures preserve stored media.
+Telegram HTTP fetches overlap within the source
 worker pool and reserve no native browser slot. Only eligible browser fallback
 enters the render gate shared with article extraction and Page Monitor. See the
 [source collection guide](go-source-manager.md).
 
-The application requires `ARTICLE_INGESTION_URL` and
-`ARTICLE_INGESTION_TOKEN` at startup and has no Python collection fallback.
-Administrative Telegram source probes also require `EXTRACTION_SERVICE_URL`
-and `EXTRACTION_SERVICE_TOKEN`; missing service settings fail startup validation.
-AI, summaries, quality checks and delivery remain in Python; scheduling is owned
-by the Go scheduler service.
+Background derives the ingestion URL from its listener and authenticates with
+`ARTICLE_INGESTION_TOKEN`. Domain probes use `EXTRACTION_SERVICE_URL` and
+`EXTRACTION_SERVICE_TOKEN`. The Go domain handles AI, summaries and delivery.
+The Go scheduler owns dispatch.
 
 ## Durable media copies
 

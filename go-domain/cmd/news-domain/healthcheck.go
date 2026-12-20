@@ -22,7 +22,7 @@ type healthClient interface {
 func checkHealth(client healthClient) error {
 	source, err := loadSource()
 	if err != nil {
-		return errors.New("runtime configuration unavailable")
+		return operatorError(err, "runtime configuration unavailable")
 	}
 	token := source.get("JOB_EXECUTOR_TOKEN")
 	if !tokenOK(token) {

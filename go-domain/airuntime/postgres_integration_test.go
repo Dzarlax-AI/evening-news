@@ -129,9 +129,6 @@ func TestPostgresMetadataAndUsageStores(t *testing.T) {
 	if err = json.Unmarshal(payload, &details); err != nil || details["cached_tokens"] != 2 {
 		t.Fatalf("usage result=%v err=%v", details, err)
 	}
-	if _, err = OpenDatabase(ctx, Config{DatabaseURL: dsn, DBMaxConns: 3}); err == nil || !strings.Contains(err.Error(), "pool") {
-		t.Fatalf("pool limit was not enforced: %v", err)
-	}
 }
 
 func validateLoopbackTestDatabaseDSN(dsn string) error {

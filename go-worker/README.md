@@ -1,31 +1,27 @@
 # Go job worker
 
 The Go worker is the sole durable-queue owner. It holds the shared PostgreSQL
-worker lease while claiming and finishing jobs; the Python executor only
-accepts fixed job attempts and runs existing News operations under that lease.
+worker lease while claiming and finishing jobs. The Go execution component
+accepts fixed attempts and orchestrates News operations under that lease.
 
 ## Supported executor topology
 
-Run exactly one Python executor process per database schema. The executor
+Run one Go execution instance and one private Go domain instance per schema.
+In the combined profile, `JOB_EXECUTOR_URL` points to execution in `background`
+and `DOMAIN_SERVICE_URL` points to `news-domain` in `executor`. Each instance
 holds a dedicated PostgreSQL session advisory lock, fails startup if another
 instance owns it, and stops accepting work if that lock connection is lost.
-`JOB_EXECUTOR_URL` must resolve directly to this singleton. Do not put a load
+Each URL must resolve directly to its singleton. Do not put a load
 balancer in front of multiple executor instances or run overlapping rolling
 replacements. Replace/restart the process in place so a changed instance ID
 means the previous process has exited before Go recovers its receipts.
 
-The singleton guard uses a separate advisory key from the Go worker lease and
-the selected-retry coordination lock. It does not claim jobs or write worker
-status. PostgreSQL remains the source of truth for both lock owners.
+The singleton guards are separate from the worker lease and selected-retry
+coordination lock. Only the worker claims jobs and writes worker status.
 
 ## Local validation
 
-Build the image from the repository root so the Dockerfile can copy the Go
-module paths:
-
-```sh
-docker build -f go-worker/Dockerfile -t evening-news-job-worker:local .
-```
+The worker ships in the `background` target of [the core Dockerfile](../docker/Dockerfile). Run these checks in this module.
 
 ```sh
 go test ./...

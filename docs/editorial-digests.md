@@ -4,9 +4,9 @@ The Russian editorial format is **Главное + ещё коротко**: up t
 
 ## Responsibility boundaries
 
-The `go-editorial` module owns provider-backed editorial generation, validation and rendering. Its bounded JSON CLI runs inside the existing private domain image. It does not serve HTTP, access the database or send messages. Provider credentials remain in the private domain runtime; they do not move into the web or background processes. This adds no container.
+The `go-editorial` module owns provider-backed editorial generation, validation and rendering. The private Go domain calls the library directly through `digestworkflow`. The library does not serve HTTP, access the database or send messages. Provider credentials remain in the private domain runtime; they do not move into the web or background processes. This adds no container.
 
-The existing domain application supplies a fenced snapshot and stores a completed immutable edition. The Go web reader displays that edition and serves individual article pages. Existing article analysis, categorization and delivery operations remain separate migration work; this feature does not claim to remove Python.
+The existing domain application supplies a fenced snapshot and stores a completed immutable edition. The Go web reader displays that edition and serves individual article pages.
 
 ## Edition and links
 

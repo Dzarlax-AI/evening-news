@@ -3,7 +3,7 @@
 ## 🌐 Basic Information
 
 **Base URL**: `https://news.dzarlax.dev`  
-**API Version**: v1  
+**Public API prefix**: `/api/public`<br>
 **Response Format**: JSON  
 **Authentication**: Not required (public endpoints)
 
@@ -26,6 +26,8 @@ Main endpoint for retrieving the news feed with filtering and pagination.
 | `since_hours` | integer | No | - | Articles from the last N hours (1-168) |
 | `category` | string | No | - | Filter by category |
 | `hide_ads` | boolean | No | true | Hide advertisement materials |
+| `source` | string | No | - | Filter by source |
+| `locale` | string | No | `ru` | `ru` or `sr-Latn` |
 
 #### Available Categories
 - `serbia` - Serbia
@@ -201,20 +203,19 @@ curl "https://news.dzarlax.dev/api/public/feed?limit=20&offset=40"
 - **Rate Limiting**: No strict limits for public endpoints currently
 - **Maximum Limit**: 1000 articles per request
 - **Caching**: API results may be cached
-- **Fallback**: Returns a test article if the database is unavailable
+- The feed returns HTTP 503 when public data is unavailable.
 
 ## 🌐 Web Interface
 
 ### Public Pages
 - `/` - Main news feed page
-- `/feed` - Alternative news feed
-- `/cards` - Card view of news
+- `/news`, `/feed` and `/cards` redirect permanently to `/`.
 - `/list` - List view of news
 
 ## 🔧 Technical Information
 
-- **Backend**: FastAPI + SQLAlchemy
+- Go web serves the public API.
 - **Database**: PostgreSQL  
-- **AI**: Google Gemini API for summarization and categorization
+- The Go domain uses the configured Gemini or OpenAI provider.
 - **Docker**: Full containerization
 - **Health Check**: `GET /health`

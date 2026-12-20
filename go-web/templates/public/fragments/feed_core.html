@@ -18,7 +18,6 @@
   let hasMore = true;
   let currentCategory = 'all';
   let selectedCategories = [];
-  let allCategories = {};
   let currentSource = 'all';
   let selectedSources = [];
   let allSources = {};
@@ -27,9 +26,7 @@
   // View prefs (make global for toolbar access)
   window.hideAds = true;
   let hideAds = window.hideAds;
-  let currentSinceHours = null;
   let renderedImageCount = 0;
-  let isWide = true;
 
   // Category UI config (will be loaded from API)
   let categoryConfig = {
@@ -74,17 +71,13 @@
 
   function cleanHtmlSummary(html){ if(!html) return ''; let s=String(html); s=s.replace(/<script[\s\S]*?<\/script>/gi,''); s=s.replace(/<style[\s\S]*?<\/style>/gi,''); s=s.replace(/<[^>]+>/g,' '); s=s.replace(/&nbsp;/g,' '); s=s.replace(/\s+/g,' ').trim(); return s; }
 
-  function applyWideClass(){ const root=document.querySelector('.news-page'); if(!root) return; root.classList.add('wide'); }
-
-  function updateURLState(){ const p=new URLSearchParams(location.search); p.delete('category'); p.delete('source'); p.delete('since'); if(selectedCategories.length>0) p.set('category', selectedCategories.join(',')); else if(currentCategory && currentCategory!=='all') p.set('category', currentCategory); if(selectedSources.length>0) p.set('source', selectedSources.join(',')); else if(currentSource && currentSource!=='all') p.set('source', currentSource); if(currentSinceHours) p.set('since', String(currentSinceHours)); p.set('ads', hideAds?'off':'on'); const qs=p.toString(); history.replaceState(null,'', qs?`?${qs}`:location.pathname); }
-  function syncQuickToggles(){ const m=(id,on)=>{const b=document.getElementById(id); if(!b) return; b.setAttribute('aria-pressed', String(!!on)); b.classList.toggle('active', !!on);}; m('qt-hide-ads', hideAds); /* wide removed control */ }
+  function updateURLState(){ const p=new URLSearchParams(location.search); p.delete('category'); p.delete('source'); p.delete('since'); if(selectedCategories.length>0) p.set('category', selectedCategories.join(',')); else if(currentCategory && currentCategory!=='all') p.set('category', currentCategory); if(selectedSources.length>0) p.set('source', selectedSources.join(',')); else if(currentSource && currentSource!=='all') p.set('source', currentSource); p.set('ads', hideAds?'off':'on'); const qs=p.toString(); history.replaceState(null,'', qs?`?${qs}`:location.pathname); }
 
   function containerHtmlFor(article){
     const categories = article.categories || [];
     const primary = categories.length? categories[0] : null;
     const legacy = (article.category||'Other').toLowerCase();
     const category = (primary? primary.name.toLowerCase() : legacy);
-    const categoryInfo = categoryConfig[category]||categoryConfig['other']||{name:category};
 
     // Use images from backend API (no need to extract on frontend)
     const img = safeHttpUrl(article.primary_image || article.image_url || extractImageFromContent(article.summary || ''));
@@ -105,63 +98,32 @@
     return `<article class="news-list-item" data-publication-id="${Number(article.id)}" data-category="${escapeHtml(category)}" onclick="openArticleModal(${article.id})">${imgBlock}<div class="news-list-content"><div class="news-list-badges">${categoriesBadges}${ad}</div><h2 class="news-list-title">${escapeHtml(article.title)}</h2>${summary?`<p class="news-list-summary">${escapeHtml(summary)}</p>`:''}<div class="news-list-meta"><span class="news-list-source">${escapeHtml(article.source_name||'')}</span><span class="news-list-date">${formatDate(article.published_at)}</span></div>${actionsBlock}</div></article>`;
   }
 
-  // Load category configuration from API (with caching)
-  let categoryConfigLoaded = false;
+  // The chips and article badges use the same category configuration.
   async function loadCategoryConfig() {
-    if (categoryConfigLoaded) return; // Already loaded
-
     try {
       const response = await fetch('/api/public/categories/config');
-      if (response.ok) {
-        const data = await response.json();
-        categoryConfig = { ...categoryConfig, ...data.categories };
-        categoryConfigLoaded = true;
-        console.log('✅ Loaded category config from API:', Object.keys(categoryConfig));
-      }
+      if (!response.ok) return;
+      const data = await response.json();
+      if (!data.categories) return;
+      categoryConfig = { ...categoryConfig, ...data.categories };
+      populateCategoryChips(data.categories);
     } catch (error) {
       console.error('Error loading category config:', error);
     }
   }
 
-  async function loadCategories(){
-    try{
-      // Ensure category config is loaded first
-      await loadCategoryConfig();
-
-      const params=new URLSearchParams(); if(currentSinceHours) params.set('since_hours',String(currentSinceHours)); params.set('hide_ads', hideAds?'true':'false');
-      const r=await fetch(`/api/public/categories?${params.toString()}`); if(!r.ok) throw new Error('categories');
-      const data=await r.json(); allCategories=data.categories||{all:0};
-      updateAllCategoryFilters(); renderCategorySelectors();
-    }catch(e){ allCategories={all:0}; updateAllCategoryFilters(); renderCategorySelectors(); }
-  }
-
   async function loadSources(){
     try{
-      const params=new URLSearchParams(); if(currentSinceHours) params.set('since_hours',String(currentSinceHours)); params.set('hide_ads', hideAds?'true':'false');
+      const params=new URLSearchParams(); params.set('hide_ads', hideAds?'true':'false');
       const r=await fetch(`/api/public/sources?${params.toString()}`); if(!r.ok) throw new Error('sources');
       const data=await r.json(); allSources=data.sources||{}; sourceNames=data.source_names||{};
       renderSourceSelectors();
     }catch(e){ allSources={}; sourceNames={}; renderSourceSelectors(); }
   }
 
-  // Top chips renderer (optional). In current UI it's hidden; keep graceful implementation.
-  function updateAllCategoryFilters(){
-    const filterButtons = document.getElementById('filter-buttons');
-    if (!filterButtons) return; // nothing to render
-    // If container is present (e.g., future designs), render compact set
-    let html = '';
-    const total = allCategories.all || 0;
-    html += `<button class="filter-btn ${currentCategory==='all' && selectedCategories.length===0 ? 'active':''}" data-category="all" onclick="selectSingleCategory('all')" aria-pressed="${currentCategory==='all'}" title="Все"><span>Все</span><span class="count">${total}</span></button>`;
-    Object.keys(allCategories).filter(k=>k!=='all').sort((a,b)=>(allCategories[b]||0)-(allCategories[a]||0)).slice(0,12).forEach(cat=>{
-      const cfg = categoryConfig[cat] || {name: cat.charAt(0).toUpperCase()+cat.slice(1)};
-      html += `<button class="filter-btn ${currentCategory===cat ? 'active':''}" data-category="${cat}" onclick="selectSingleCategory('${cat}')" aria-pressed="${currentCategory===cat}" title="${cfg.name}"><span>${cfg.name}</span><span class="count">${allCategories[cat]||0}</span></button>`;
-    });
-    filterButtons.innerHTML = html;
-  }
-
   async function loadNews(reset=false){ if(isLoading) return; isLoading=true; if(reset){ currentPage=0; renderedImageCount=0; hasMore=true; if(container){ container.style.minHeight = container.offsetHeight + 'px'; container.innerHTML=`<div class="loading-state"><div class="loading-spinner"></div><p>Загрузка новостей...</p></div>`; } }
     try{
-      const limit=20, offset=currentPage*limit; let url=`/api/public/feed?limit=${limit}&offset=${offset}&hide_ads=${hideAds?'true':'false'}`; if(currentSinceHours) url+=`&since_hours=${currentSinceHours}`; if(selectedCategories.length>0) url+=`&category=${encodeURIComponent(selectedCategories.join(','))}`; else if(currentCategory && currentCategory!=='all') url+=`&category=${encodeURIComponent(currentCategory)}`; if(selectedSources.length>0) url+=`&source=${encodeURIComponent(selectedSources.join(','))}`; else if(currentSource && currentSource!=='all') url+=`&source=${encodeURIComponent(currentSource)}`;
+      const limit=20, offset=currentPage*limit; let url=`/api/public/feed?limit=${limit}&offset=${offset}&hide_ads=${hideAds?'true':'false'}`; if(selectedCategories.length>0) url+=`&category=${encodeURIComponent(selectedCategories.join(','))}`; else if(currentCategory && currentCategory!=='all') url+=`&category=${encodeURIComponent(currentCategory)}`; if(selectedSources.length>0) url+=`&source=${encodeURIComponent(selectedSources.join(','))}`; else if(currentSource && currentSource!=='all') url+=`&source=${encodeURIComponent(currentSource)}`;
       const r=await fetch(url); if(!r.ok) throw new Error('feed'); const data=await r.json(); let articles=data.articles||[];
       const html = articles.map(a=>{ const h=containerHtmlFor(a); if((a.primary_image||a.image_url)) renderedImageCount++; return h; }).join('');
       if (reset) { container.innerHTML=html; container.style.minHeight=''; } else container.insertAdjacentHTML('beforeend', html);
@@ -171,28 +133,26 @@
     }finally{ isLoading=false; }
   }
 
-  // Sidebar & sheet
-  function renderCategorySelectors(){
-    const build=(id,mobile)=>{ const el=document.getElementById(id); if(!el) return; const entries=Object.entries(allCategories).filter(([n])=>n!=='all').sort((a,b)=>(b[1]||0)-(a[1]||0)); const allCount=allCategories.all||0; let html=''; if(mobile){ html+=`<div class="cat-sheet-item ${ (selectedCategories.length===0 && currentCategory==='all') ? 'active':'' }" onclick="selectSingleCategory('all'); closeCatSheet();"><span>Все</span><span class="count">${allCount}</span></div>`; } else { html+=`<div class="sidebar-item sidebar-item-all ${ (selectedCategories.length===0 && currentCategory==='all') ? 'active':'' }" onclick="selectSingleCategory('all')"><span>Все</span><span class="sidebar-count">${allCount}</span></div>`; }
-      html+=entries.map(([name,count])=>{ const display=(categoryConfig[name]?.name)||(name.charAt(0).toUpperCase()+name.slice(1)); const active = selectedCategories.length>0? selectedCategories.includes(name) : (currentCategory===name); if(mobile){ return `<div class="cat-sheet-item ${active?'active':''}" onclick="selectSingleCategory('${name}'); closeCatSheet();"><span>${escapeHtml(display)}</span><span class="count">${count}</span></div>`; } return `<div class="sidebar-item ${active?'active':''}" onclick="selectSingleCategory('${name}')"><span>${escapeHtml(display)}</span><span class="sidebar-count">${count}</span></div>`; }).join(''); el.innerHTML=html; };
-    build('cat-list', false); build('cat-list-mobile', true);
-    emitFilterState();
-  }
   window.selectSingleCategory = function(name){
     selectedCategories=[];
     currentCategory=name;
     updateURLState();
-    // Ensure config is loaded before rendering
-    loadCategoryConfig().then(() => renderCategorySelectors());
+    emitFilterState();
     loadNews(true);
   };
-  window.openCatSheet = function(){ const s=document.getElementById('cat-sheet'); if(s) s.setAttribute('aria-hidden','false'); };
-  window.closeCatSheet = function(){ const s=document.getElementById('cat-sheet'); if(s) s.setAttribute('aria-hidden','true'); };
 
   function renderSourceSelectors(){
-    const build=(id,mobile)=>{ const el=document.getElementById(id); if(!el) return; const entries=Object.entries(allSources).sort((a,b)=>(b[1]||0)-(a[1]||0)); const totalCount=Object.values(allSources).reduce((sum,count)=>sum+(count||0),0); let html=''; if(mobile){ html+=`<div class="cat-sheet-item ${ (selectedSources.length===0 && currentSource==='all') ? 'active':'' }" onclick="selectSingleSource('all'); closeSourceSheet();"><span>Все источники</span><span class="count">${totalCount}</span></div>`; } else { html+=`<div class="sidebar-item sidebar-item-all ${ (selectedSources.length===0 && currentSource==='all') ? 'active':'' }" onclick="selectSingleSource('all')"><span>Все источники</span><span class="sidebar-count">${totalCount}</span></div>`; }
-      html+=entries.map(([sourceId,count])=>{ const display=sourceNames[sourceId]||`Source ${sourceId}`; const active = selectedSources.length>0? selectedSources.includes(sourceId) : (currentSource===sourceId); if(mobile){ return `<div class="cat-sheet-item ${active?'active':''}" onclick="selectSingleSource('${sourceId}'); closeSourceSheet();"><span>${escapeHtml(display)}</span><span class="count">${count}</span></div>`; } return `<div class="sidebar-item ${active?'active':''}" onclick="selectSingleSource('${sourceId}')"><span>${escapeHtml(display)}</span><span class="sidebar-count">${count}</span></div>`; }).join(''); el.innerHTML=html; };
-    build('source-list', false); build('source-list-mobile', true);
+    const list = document.getElementById('source-list');
+    if (!list) return;
+    const entries = Object.entries(allSources).sort((a,b) => (b[1] || 0) - (a[1] || 0));
+    const totalCount = Object.values(allSources).reduce((sum,count) => sum + (count || 0), 0);
+    const all = selectedSources.length === 0 && currentSource === 'all';
+    list.innerHTML = `<div class="sidebar-item sidebar-item-all ${all ? 'active' : ''}" onclick="selectSingleSource('all')"><span>Все источники</span><span class="sidebar-count">${totalCount}</span></div>` +
+      entries.map(([sourceId, count]) => {
+        const display = sourceNames[sourceId] || `Source ${sourceId}`;
+        const active = selectedSources.length > 0 ? selectedSources.includes(sourceId) : currentSource === sourceId;
+        return `<div class="sidebar-item ${active ? 'active' : ''}" onclick="selectSingleSource('${sourceId}')"><span>${escapeHtml(display)}</span><span class="sidebar-count">${count}</span></div>`;
+      }).join('');
     emitFilterState();
   }
   // The toolbar chips and source picker mirror this state, including one restored from the URL.
@@ -208,19 +168,16 @@
     renderSourceSelectors();
     loadNews(true);
   };
-  window.openSourceSheet = function(){ const s=document.getElementById('source-sheet'); if(s) s.setAttribute('aria-hidden','false'); };
-  window.closeSourceSheet = function(){ const s=document.getElementById('source-sheet'); if(s) s.setAttribute('aria-hidden','true'); };
 
   // Toolbar actions exposed
-  window.toggleHideAds = function(v){ hideAds=!!v; window.hideAds=hideAds; updateURLState(); loadNews(true); loadCategories(); loadSources(); syncQuickToggles(); };
+  window.toggleHideAds = function(v){ hideAds=!!v; window.hideAds=hideAds; updateURLState(); loadNews(true); loadSources(); };
 
   // Init
   document.addEventListener('DOMContentLoaded',()=>{
     // Parse URL state
     try{ const p=new URLSearchParams(location.search); const qCat=p.get('category'); const qSrc=p.get('source'); const qAds=p.get('ads'); if(qCat){ const cats=qCat.split(',').map(s=>s.trim()).filter(Boolean); if(cats.length>1){ selectedCategories=cats; currentCategory='all'; } else currentCategory=cats[0].toLowerCase(); } if(qSrc){ const srcs=qSrc.split(',').map(s=>s.trim()).filter(Boolean); if(srcs.length>1){ selectedSources=srcs; currentSource='all'; } else currentSource=srcs[0]; }; if(qAds) hideAds=(qAds!=='on'); window.hideAds=hideAds; }catch{}
-    applyWideClass(); syncQuickToggles();
-    // Load categories, sources (which loads config first) and news
-    loadCategories();
+    emitFilterState();
+    loadCategoryConfig();
     loadSources();
     loadNews(true);
     // Infinite scroll

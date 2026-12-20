@@ -652,10 +652,6 @@ func insertEventReceipt(ctx context.Context, tx pgx.Tx, job Job, state string, r
 	return nil
 }
 
-func (s *Store) MarkInterrupted(ctx context.Context, job Job, state, errorCode string) error {
-	return s.Finish(ctx, job, state, map[string]any{"status": "warning"}, &errorCode)
-}
-
 func (s *Store) Prune(ctx context.Context, retention time.Duration, batch int) (int64, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {

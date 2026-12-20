@@ -11,7 +11,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const DefaultPolicyVersion = "luna-topics-v1"
+const (
+	DefaultPolicyVersion = SemanticPolicyVersion
+	LunaPolicyVersion    = "luna-topics-v1" // Historical editions only.
+)
 
 type Runner struct {
 	Pool              *pgxpool.Pool
@@ -34,11 +37,11 @@ type PassReport struct {
 
 func (r Runner) RunPass(ctx context.Context, now time.Time, limit int) (PassReport, error) {
 	var report PassReport
-	if r.Pool == nil || r.Client == nil || r.Owner == "" || r.DailyRequestLimit < 2 || limit < 1 || limit > 50 || now.IsZero() {
+	if r.Semantic == nil || r.Pool == nil || r.Client == nil || r.Owner == "" || r.DailyRequestLimit < 2 || limit < 1 || limit > 50 || now.IsZero() {
 		return report, errors.New("invalid topic shadow runner configuration")
 	}
 	if r.Version == "" {
-		r.Version = DefaultPolicyVersion
+		r.Version = SemanticPolicyVersion
 	}
 	now = now.UTC()
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Minute)
@@ -95,7 +98,7 @@ func (r Runner) RunPass(ctx context.Context, now time.Time, limit int) (PassRepo
 		if err = r.expire(ctx, item.ReadyAt); err != nil {
 			return report, err
 		}
-		reviewed, err := r.evaluate(ctx, item, now)
+		reviewed, err := r.evaluateSemantic(ctx, item, now)
 		if err != nil {
 			if errors.Is(err, errArticleBusy) || errors.Is(err, errDailyLimit) {
 				report.Deferred = true
@@ -173,7 +176,7 @@ type budgetedDecisions struct {
 }
 
 func (b budgetedDecisions) Decide(ctx context.Context, input string, questions []ChoiceQuestion) (DecisionsResult, error) {
-	if _, err := marshalDecisionsRequest(input, questions); err != nil {
+	if _, err := marshalJevRequest(input, questions); err != nil {
 		return DecisionsResult{}, err
 	}
 	r := b.runner
@@ -198,76 +201,6 @@ func (b budgetedDecisions) Decide(ctx context.Context, input string, questions [
 	requestCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	return r.Client.Decide(requestCtx, input, questions)
-}
-
-func (r Runner) evaluate(ctx context.Context, item queuedArticle, cutoff time.Time) (bool, error) {
-	if r.Semantic != nil {
-		return r.evaluateSemantic(ctx, item, cutoff)
-	}
-	var current bool
-	if err := r.fenced(ctx, func(tx pgx.Tx) error {
-		var err error
-		current, err = r.current(ctx, tx, item)
-		return err
-	}); err != nil {
-		return false, err
-	}
-	if !current {
-		return false, r.finish(ctx, item, shadowTopic{}, MatchResult{}, NoveltyResult{}, "superseded")
-	}
-	topics, err := r.topics(ctx, item.ReadyAt)
-	if err != nil {
-		return false, err
-	}
-	candidates := make([]CandidateTopic, 0, len(topics))
-	for _, t := range topics {
-		candidates = append(candidates, CandidateTopic{Card: t.TopicCard, Status: t.status, LastMaterialAt: t.activity})
-	}
-	ranked := RankCandidates(item.ArticleInput, candidates, item.ReadyAt, 8)
-	classifier := Classifier{Client: budgetedDecisions{runner: r, cutoff: cutoff}}
-	match, err := classifier.Match(ctx, item.ArticleInput, ranked)
-	if err != nil {
-		return false, err
-	}
-	if match.Outcome == MatchOutcomeReview {
-		return true, r.finish(ctx, item, shadowTopic{}, match, NoveltyResult{}, "review")
-	}
-	var topic shadowTopic
-	if match.Outcome == MatchOutcomeMatch {
-		for _, known := range topics {
-			if known.ID == match.TopicID {
-				topic = known.shadowTopic
-				break
-			}
-		}
-		if topic.ID == "" {
-			return true, r.finish(ctx, item, shadowTopic{}, match, NoveltyResult{}, "review")
-		}
-	} else {
-		sourceAt := item.ReadyAt
-		if item.PublishedAt != nil && !item.PublishedAt.After(item.ReadyAt) {
-			sourceAt = *item.PublishedAt
-		}
-		card := TopicCard{ID: item.Claim, Title: truncateUTF8(item.Title, maxCardTextBytes), Context: truncateUTF8(item.Summary, 400)}
-		if item.SerbianTitle != "" && item.SerbianTitle != item.Title {
-			card.Aliases = []string{truncateUTF8(item.SerbianTitle, maxCardTextBytes)}
-		}
-		topic = shadowTopic{TopicCard: card,
-			FirstSourceAt: sourceAt,
-			State:         LifecycleState{CandidateID: item.Claim, Status: LifecycleCandidate, FirstAvailableAt: item.ReadyAt}}
-	}
-	facts, err := r.facts(ctx, topic.ID, item)
-	if err != nil {
-		return false, err
-	}
-	novelty, err := classifier.Novelty(ctx, item.ArticleInput, topic.TopicCard, facts)
-	if err != nil {
-		return false, err
-	}
-	if novelty.Outcome == NoveltyOutcomeReview {
-		return true, r.finish(ctx, item, shadowTopic{}, match, novelty, "review")
-	}
-	return false, r.finish(ctx, item, topic, match, novelty, "accepted")
 }
 
 func (r Runner) finish(ctx context.Context, item queuedArticle, topic shadowTopic, match MatchResult, novelty NoveltyResult, status string) error {
@@ -311,14 +244,11 @@ func (r Runner) finish(ctx context.Context, item queuedArticle, topic shadowTopi
 		}
 		var topicID any
 		switch {
-		case r.Semantic != nil && status == "review" && match.Outcome == MatchOutcomeMatch && topic.ID != "":
+		case status == "review" && match.Outcome == MatchOutcomeMatch && topic.ID != "":
 			// A confirmed match does not depend on the novelty verdict. Reviewed
 			// articles stay linked without entering the topic's history of facts.
 			topicID = topic.ID
-		case r.Semantic == nil && status == "accepted" && topic.Revision == 0 &&
-			(!novelty.SubjectCandidate || novelty.Outcome != NoveltyOutcomeMaterialUpdate):
-			report["topic_skipped"] = "no_material_topic"
-		case r.Semantic != nil && status == "accepted" && topic.Revision == 0:
+		case status == "accepted" && topic.Revision == 0:
 			topicID = topic.ID
 			topic.State.MaterialCount = 1
 			report["candidate_seed"] = true

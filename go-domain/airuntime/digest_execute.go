@@ -6,9 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"net/url"
-	"regexp"
-	"strings"
 	"time"
 
 	"github.com/Dzarlax-AI/evening-news/go-domain/analysis"
@@ -372,9 +369,13 @@ func (s *Server) publishPrepared(ctx context.Context, v digestInput, f authority
 		return map[string]any{"success": true, "parts_sent": intent.PartsSent, "parts_total": intent.PartsSent, "rich_message": intent.RichMessage}, nil
 	}
 	delivery := telegramdelivery.Delivery{Store: store, Sender: telegramdelivery.Transport{Client: s.client, Admission: s.limiter, Endpoint: s.config.TelegramEndpoint, Token: token}, Authority: f}
+	return s.sendPreparedParts(ctx, prepared, destination, intent.ID, delivery, store.Complete)
+}
+
+func (s *Server) sendPreparedParts(ctx context.Context, prepared digestworkflow.Prepared, destination, intentID string, delivery telegramdelivery.Delivery, complete func(context.Context, string, int, bool) error) (map[string]any, error) {
 	makePart := func(method string, index int, payload any) telegramdelivery.Part {
 		raw, _ := json.Marshal(payload)
-		return telegramdelivery.Part{Intent: intent.ID, Method: method, Index: index, PayloadHash: hashBytes(raw), Payload: payload}
+		return telegramdelivery.Part{Intent: intentID, Method: method, Index: index, PayloadHash: hashBytes(raw), Payload: payload}
 	}
 	if s.config.TelegramRich {
 		rich := makePart("sendRichMessage", 0, map[string]any{"chat_id": destination, "rich_message": map[string]string{"html": prepared.Rendered.RichHTML}})
@@ -386,7 +387,7 @@ func (s *Server) publishPrepared(ctx context.Context, v digestInput, f authority
 			return nil, e
 		}
 		if state == telegramdelivery.Sent {
-			if e = store.Complete(ctx, intent.ID, 1, true); e != nil {
+			if e := complete(ctx, intentID, 1, true); e != nil {
 				return nil, e
 			}
 			return map[string]any{"success": true, "parts_sent": 1, "parts_total": 1, "rich_message": true}, nil
@@ -414,33 +415,8 @@ func (s *Server) publishPrepared(ctx context.Context, v digestInput, f authority
 		}
 		sent++
 	}
-	if e = store.Complete(ctx, intent.ID, sent, false); e != nil {
+	if e := complete(ctx, intentID, sent, false); e != nil {
 		return nil, e
 	}
 	return map[string]any{"success": true, "parts_sent": sent, "parts_total": len(parts), "rich_message": false}, nil
-}
-
-var digestModelPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-
-func editorialEndpoint(base, model string) (string, error) {
-	if !digestModelPattern.MatchString(model) {
-		return "", errors.New("invalid_endpoint")
-	}
-	u, err := url.Parse(base)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return "", errors.New("invalid_endpoint")
-	}
-	path := strings.TrimRight(u.Path, "/")
-	suffix := "/" + model + ":generateContent"
-	if strings.HasSuffix(path, ":generateContent") {
-		if !strings.HasSuffix(path, suffix) {
-			return "", errors.New("invalid_endpoint")
-		}
-	} else if strings.HasSuffix(path, "/models") {
-		path += suffix
-	} else {
-		return "", errors.New("invalid_endpoint")
-	}
-	u.Path = path
-	return u.String(), nil
 }

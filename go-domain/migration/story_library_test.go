@@ -40,7 +40,12 @@ func TestStoryLibraryOperator(t *testing.T) {
 	resumeAction := "checkpoint"
 	script := func(action, cutoff string, allow bool) {
 		t.Helper()
-		b, e := os.ReadFile("../../scripts/" + action + "_story_library.sql")
+		dir := "../../scripts/"
+		switch action {
+		case "start", "catchup", "resume":
+			dir = "testdata/"
+		}
+		b, e := os.ReadFile(dir + action + "_story_library.sql")
 		if e != nil {
 			t.Fatal(e)
 		}

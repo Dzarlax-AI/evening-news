@@ -223,8 +223,6 @@ func TestLegacyWorkerModeCommandsReturnReceiptsAndPersistPythonPayloads(t *testi
 	assertJob(defaultReprocess, "article_reprocess", map[string]any{"article_ids": []any{float64(51)}, "force": true, "reextract_media": false})
 	explicitReprocess := call("/api/v1/articles/52/reprocess", `{"force":false,"reextract_media":true}`, "article-explicit-options")
 	assertJob(explicitReprocess, "article_reprocess", map[string]any{"article_ids": []any{float64(52)}, "force": false, "reextract_media": true})
-	selectedRetry := call("/api/v1/process/retry", `{"article_ids":[12,13]}`, "selected-retry")
-	assertJob(selectedRetry, "article_reprocess", map[string]any{"article_ids": []any{float64(12), float64(13)}, "force": false, "reextract_media": false})
 	processing := call("/api/v1/process/run", `{}`, "manual-processing")
 	assertJob(processing, "news_processing", map[string]any{})
 }

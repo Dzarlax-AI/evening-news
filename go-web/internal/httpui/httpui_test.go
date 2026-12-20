@@ -106,7 +106,7 @@ func (f *fakeReader) RSS(context.Context, int) ([]repositories.RSSArticle, error
 }
 
 func testHandler(reader repositories.PublicReader) *Handler {
-	return New(Config{Reader: reader, TemplatesDir: "../../templates", StaticDir: "../../../web/static", StartedAt: time.Date(2026, 10, 26, 10, 0, 0, 0, time.UTC), PublicAdmin: func(r *http.Request) bool { return r.Header.Get("X-Test-Admin") == "yes" }})
+	return New(Config{Reader: reader, TemplatesDir: "../../templates", StaticDir: "../../../web/static", PublicAdmin: func(r *http.Request) bool { return r.Header.Get("X-Test-Admin") == "yes" }})
 }
 
 func request(h http.Handler, method, path string) *httptest.ResponseRecorder {
@@ -340,6 +340,49 @@ func TestLegacyDigestAndServerRenderedArticleStayOnInternalReader(t *testing.T) 
 	w = request(mux, "GET", "/article/999")
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("unavailable article status=%d", w.Code)
+	}
+}
+
+func TestAPIReportsProcessingRoute(t *testing.T) {
+	mux := http.NewServeMux()
+	testHandler(&fakeReader{}).Register(mux)
+	w := request(mux, "GET", "/api/v1/")
+	var discovery struct {
+		Endpoints map[string]string
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &discovery) != nil || !strings.HasPrefix(discovery.Endpoints["process"], "/api/v1/process/run ") {
+		t.Fatal("API discovery missing processing route")
+	}
+	for _, key := range []string{"backup", "restore", "system"} {
+		if _, ok := discovery.Endpoints[key]; ok {
+			t.Errorf("API discovery advertises retired %s operations", key)
+		}
+	}
+}
+
+func TestPublicFeedAndSearchLoadOnlyTheirOwnControls(t *testing.T) {
+	mux := http.NewServeMux()
+	testHandler(&localizedFakeReader{&fakeReader{}}).Register(mux)
+	for _, path := range []string{"/", "/list", "/sr/", "/sr/list", "/search", "/sr/search"} {
+		w := request(mux, "GET", path)
+		body := w.Body.String()
+		if w.Code != http.StatusOK || !strings.Contains(body, `id="articleModal"`) || strings.Count(body, "/api/public/categories/config") != 1 {
+			t.Errorf("%s must render the reader and load category configuration once", path)
+		}
+		search := strings.HasSuffix(path, "/search")
+		if strings.Contains(body, `id="searchQuery"`) != search {
+			t.Errorf("%s has the wrong search form", path)
+		}
+		for _, marker := range []string{`id="chips-categories"`, `id="source-picker"`, `id="qt-hide-ads-desktop"`, "/api/public/feed?", "/api/public/sources?"} {
+			if strings.Contains(body, marker) == search {
+				t.Errorf("%s unexpected feed control or request state for %q", path, marker)
+			}
+		}
+		for _, retired := range []string{`id="chips-sources"`, `id="filter-buttons"`, "unified-sidebar", "/api/public/categories?"} {
+			if strings.Contains(body, retired) {
+				t.Errorf("%s still includes %q", path, retired)
+			}
+		}
 	}
 }
 

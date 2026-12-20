@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -66,5 +68,30 @@ func TestManagedSourceFailsClosedAndDoesNotInheritEnv(t *testing.T) {
 	os.WriteFile(path, data, 0600)
 	if _, err = loadSource(); err == nil {
 		t.Fatal("provider key accepted in role file")
+	}
+}
+
+func TestOperatorCommandsExposeOnlyUpgradeGuidance(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runtime.json")
+	t.Setenv("NEWS_RUNTIME_FILE", path)
+	for key, want := range map[string]error{
+		"NEWS_AI_TOKEN":          runtimeconfig.ErrRetiredAI,
+		"NEWS_AI_DB_MAX_CONNS":   runtimeconfig.ErrRetiredPool,
+		"NEWS_TOPIC_SHADOW_MODE": runtimeconfig.ErrRetiredTopic,
+		"CATEGORIZATION_MODEL":   runtimeconfig.ErrRetiredExecutor,
+	} {
+		data, err := json.Marshal(runtimeconfig.Manifest{Version: runtimeconfig.Version, Service: "domain", InstallationID: "fixture", Values: map[string]string{key: "private-value"}})
+		if err != nil || os.WriteFile(path, data, 0600) != nil {
+			t.Fatal("could not prepare command fixture")
+		}
+		if topicShadowReport(nil, io.Discard) != want || operatorError(initializeSemanticCollection(), "failed") != want || operatorError(checkHealth(nil), "failed") != want {
+			t.Errorf("missing safe migration guidance for %s", key)
+		}
+		if operatorError(fmt.Errorf("private-value: %w", want), "failed") != want {
+			t.Error("unsafe error wrapper exposed")
+		}
+	}
+	if operatorError(fmt.Errorf("private-value"), "failed").Error() != "failed" {
+		t.Fatal("unexpected diagnostic exposed")
 	}
 }

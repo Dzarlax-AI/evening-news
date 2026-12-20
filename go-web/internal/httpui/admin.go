@@ -122,27 +122,6 @@ func RequireAPIAdmin(service *auth.Service, next http.Handler) http.Handler {
 	return auth.RequireAPIAdmin(service, next)
 }
 
-func mutatingMethod(method string) bool {
-	switch method {
-	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-		return true
-	default:
-		return false
-	}
-}
-
-func hasValidExplicitAuthorization(service *auth.Service, r *http.Request) bool {
-	if strings.TrimSpace(r.Header.Get("Authorization")) == "" {
-		return false
-	}
-	request := r.Clone(r.Context())
-	request.Header = r.Header.Clone()
-	request.Header.Del("Cookie")
-	request.Header.Del("X-authentik-username")
-	_, err := service.API(request)
-	return err == nil
-}
-
 func hasCrossSiteOrigin(r *http.Request) bool {
 	if site := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); site == "cross-site" {
 		return true

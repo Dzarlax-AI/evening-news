@@ -123,10 +123,7 @@ func (s *Server) providerBreaker(name string) *Breaker {
 
 func (s *Server) generateWithSnapshot(ctx context.Context, snap providerSnapshot, v generateRequest) (generateOutput, error) {
 	temp, maxTokens := v.Options.Temperature, v.Options.MaxTokens
-	if v.Mode == "structured" {
-		temp, maxTokens = .1, 2000
-	}
-	response, err := snap.provider.Generate(ctx, ai.Request{Purpose: "text", Model: snap.model, Prompt: v.Prompt, Schema: v.Schema, Temperature: &temp, MaxOutputTokens: &maxTokens})
+	response, err := snap.provider.Generate(ctx, ai.Request{Purpose: "text", Model: snap.model, Prompt: v.Prompt, Temperature: &temp, MaxOutputTokens: &maxTokens})
 	if err != nil {
 		return generateOutput{}, err
 	}
@@ -137,16 +134,5 @@ func (s *Server) generateWithSnapshot(ctx context.Context, snap providerSnapshot
 		return *p
 	}
 	usage := analysis.Usage{RequestedModel: snap.model, Provider: response.Provider, Model: response.Model, ProfileRevision: snap.revision, Normalized: &response.Usage, PromptTokens: val(response.Usage.InputTokens), CompletionTokens: val(response.Usage.OutputTokens), CachedTokens: val(response.Usage.CachedInputTokens), TotalTokens: val(response.Usage.TotalTokens)}
-	display := map[string]any{"prompt_tokens": usage.PromptTokens, "completion_tokens": usage.CompletionTokens, "cached_tokens": usage.CachedTokens, "total_tokens": usage.TotalTokens}
-	var result map[string]any
-	if v.Mode == "text" {
-		result = map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": strings.TrimSpace(response.Text)}}}, "usage": display}
-	} else {
-		parsed, e := parseLegacyStructured(response.Text)
-		if e != nil {
-			return generateOutput{}, &providerFailure{code: "provider_invalid_json"}
-		}
-		result = map[string]any{"result": parsed, "usage": display}
-	}
-	return generateOutput{result: result, usage: usage, accountingTokens: usage.TotalTokens, accountingTokenSet: response.Usage.TotalTokens != nil}, nil
+	return generateOutput{text: strings.TrimSpace(response.Text), usage: usage, accountingTokens: usage.TotalTokens, accountingTokenSet: response.Usage.TotalTokens != nil}, nil
 }
