@@ -1372,11 +1372,11 @@ func (w *NativeBrowser) Fetch(ctx context.Context, raw string, opts NativeBrowse
 						continue
 					}
 					if event.ResponseStatusCode != nil {
-						if *event.ResponseStatusCode >= 300 && *event.ResponseStatusCode < 400 || *event.ResponseStatusCode == 204 || *event.ResponseStatusCode == 205 {
-							if *event.ResponseStatusCode == 304 {
-								stop(ErrNativePolicy)
-								return
-							}
+						if *event.ResponseStatusCode == 304 {
+							stop(ErrNativePolicy)
+							return
+						}
+						if nativeResponseWithoutDocument(*event.ResponseStatusCode, event.ResponseHeaders) {
 							if !eventRPCs.submit(func() error {
 								return client.call(work, eventSession, "Fetch.continueResponse", map[string]any{"requestId": event.ID}, nil)
 							}, nil, false) {

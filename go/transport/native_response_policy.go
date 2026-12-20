@@ -7,7 +7,16 @@ import (
 	"golang.org/x/net/http/httpguts"
 )
 
-const nativeWorkerPolicy = "worker-src 'none'; connect-src https:"
+// Page.windowOpen can arrive after navigation starts. Sandbox openers at commit.
+// Even with allow-same-origin, Chromium rejects document.domain assignments
+// with SecurityError. Publisher CSP and the separate download denial still apply.
+const nativeWorkerPolicy = "worker-src 'none'; connect-src https:; sandbox allow-scripts allow-same-origin " +
+	"allow-forms allow-downloads allow-top-navigation allow-modals allow-orientation-lock " +
+	"allow-pointer-lock allow-presentation allow-storage-access-by-user-activation"
+
+// Preserve the publisher allowance from the original 64 KiB combined limit.
+// Changes to the fixed policy must not consume publisher bytes.
+const nativePublisherHeaderLimit = 64*1024 - len("Content-Security-Policy") - len("worker-src 'none'; connect-src https:")
 
 type nativeResponseHeader struct {
 	Name  string `json:"name"`
@@ -35,6 +44,22 @@ func nativeFetchPatterns() []any {
 	}
 }
 
+// Other 3xx responses can commit a document, including a redirect status
+// without a destination. Never resume those without the sandbox.
+func nativeResponseWithoutDocument(status int, headers []nativeResponseHeader) bool {
+	switch status {
+	case 204, 205:
+		return true
+	case 301, 302, 303, 307, 308:
+		for _, h := range headers {
+			if strings.EqualFold(h.Name, "Location") {
+				return strings.TrimSpace(h.Value) != ""
+			}
+		}
+	}
+	return false
+}
+
 // Validate publisher metadata before bounded body replay. The additional CSP
 // composes with publisher policies; replay normalizes decoded-body framing.
 func nativeWorkerPolicyParams(event nativeFetchPaused) (map[string]any, error) {
@@ -44,10 +69,10 @@ func nativeWorkerPolicyParams(event nativeFetchPaused) (map[string]any, error) {
 	if event.ID == "" || len(event.ID) > 256 || event.ResourceType != "Document" || event.ResponseStatusCode == nil || *event.ResponseStatusCode < 200 || *event.ResponseStatusCode > 599 || event.ResponseErrorReason != "" || event.ResponseHeaders == nil || len(event.ResponseHeaders) > 255 || len(event.ResponseStatusText) > 256 || strings.ContainsAny(event.ResponseStatusText, "\r\n\x00") {
 		return failure()
 	}
-	size := len("Content-Security-Policy") + len(nativeWorkerPolicy)
+	size := 0
 	for _, header := range event.ResponseHeaders {
 		size += len(header.Name) + len(header.Value)
-		if size > 64*1024 || !httpguts.ValidHeaderFieldName(header.Name) || !httpguts.ValidHeaderFieldValue(header.Value) {
+		if size > nativePublisherHeaderLimit || !httpguts.ValidHeaderFieldName(header.Name) || !httpguts.ValidHeaderFieldValue(header.Value) {
 			return failure()
 		}
 	}
