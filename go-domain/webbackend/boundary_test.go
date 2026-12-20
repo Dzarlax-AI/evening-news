@@ -1,6 +1,7 @@
 package webbackend
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -9,6 +10,10 @@ import (
 	"testing"
 )
 
+type testGuard struct{}
+
+func (testGuard) Check(context.Context) error { return nil }
+
 type failReader struct{ called bool }
 
 func (f *failReader) Read([]byte) (int, error) {
@@ -16,13 +21,13 @@ func (f *failReader) Read([]byte) (int, error) {
 	return 0, errors.New("read unexpectedly")
 }
 func (f *failReader) Close() error { return nil }
-func TestBoundaryAuthAndWorkerDenyBeforeBody(t *testing.T) {
+func TestBoundaryAuthBeforeBody(t *testing.T) {
 	called := false
-	b := Boundary{Token: "fixture", Worker: true, Next: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })}
+	b := Boundary{Token: "fixture", Next: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })}
 	for _, tc := range []struct {
 		token, path string
 		want        int
-	}{{"wrong", "/internal/web/v1/backups/upload", 401}, {"fixture", "/internal/web/v1/backups/upload", 409}, {"fixture", "/internal/web/v1/backups/restore", 409}, {"fixture", "/internal/web/v1/backups/cleanup", 409}} {
+	}{{"wrong", "/internal/web/v1/categories/invalidate-cache", 401}, {"", "/internal/web/v1/telegram/test", 401}} {
 		reader := &failReader{}
 		r := httptest.NewRequest("POST", tc.path, nil)
 		r.Body = reader
@@ -77,15 +82,14 @@ func TestBoundaryBoundsActualBodyAndRejectsDuplicates(t *testing.T) {
 	}
 }
 
-func TestCategoryAndCleanupRejectNullFields(t *testing.T) {
-	s := &Server{Guard: testGuard{}, Worker: true, BackupRoot: t.TempDir()}
+func TestCategoryRejectsNullFields(t *testing.T) {
+	s := &Server{Guard: testGuard{}, Worker: true}
 	for _, tc := range []struct {
 		path, body string
 		want       int
 	}{
 		{"/internal/web/v1/categories/ai-category-analysis", `{"limit":null}`, 422},
 		{"/internal/web/v1/categories/ai-category-analysis", `{}`, 409},
-		{"/internal/web/v1/backups/cleanup", `{"keep_count":null}`, 422},
 	} {
 		w := httptest.NewRecorder()
 		s.Handler().ServeHTTP(w, httptest.NewRequest("POST", tc.path, strings.NewReader(tc.body)))

@@ -289,7 +289,7 @@ func TestLegacySourceTestQueueFullReturns503WithoutCreatingReceipt(t *testing.T)
 	if _, err := db.pool.Exec(ctx, `INSERT INTO sources(id,name,source_type,url,enabled) VALUES(7,'Fixture source','rss','https://fixture.test/rss',false)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO background_jobs(id,kind,payload,idempotency_key,state) SELECT gen_random_uuid(),'backup','{}','fixture-full-'||n,'queued' FROM generate_series(1,$1) AS n`, jobs.MaxPendingJobs); err != nil {
+	if _, err := db.pool.Exec(ctx, `INSERT INTO background_jobs(id,kind,payload,idempotency_key,state) SELECT gen_random_uuid(),'news_processing','{}','fixture-full-'||n,'queued' FROM generate_series(1,$1) AS n`, jobs.MaxPendingJobs); err != nil {
 		t.Fatal(err)
 	}
 	mux, token := legacyAdminHTTP(t, db)
@@ -395,7 +395,7 @@ func TestLegacyScheduledReceiverHTTPEnvelopeAndReceiptContract(t *testing.T) {
 	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM scheduler_occurrence_receipts WHERE occurrence_id=$1`, workerDownID).Scan(&receiptCount); err != nil || receiptCount != 0 {
 		t.Fatalf("worker-down request left a receipt: count=%d err=%v", receiptCount, err)
 	}
-	if _, err := db.pool.Exec(ctx, `UPDATE background_worker_status SET status='running',heartbeat_at=timezone('UTC',now()) WHERE id=1; INSERT INTO background_jobs(id,kind,payload,idempotency_key,state) SELECT gen_random_uuid(),'backup','{}','fixture-fill-'||n,'queued' FROM generate_series(1,31) AS n`); err != nil {
+	if _, err := db.pool.Exec(ctx, `UPDATE background_worker_status SET status='running',heartbeat_at=timezone('UTC',now()) WHERE id=1; INSERT INTO background_jobs(id,kind,payload,idempotency_key,state) SELECT gen_random_uuid(),'news_processing','{}','fixture-fill-'||n,'queued' FROM generate_series(1,31) AS n`); err != nil {
 		t.Fatal(err)
 	}
 	fullID := "00000000-0000-4000-8000-000000000006"

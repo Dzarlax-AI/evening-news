@@ -23,18 +23,18 @@ import (
 
 type Guard interface{ Check(context.Context) error }
 type Server struct {
-	Guard                                            Guard
-	Pool                                             *pgxpool.Pool
-	Runtime                                          *airuntime.Server
-	Credentials                                      *credentialstore.Store
-	Worker, AllowCreateAll                           bool
-	BackupRoot, TelegramToken, ChatID, ServiceChatID string
-	ViberSiteBase                                    string
-	ViberClient                                      *http.Client
-	Push                                             *apnspush.Handler
-	Related                                          RelatedNeighborReader
-	RelatedTokenKey                                  []byte
-	Now                                              func() time.Time
+	Guard                                Guard
+	Pool                                 *pgxpool.Pool
+	Runtime                              *airuntime.Server
+	Credentials                          *credentialstore.Store
+	Worker, AllowCreateAll               bool
+	TelegramToken, ChatID, ServiceChatID string
+	ViberSiteBase                        string
+	ViberClient                          *http.Client
+	Push                                 *apnspush.Handler
+	Related                              RelatedNeighborReader
+	RelatedTokenKey                      []byte
+	Now                                  func() time.Time
 }
 
 func (s *Server) Handler() http.Handler {
@@ -71,18 +71,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /internal/web/v1/telegram/settings", s.telegramSettings)
 	mux.HandleFunc("GET /internal/web/v1/telegram/configuration", s.telegramSettings)
 	mux.HandleFunc("POST /internal/web/v1/telegram/settings-updated", s.settingsUpdated)
-	mux.HandleFunc("GET /internal/web/v1/backups/schedule", s.scheduleGet)
-	mux.HandleFunc("PUT /internal/web/v1/backups/schedule", s.schedulePut)
-	mux.HandleFunc("GET /internal/web/v1/backups", s.list)
-	mux.HandleFunc("GET /internal/web/v1/backups/{filename}", s.download)
 	mux.HandleFunc("GET /internal/web/v1/system/process-monitor", s.processMonitor)
 	mux.HandleFunc("GET /internal/web/v1/system/info", s.systemInfo)
 	mux.HandleFunc("POST /internal/web/v1/system/process-monitor/cleanup", s.processCleanup)
 	mux.HandleFunc("POST /internal/web/v1/telegram/test", s.telegramTest)
 	mux.HandleFunc("POST /internal/web/v1/migrations/run", s.runMigrations)
-	mux.HandleFunc("POST /internal/web/v1/backups/upload", s.upload)
-	mux.HandleFunc("POST /internal/web/v1/backups/restore", s.restore)
-	mux.HandleFunc("POST /internal/web/v1/backups/cleanup", s.cleanup)
 	if s.Push != nil {
 		mux.Handle("POST /internal/web/v1/push/installations", s.Push)
 		mux.Handle("PUT /internal/web/v1/push/installations/{id}", s.Push)
@@ -236,36 +229,6 @@ func (s *Server) telegramSettings(w http.ResponseWriter, r *http.Request) {
 		serviceValue = service
 	}
 	write(w, 200, map[string]any{"token_configured": s.TelegramToken != "", "chat_id": chatValue, "chat_id_source": chatSource, "service_chat_id": serviceValue, "service_chat_id_source": serviceSource})
-}
-func (s *Server) scheduleGet(w http.ResponseWriter, r *http.Request) {
-	write(w, 200, map[string]any{"enabled": false, "frequency": "daily", "time": "02:00", "keep_count": 5, "last_backup": nil, "next_backup": nil, "status": "disabled"})
-}
-
-type schedule struct {
-	Enabled   *bool  `json:"enabled"`
-	Frequency string `json:"frequency"`
-	Time      string `json:"time"`
-	KeepCount int    `json:"keep_count"`
-}
-
-func (s *Server) schedulePut(w http.ResponseWriter, r *http.Request) {
-	var v schedule
-	if decodeObject(readAll(r), &v) != nil || v.Enabled == nil || v.KeepCount < 1 || v.KeepCount > 100 {
-		reject(w, 422, "Invalid request")
-		return
-	}
-	v.Frequency = strings.TrimSpace(v.Frequency)
-	v.Time = strings.TrimSpace(v.Time)
-	if v.Frequency != "daily" && v.Frequency != "weekly" && v.Frequency != "monthly" {
-		reject(w, 422, "Invalid request")
-		return
-	}
-	parsed, e := time.Parse("15:04", v.Time)
-	if e != nil || parsed.Format("15:04") != v.Time {
-		reject(w, 422, "Invalid request")
-		return
-	}
-	write(w, 200, map[string]any{"message": "Backup schedule updated successfully", "settings": v, "timestamp": timestamp()})
 }
 func (s *Server) processCleanup(w http.ResponseWriter, r *http.Request) {
 	if !emptyBody(r) {

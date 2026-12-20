@@ -187,48 +187,6 @@
         "title": "AISuggestion",
         "type": "object"
       },
-      "BackupScheduleSettings": {
-        "properties": {
-          "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "frequency": {
-            "title": "Frequency",
-            "type": "string"
-          },
-          "keep_count": {
-            "title": "Keep Count",
-            "type": "integer"
-          },
-          "time": {
-            "title": "Time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "enabled",
-          "frequency",
-          "time",
-          "keep_count"
-        ],
-        "title": "BackupScheduleSettings",
-        "type": "object"
-      },
-      "Body_upload_backup_api_v1_backup_upload_post": {
-        "properties": {
-          "file": {
-            "contentMediaType": "application/octet-stream",
-            "title": "File",
-            "type": "string"
-          }
-        },
-        "required": [
-          "file"
-        ],
-        "title": "Body_upload_backup_api_v1_backup_upload_post",
-        "type": "object"
-      },
       "CategoryCreateRequest": {
         "properties": {
           "color": {
@@ -1205,18 +1163,11 @@
     },
     "/admin/backup": {
       "get": {
-        "description": "Backup and restore page.",
-        "operationId": "admin_backup_admin_backup_get",
+        "description": "Redirect legacy bookmarks to settings.",
+        "operationId": "redirect_admin_backup",
         "responses": {
-          "200": {
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Successful Response"
+          "302": {
+            "description": "Redirect to /admin/settings"
           }
         },
         "security": [
@@ -1224,7 +1175,7 @@
             "HTTPBasic": []
           }
         ],
-        "summary": "Admin Backup"
+        "summary": "Redirect to settings"
       }
     },
     "/admin/categories": {
@@ -1325,18 +1276,19 @@
     },
     "/admin/stats": {
       "get": {
-        "description": "Statistics page.",
+        "description": "Redirect legacy statistics bookmarks to the AI spending tab, preserving the query string.",
         "operationId": "admin_stats_admin_stats_get",
         "responses": {
-          "200": {
-            "content": {
-              "text/html": {
+          "302": {
+            "description": "Redirect to /admin/#costs",
+            "headers": {
+              "Location": {
                 "schema": {
                   "type": "string"
-                }
+                },
+                "example": "/admin/#costs"
               }
-            },
-            "description": "Successful Response"
+            }
           }
         },
         "security": [
@@ -1344,7 +1296,7 @@
             "HTTPBasic": []
           }
         ],
-        "summary": "Admin Stats"
+        "summary": "Redirect to AI spending"
       }
     },
     "/admin/summaries": {
@@ -1981,305 +1933,6 @@
         "summary": "Reprocess Article",
         "tags": [
           "articles"
-        ]
-      }
-    },
-    "/api/v1/backup": {
-      "get": {
-        "description": "List all available backups.",
-        "operationId": "list_backups_api_v1_backup_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "List Backups",
-        "tags": [
-          "backup"
-        ]
-      },
-      "post": {
-        "description": "Create a new backup.",
-        "operationId": "create_backup_api_v1_backup_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Create Backup",
-        "tags": [
-          "backup"
-        ]
-      }
-    },
-    "/api/v1/backup/cleanup": {
-      "post": {
-        "description": "Clean up old backup files, keeping only the most recent ones.",
-        "operationId": "cleanup_old_backups_api_v1_backup_cleanup_post",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "keep_count",
-            "required": false,
-            "schema": {
-              "default": 5,
-              "title": "Keep Count",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Cleanup Old Backups",
-        "tags": [
-          "backup"
-        ]
-      }
-    },
-    "/api/v1/backup/download/{filename}": {
-      "get": {
-        "description": "Download a backup file.",
-        "operationId": "download_backup_api_v1_backup_download__filename__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "filename",
-            "required": true,
-            "schema": {
-              "title": "Filename",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Download Backup",
-        "tags": [
-          "backup"
-        ]
-      }
-    },
-    "/api/v1/backup/restore": {
-      "post": {
-        "description": "Restore from a backup file.",
-        "operationId": "restore_backup_api_v1_backup_restore_post",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "filename",
-            "required": true,
-            "schema": {
-              "title": "Filename",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Restore Backup",
-        "tags": [
-          "backup"
-        ]
-      }
-    },
-    "/api/v1/backup/schedule": {
-      "get": {
-        "description": "Get backup schedule settings.",
-        "operationId": "get_backup_schedule_api_v1_backup_schedule_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Get Backup Schedule",
-        "tags": [
-          "backup"
-        ]
-      },
-      "post": {
-        "description": "Update backup schedule settings.",
-        "operationId": "update_backup_schedule_api_v1_backup_schedule_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BackupScheduleSettings"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Update Backup Schedule",
-        "tags": [
-          "backup"
-        ]
-      }
-    },
-    "/api/v1/backup/sync": {
-      "post": {
-        "description": "Create a synchronous backup (for testing).",
-        "operationId": "create_sync_backup_api_v1_backup_sync_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Create Sync Backup",
-        "tags": [
-          "backup"
-        ]
-      }
-    },
-    "/api/v1/backup/upload": {
-      "post": {
-        "description": "Upload a backup file.",
-        "operationId": "upload_backup_api_v1_backup_upload_post",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_upload_backup_api_v1_backup_upload_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Upload Backup",
-        "tags": [
-          "backup"
-        ]
-      }
-    },
-    "/api/v1/backups": {
-      "get": {
-        "operationId": "list_backups_alias_api_v1_backups_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "List Backups Alias",
-        "tags": [
-          "backup"
         ]
       }
     },

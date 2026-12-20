@@ -36,15 +36,13 @@ func TestAdminRoutesRenderExistingPagesAndSetCookie(t *testing.T) {
 	tests := []struct {
 		path, title, marker, activeHref string
 	}{
-		{"/admin/", "Evening News v2 - Admin", "Дашборд", "/admin"},
-		{"/admin/sources", "Источники - Evening News v2", "Источники", "/admin/sources"},
+		{"/admin/", "Обзор", "usage-period", "/admin/"},
+		{"/admin/sources", "Источники", "source-search", "/admin/sources"},
 		{"/admin/topics", "Сюжеты", "topics-list", "/admin/topics"},
-		{"/admin/related-feedback", "Отзывы по связям", "related-feedback-table", "/admin/related-feedback"},
-		{"/admin/summaries", "Дневные сводки - Evening News v2", "Сводки", "/admin/summaries"},
-		{"/admin/stats", "Статистика - Evening News v2", "stats-header", "/admin/stats"},
-		{"/admin/backup", "Резервные Копии", "backups-list", "/admin/backup"},
-		{"/admin/categories", "Категории", "add-category-form", "/admin/categories"},
-		{"/admin/settings", "Настройки - Evening News v2", "chat_id", "/admin/settings"},
+		{"/admin/related-feedback", "Отзывы по связям", "related-feedback-table", "/admin/topics"},
+		{"/admin/summaries", "Выпуски", "send-digest-button", "/admin/summaries"},
+		{"/admin/categories", "Категории", "serbian_display_name", "/admin/categories"},
+		{"/admin/settings", "Настройки", "tg-chat-id", "/admin/settings"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.path, func(t *testing.T) {
@@ -71,11 +69,27 @@ func TestAdminRoutesRenderExistingPagesAndSetCookie(t *testing.T) {
 				}
 			}
 			body := response.Body.String()
-			if !strings.Contains(body, `href="`+tc.activeHref+`" class="sidenav-link active" aria-current="page"`) ||
+			if !strings.Contains(body, `href="`+tc.activeHref+`" aria-current="page"`) ||
 				strings.Count(body, `aria-current="page"`) != 1 {
 				t.Fatalf("expected exactly one current admin link for %s", tc.activeHref)
 			}
-			if strings.Count(body, `id="admin-theme-toggle"`) != 1 {
+			_, menu, found := strings.Cut(body, `class="nav-menu admin-sections">`)
+			if !found {
+				t.Fatal("missing admin section navigation")
+			}
+			menu, _, _ = strings.Cut(menu, "</div>")
+			links := regexp.MustCompile(`href="([^"]+)"`).FindAllStringSubmatch(menu, -1)
+			var targets []string
+			for _, link := range links {
+				targets = append(targets, link[1])
+			}
+			if strings.Join(targets, " ") != "/admin/ /admin/topics /admin/summaries /admin/sources /admin/categories /admin/settings" {
+				t.Errorf("unexpected section navigation %v", targets)
+			}
+			if strings.Contains(body, "<style") || strings.Contains(body, " style=") || strings.Contains(body, " onclick=") {
+				t.Error("admin markup should use shared CSS and event listeners")
+			}
+			if strings.Count(body, `id="admin-theme-toggle"`) != 1 || !strings.Contains(body, "prefers-color-scheme: dark") {
 				t.Fatal("expected one shared theme control")
 			}
 		})
@@ -122,12 +136,28 @@ func TestAdminRedirectsAndUnknownPaths(t *testing.T) {
 	if response.Code != http.StatusNotFound {
 		t.Fatalf("unknown admin status=%d", response.Code)
 	}
-	request = httptest.NewRequest(http.MethodGet, "/admin/schedule", nil)
-	request.Header.Set("Authorization", adminBasicHeader())
-	response = httptest.NewRecorder()
-	mux.ServeHTTP(response, request)
-	if response.Code != http.StatusFound || response.Header().Get("Location") != "/admin/settings" {
-		t.Fatalf("schedule redirect=%d %v", response.Code, response.Header())
+	for from, target := range map[string]string{
+		"/admin/backup":                  "/admin/settings",
+		"/admin/backup?locale=sr-Latn":   "/admin/settings?locale=sr-Latn",
+		"/admin/stats":                   "/admin/#costs",
+		"/admin/telegram":                "/admin/settings#telegram",
+		"/admin/schedule":                "/admin/settings#schedule",
+		"/admin/stats?locale=sr-Latn":    "/admin/?locale=sr-Latn#costs",
+		"/admin/schedule?locale=sr-Latn": "/admin/settings?locale=sr-Latn#schedule",
+		"/admin/telegram?locale=sr-Latn": "/admin/settings?locale=sr-Latn#telegram",
+	} {
+		request = httptest.NewRequest(http.MethodGet, from, nil)
+		response = httptest.NewRecorder()
+		mux.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized {
+			t.Errorf("%s bypassed admin authentication", from)
+		}
+		request.Header.Set("Authorization", adminBasicHeader())
+		response = httptest.NewRecorder()
+		mux.ServeHTTP(response, request)
+		if response.Code != http.StatusFound || response.Header().Get("Location") != target {
+			t.Errorf("%s redirect=%d %v", from, response.Code, response.Header())
+		}
 	}
 }
 
@@ -141,25 +171,6 @@ func TestAdminTemplateEscapesDynamicPageTitle(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), payload) || !strings.Contains(w.Body.String(), "&lt;script&gt;") {
 		t.Fatalf("template did not escape dynamic title: %s", w.Body.String()[:min(w.Body.Len(), 240)])
-	}
-}
-
-func TestRedirectedPageTemplatesRemainRenderable(t *testing.T) {
-	renderer := New(Config{TemplatesDir: "../../templates"})
-	for _, tc := range []struct{ name, marker string }{
-		{"admin/telegram.html", "id=\"connection-status\""},
-		{"admin/schedule.html", "id=\"schedule-container\""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w := httptest.NewRecorder()
-			err := renderer.RenderTemplate(w, httptest.NewRequest(http.MethodGet, "/admin/", nil), tc.name, map[string]any{"Title": "Page", "ActiveMenu": "settings"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !strings.Contains(w.Body.String(), tc.marker) {
-				t.Fatalf("missing page marker %q", tc.marker)
-			}
-		})
 	}
 }
 
@@ -228,30 +239,29 @@ func TestCSRFOriginParserRejectsMalformedOriginAndAllowsAbsentOrigin(t *testing.
 	}
 }
 
-func TestManagedRecoveryPageHasNoMutationControls(t *testing.T) {
+func TestViberEditorRequiresManagedCredentials(t *testing.T) {
 	renderer := New(Config{TemplatesDir: "../../templates"})
-	response := httptest.NewRecorder()
-	err := renderer.RenderTemplate(response, httptest.NewRequest("GET", "/admin/backup", nil), "admin/backup.html", map[string]any{"Title": "Резервные Копии", "Managed": true, "ActiveMenu": "backup", "AdminUser": "fixture-admin"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := response.Body.String()
-	if !strings.Contains(body, "managed-recovery-help") || !strings.Contains(body, "managed-settings-recovery.md") || !strings.Contains(body, "configuration.md#fresh-managed-installation") || !strings.Contains(body, "HTTP-only") {
-		t.Fatal("managed recovery guidance missing")
-	}
-	if !strings.Contains(body, `href="/admin/backup" class="sidenav-link active"`) || !strings.Contains(body, "Справка по бэкапу") {
-		t.Fatal("managed backup help navigation missing")
-	}
-	for _, forbidden := range []string{"createBackup()", "showUploadModal()", "restore-modal", "schedule-enabled", "backups-list", "/api/v1/backup"} {
-		if strings.Contains(body, forbidden) {
-			t.Fatalf("managed guidance exposes mutation UI: %s", forbidden)
+	for _, managed := range []bool{false, true} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/admin/settings?locale=sr-Latn", nil)
+		if err := renderer.RenderTemplate(w, req, "admin/settings.html", map[string]any{
+			"Managed": managed, "ActiveMenu": "settings",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		body := w.Body.String()
+		if !strings.Contains(body, `id="settings-tab-viber"`) ||
+			strings.Contains(body, `id="viber-settings"`) != managed ||
+			strings.Contains(body, "js/viber-settings.js") != managed ||
+			strings.Contains(body, "samo u upravljanoj instalaciji") == managed {
+			t.Errorf("incorrect Viber availability for managed=%t", managed)
 		}
 	}
 }
 
 func TestSerbianAdminPagesRenderLocalizedCopy(t *testing.T) {
 	mux := adminMux(t, adminTestService())
-	for _, path := range []string{"/admin/", "/admin/sources", "/admin/summaries", "/admin/stats", "/admin/backup", "/admin/categories", "/admin/settings"} {
+	for _, path := range []string{"/admin/", "/admin/sources", "/admin/summaries", "/admin/topics", "/admin/related-feedback", "/admin/categories", "/admin/settings"} {
 		req := httptest.NewRequest(http.MethodGet, path+"?locale=sr-Latn", nil)
 		req.Header.Set("Authorization", adminBasicHeader())
 		w := httptest.NewRecorder()
@@ -272,7 +282,7 @@ func TestSerbianAdminInlineScriptsParse(t *testing.T) {
 	}
 	scripts := regexp.MustCompile(`(?s)<script(?:\s[^>]*)?>(.*?)</script>`)
 	mux := adminMux(t, adminTestService())
-	for _, path := range []string{"/admin/", "/admin/sources", "/admin/summaries", "/admin/stats", "/admin/backup", "/admin/categories", "/admin/settings"} {
+	for _, path := range []string{"/admin/", "/admin/sources", "/admin/summaries", "/admin/topics", "/admin/related-feedback", "/admin/categories", "/admin/settings"} {
 		req := httptest.NewRequest(http.MethodGet, path+"?locale=sr-Latn", nil)
 		req.Header.Set("Authorization", adminBasicHeader())
 		w := httptest.NewRecorder()
@@ -319,7 +329,7 @@ func TestStoryPilotIsSeparateLocalizedPanel(t *testing.T) {
 		}
 		archive := map[string]string{"ru": "Архив · 3 месяца", "sr-Latn": "Arhiva · 3 meseca"}[locale]
 		library := map[string]string{"ru": "Библиотека", "sr-Latn": "Biblioteka"}[locale]
-		for _, marker := range []string{label, `src="/static/js/main.js?locale=` + locale + `"`, library, `href="#library"`, `id="library-date"`, archive, `href="#archive"`, `id="archive-progress" hidden`, `href="#pilot"`, `href="#current"`, `id="topics-current" hidden`, `id="topics-pilot">`, `id="pilot-groups"`, `<details class="pilot-operations">`, `id="pilot-query"`, `id="pilot-detail"`, `id="topics-detail"`} {
+		for _, marker := range []string{label, `src="/static/js/main.js?locale=` + locale + `"`, library, `href="#library"`, `id="library-date"`, archive, `href="#archive"`, `id="archive-progress" hidden`, `href="#pilot"`, `href="#current"`, `id="topics-current" hidden`, `id="topics-pilot" hidden`, `id="archive-routes"`, `href="/admin/topics#editions"`, `href="/admin/topics#ratings"`, `href="/admin/related-feedback"`, `id="pilot-groups"`, `<details class="pilot-operations">`, `id="pilot-query"`, `id="pilot-detail"`, `id="topics-detail"`} {
 			if strings.Count(w.Body.String(), marker) != 1 {
 				t.Errorf("missing or duplicated %s for %s", marker, locale)
 			}

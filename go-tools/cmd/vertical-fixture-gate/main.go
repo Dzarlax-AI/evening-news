@@ -99,21 +99,6 @@ func (g *gate) diagnoseJob() {
 	for _, m := range matches {
 		fmt.Fprintf(os.Stderr, "fixture execution_phase=%s reason_code=%s sqlstate=%s\n", m[1], m[2], m[3])
 	}
-	domainID, e := g.docker(nil, "ps", "-aq", "executor")
-	if e != nil || domainID == "" {
-		return
-	}
-	domainLogs, _ := exec.Command("docker", "logs", "--tail", "200", domainID).CombinedOutput()
-	backupPatterns := []*regexp.Regexp{regexp.MustCompile(`backup failure phase=(config|database_version|staging|pg_dump|copy_inputs|archive|publish_fence|schedule_update) reason_code=(failed|cancelled|deadline)`), regexp.MustCompile(`backup pg_dump reason_code=(other|cancelled|deadline|client_missing|permission|authentication|version|connection)`)}
-	for _, pattern := range backupPatterns {
-		matches := pattern.FindAllString(string(domainLogs), -1)
-		if len(matches) > 10 {
-			matches = matches[len(matches)-10:]
-		}
-		for _, m := range matches {
-			fmt.Fprintln(os.Stderr, "fixture "+m)
-		}
-	}
 }
 
 func (g *gate) diagnose() {
@@ -1190,78 +1175,6 @@ func (g *gate) run() (resultErr error) {
 		return errors.New("partial delivery replay sent again")
 	}
 	fmt.Println("fixture stage=partial_delivery_replay passed")
-	// Back up the synthetic database via the real job and strictly restore its
-	// SQL into a separate disposable database of the same server major.
-	backupJob, e := enqueue("/api/v1/backup", "vertical-backup-"+marker)
-	if e != nil {
-		return e
-	}
-	if e = waitJob(backupJob, "succeeded"); e != nil {
-		return errors.New("fixture backup job failed")
-	}
-	archive, e := g.docker(nil, "exec", "-T", "executor", "find", "/app/backups", "-maxdepth", "1", "-type", "f", "-name", "*"+strings.ReplaceAll(backupJob, "-", "")+"_a*.tar.gz")
-	if e != nil || strings.Contains(archive, "\n") || !strings.HasPrefix(archive, "/app/backups/news_aggregator_backup_") {
-		return errors.New("fixture backup archive missing")
-	}
-	members, e := g.docker(nil, "exec", "-T", "executor", "tar", "-tzf", archive)
-	if e != nil {
-		return errors.New("fixture backup archive invalid")
-	}
-	sqlMember := ""
-	for _, member := range strings.Split(members, "\n") {
-		if strings.HasSuffix(member, "/database.sql") {
-			if sqlMember != "" || strings.HasPrefix(member, "/") || strings.Contains(member, "..") {
-				return errors.New("fixture backup SQL member invalid")
-			}
-			sqlMember = member
-		}
-	}
-	if sqlMember == "" {
-		return errors.New("fixture backup SQL missing")
-	}
-	if _, e = g.docker(nil, "exec", "-T", "postgres", "createdb", "-U", "gate_user", "gate_restore"); e != nil {
-		return errors.New("fixture restore database failed")
-	}
-	composeArgs := []string{"compose", "--project-name", g.project, "--file", g.compose}
-	restoreCtx, restoreCancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer restoreCancel()
-	extract := exec.CommandContext(restoreCtx, "docker", append(append([]string{}, composeArgs...), "exec", "-T", "executor", "tar", "-xOzf", archive, sqlMember)...)
-	restore := exec.CommandContext(restoreCtx, "docker", append(append([]string{}, composeArgs...), "exec", "-T", "postgres", "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "gate_user", "-d", "gate_restore")...)
-	pipe, e := extract.StdoutPipe()
-	if e != nil {
-		return errors.New("fixture restore stream failed")
-	}
-	restore.Stdin = pipe
-	if e = restore.Start(); e != nil {
-		return errors.New("fixture restore process failed")
-	}
-	if e = extract.Start(); e != nil {
-		_ = restore.Process.Kill()
-		_ = restore.Wait()
-		return errors.New("fixture extraction process failed")
-	}
-	extractErr := extract.Wait()
-	restoreErr := restore.Wait()
-	if extractErr != nil || restoreErr != nil {
-		return errors.New("fixture strict restore failed")
-	}
-	restored, e := g.docker(nil, "exec", "-T", "postgres", "psql", "-U", "gate_user", "-d", "gate_restore", "-qAtc", `SELECT (SELECT count(*) FROM sources WHERE enabled)::text || '|' || (SELECT count(*) FROM articles WHERE processed)::text`)
-	if e != nil {
-		return errors.New("fixture restored database query failed")
-	}
-	restoredCounts := strings.Split(restored, "|")
-	if len(restoredCounts) != 2 || restoredCounts[0] != "8" {
-		return errors.New("fixture restored source count invalid")
-	}
-	restoredProcessed, e := strconv.Atoi(restoredCounts[1])
-	if e != nil || restoredProcessed < 1 {
-		return errors.New("fixture restored article count invalid")
-	}
-	status, _, e = g.request("POST", base+"/api/v1/backup/restore?filename=fixture.tar.gz", auth, []byte(`{}`), nil)
-	if e != nil || status != 409 {
-		return errors.New("worker restore boundary changed")
-	}
-	fmt.Println("fixture stage=backup_strict_restore passed")
 	if g.catalog != nil {
 		err = fixturegate.VerifyCatalog(refs, initial, *g.catalog, inspect)
 	} else {

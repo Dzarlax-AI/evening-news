@@ -49,6 +49,6 @@ completion while the response retains zero.
 
 ## Runtime and validation
 
-The process uses a shared bounded PostgreSQL pool, including its dedicated singleton guard, and reserves one connection in the total budget for `pg_dump`. Shutdown cancels and drains active work before releasing ownership. The runtime does not migrate the database at startup.
+The process uses a shared bounded PostgreSQL pool that includes its dedicated singleton guard. Shutdown cancels and drains active work before releasing ownership. The runtime does not migrate the database at startup.
 
 The Go core matrix runs against PostgreSQL 18 with fake providers. The integrated image gate remains incomplete; current evidence and gaps are recorded in [Go tooling coverage](../go-tools/COVERAGE.md). No production deployment is implied.

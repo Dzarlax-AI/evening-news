@@ -1,696 +1,697 @@
-{{define "page-title"}}Настройки - Evening News v2{{end}}
-
-
-
+{{define "page-title"}}Настройки{{end}}
 {{define "content"}}
-<h1>Настройки</h1>
+<header class="admin-page-header"><h1>Настройки</h1></header>
+{{template "settings-tabs" .}}
 
-<div class="settings-tabs" role="group" aria-label="Разделы настроек">
-    <button class="settings-tab active" type="button" aria-pressed="true" aria-controls="settings-tab-telegram" onclick="switchSettingsTab('telegram')">Telegram</button>
-    <button class="settings-tab" type="button" aria-pressed="false" aria-controls="settings-tab-viber" onclick="switchSettingsTab('viber')">Viber · Srpski</button>
-    {{if .Managed}}
-    <button class="settings-tab" type="button" aria-pressed="false" aria-controls="settings-tab-operational" onclick="switchSettingsTab('operational')">Рабочие настройки</button>
-    {{end}}
-    <button class="settings-tab" type="button" aria-pressed="false" aria-controls="settings-tab-schedule" onclick="switchSettingsTab('schedule')">Расписание</button>
-    <button class="settings-tab" type="button" aria-pressed="false" aria-controls="settings-tab-ai" onclick="switchSettingsTab('ai')">AI</button>
-</div>
-
-<!-- Viber copy and interaction are owned by the TypeScript settings module. -->
-<div id="settings-tab-viber" class="settings-panel" style="display:none;">
-    <div id="viber-settings">
-        <h2>Viber · Srpski</h2>
-        <p data-viber-status role="status" aria-live="polite">Loading…</p>
+<section id="settings-tab-schedule" class="settings-panel stack" hidden>
+    <div class="toolbar">
+        <h2>Расписание задач</h2>
+        <button type="button" class="btn btn--primary" id="sch-add" disabled>Добавить задачу</button>
     </div>
-</div>
+    <p id="sch-status" role="status">Загрузка…</p>
+    <div id="sch-container"></div>
+    <dialog id="schedule-dialog" aria-labelledby="sch-heading">
+        <form data-editor id="sch-form" class="stack">
+            <h2 id="sch-heading">Расписание</h2>
+            <fieldset id="sch-fields" class="stack">
+                <label>Задача<select id="sch-task" required></select></label>
+                <div class="fields">
+                    <label>Периодичность
+                        <select id="sch-type">
+                            <option value="daily">Ежедневно</option>
+                            <option value="weekly">Еженедельно</option>
+                            <option value="hourly">Каждый час</option>
+                            <option value="interval">По интервалу</option>
+                        </select>
+                    </label>
+                    <label>Часовой пояс<input id="sch-timezone" type="text" required></label>
+                    <label>Час<input id="sch-hour" type="number" min="0" max="23" required></label>
+                    <label>Минута<input id="sch-minute" type="number" min="0" max="59" required></label>
+                    <label>Интервал (мин)<input id="sch-interval" type="number" min="1" max="1440" required></label>
+                </div>
+                <fieldset id="sch-days">
+                    <legend>Дни недели</legend>
+                    <div class="actions" id="sch-weekdays"></div>
+                </fieldset>
+                <p class="muted" id="sch-new-note" hidden>Новая задача выключена. Включите её в списке после проверки расписания.</p>
+                <p id="sch-error" role="alert" class="danger"></p>
+                <div class="actions">
+                    <button class="btn btn--ghost danger" id="sch-delete" type="button">Удалить</button>
+                    <button class="btn btn--secondary" id="sch-cancel" type="button">Отмена</button>
+                    <button class="btn btn--primary" type="submit">Сохранить</button>
+                </div>
+            </fieldset>
+        </form>
+    </dialog>
+</section>
 
 {{if .Managed}}
-<div id="settings-tab-operational" class="settings-panel" style="display:none;">
-    <h2>Рабочие настройки</h2>
-    <div class="settings-card"><div class="settings-card-body">
-        <p class="settings-hint">Параметры применяются к новым заданиям. Текущий запуск использует сохранённый снимок.</p>
-        <form id="operational-form" onsubmit="operationalSave(event)">
-            <fieldset id="operational-fields" disabled>
-                <div class="settings-form-group"><label><input type="checkbox" id="ops-limits-enabled"> Ограничить обработку статей</label></div>
-                <div class="settings-form-row">
-                    <div class="settings-form-group"><label for="ops-max-articles">Статей за запуск</label><input class="settings-input" id="ops-max-articles" type="number" min="1" max="100000" required></div>
-                    <div class="settings-form-group"><label for="ops-per-source">Статей с источника</label><input class="settings-input" id="ops-per-source" type="number" min="1" max="100000" required></div>
-                    <div class="settings-form-group"><label for="ops-days">Возраст публикации, дней (0 — без ограничения)</label><input class="settings-input" id="ops-days" type="number" min="0" max="36500" required></div>
-                </div>
-                <div class="settings-form-group"><label for="ops-newest-date">Не новее даты (необязательно)</label><input class="settings-input" id="ops-newest-date" type="date"></div>
-                <div class="settings-form-group"><label><input type="checkbox" id="ops-processing-enabled"> Обрабатывать статьи</label></div>
-                <div class="settings-form-group"><label><input type="checkbox" id="ops-serbian-enabled"> Создавать переводы на сербский</label></div>
-                <div class="settings-form-group"><label><input type="checkbox" id="ops-delivery-enabled"> Отправлять дайджесты</label></div>
-                <div style="display:flex;gap:10px;margin-top:16px;">
-                    <button class="btn btn--primary" type="submit">Сохранить</button>
-                    <button class="btn btn--secondary" type="button" onclick="operationalLoad()">Обновить</button>
-                </div>
-            </fieldset>
-        </form>
-        <p id="operational-status" role="status" aria-live="polite">Загрузка...</p>
-    </div></div>
-</div>
+<section id="settings-tab-operational" class="settings-panel stack" hidden>
+    <h2>Обработка</h2>
+    <p class="muted">Параметры применяются к новым заданиям. Текущий запуск использует сохранённый снимок.</p>
+    <form data-editor id="operational-form">
+        <fieldset id="operational-fields" class="stack" disabled>
+            <label><input type="checkbox" id="ops-limits-enabled"> Ограничить обработку статей</label>
+            <div class="fields">
+                <label>Статей за запуск<input id="ops-max-articles" type="number" min="1" max="100000" required></label>
+                <label>Статей с источника<input id="ops-per-source" type="number" min="1" max="100000" required></label>
+                <label>Возраст публикации, дней (0 — без ограничения)<input id="ops-days" type="number" min="0" max="36500" required></label>
+                <label>Не новее даты (необязательно)<input id="ops-newest-date" type="date"></label>
+            </div>
+            <label><input type="checkbox" id="ops-processing-enabled"> Обрабатывать статьи</label>
+            <label><input type="checkbox" id="ops-serbian-enabled"> Создавать переводы на сербский</label>
+            <label><input type="checkbox" id="ops-delivery-enabled"> Отправлять дайджесты</label>
+            <div class="actions">
+                <button class="btn btn--primary" type="submit">Сохранить</button>
+                <button class="btn btn--secondary" type="button" id="ops-refresh">Обновить</button>
+            </div>
+        </fieldset>
+    </form>
+    <div id="operational-status" role="status">Загрузка…</div>
+</section>
 {{end}}
 
-<!-- ==================== TELEGRAM TAB ==================== -->
-<div id="settings-tab-telegram" class="settings-panel">
-
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-        <h2 style="margin:0;">Telegram</h2>
-        <div id="tg-connection-status" class="tg-status-badge tg-status-unknown"></div>
-    </div>
-
-    <div class="settings-card">
-        <div class="settings-card-header">Текущая конфигурация</div>
-        <div class="settings-card-body" id="tg-status-body">
-            <span style="color:var(--text-muted);">Загрузка...</span>
-        </div>
-    </div>
-
-    <div class="settings-card">
-        <div class="settings-card-header">Настройки каналов</div>
-        <div class="settings-card-body">
-            <p class="settings-hint">
-                {{if .Managed}}Каналы сохраняются в настройках приложения. Токен можно изменить в <a href="/setup">мастере настройки</a>.{{else}}Оставьте поле пустым, чтобы использовать значение из <code>.env</code>. Заполненное значение сохраняется в БД и перекрывает переменную окружения.{{end}}
-            </p>
-            <div class="settings-form-group">
-                <label>Основной канал <span class="settings-badge-blue">TELEGRAM_CHAT_ID</span></label>
-                <input type="text" id="tg-chat-id" placeholder="Из .env (не трогать если не нужно менять)" class="settings-input">
-                <small>Сюда отправляются дайджесты с новостями</small>
-            </div>
-            <div class="settings-form-group">
-                <label>Сервисный канал <span class="settings-badge-gray">TELEGRAM_SERVICE_CHAT_ID</span></label>
-                <input type="text" id="tg-service-chat-id" placeholder="Из .env (если пусто — используется основной)" class="settings-input">
-                <small>Сюда отправляются ошибки и системные алерты</small>
-            </div>
-            {{if .Managed}}<div class="settings-form-group"><label for="tg-serbian-chat-id">Канал сербского дайджеста</label><input type="text" id="tg-serbian-chat-id" class="settings-input"></div>
-            <div class="settings-form-group"><label><input type="checkbox" id="tg-serbian-delivery-enabled"> Отправлять сербский дайджест</label></div>{{end}}
-            <div style="display:flex;gap:10px;margin-top:16px;">
-                <button class="btn btn--primary" onclick="tgSaveSettings()">Сохранить</button>
-                {{if not .Managed}}<button class="btn btn--secondary" onclick="tgResetToEnv()">Сбросить (использовать .env)</button>{{end}}
-            </div>
-            <div id="tg-save-result" class="settings-result" role="status" style="display:none;"></div>
-        </div>
-    </div>
-
-    <div class="settings-card">
-        <div class="settings-card-header">Действия</div>
-        <div class="settings-card-body">
-            <div class="settings-actions-row">
-                <div class="settings-action-item">
-                    <strong>Тест подключения</strong>
-                    <p>Отправит тестовое сообщение в сервисный канал</p>
-                    <button class="btn btn--secondary" onclick="tgTestConnection()">Отправить тест</button>
-                </div>
-                <div class="settings-action-item">
-                    <strong>Отправить дайджест</strong>
-                    <p>Сгенерирует и отправит дайджест прямо сейчас</p>
-                    <button class="btn btn--primary" onclick="tgSendDigest()">Отправить дайджест</button>
-                </div>
-            </div>
-            <div id="tg-action-result" class="settings-result" role="status" style="display:none;"></div>
-        </div>
-    </div>
-</div>
-
-<div id="settings-tab-ai" class="settings-panel" style="display:none;">
+<section id="settings-tab-ai" class="settings-panel stack" hidden>
     <h2>AI</h2>
-    <div class="settings-card"><div class="settings-card-body">
-        <p id="ai-status" role="status" aria-live="polite">Загрузка...</p>
-        <form id="ai-form" onsubmit="aiSave(event, false)">
-            <fieldset id="ai-fields" disabled>
-                <div class="settings-form-group"><label for="ai-provider">Провайдер</label>
-                    <select id="ai-provider" class="settings-input"><option value="gemini">Gemini</option><option value="openai">OpenAI</option></select>
-                </div>
-                <p class="settings-hint">{{if .Managed}}Ключи можно изменить в <a href="/setup">мастере настройки</a>. Их значения здесь недоступны.{{else}}Ключи задаются в окружении приватного сервиса. Их значения здесь недоступны.{{end}}</p>
-                <div class="settings-form-row" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));">
-                    <div><h3>Gemini</h3><p id="ai-gemini-key"></p>
-                        <div class="settings-form-group"><label for="ai-gemini-article">Модель статьи</label><input id="ai-gemini-article" class="settings-input" maxlength="128"></div>
-                        <div class="settings-form-group"><label for="ai-gemini-digest">Модель дайджеста</label><input id="ai-gemini-digest" class="settings-input" maxlength="128"></div>
-                        <div class="settings-form-group"><label for="ai-gemini-text">Модель текста</label><input id="ai-gemini-text" class="settings-input" maxlength="128"></div>
-                    </div>
-                    <div><h3>OpenAI</h3><p id="ai-openai-key"></p>
-                        <div class="settings-form-group"><label for="ai-openai-article">Модель статьи</label><input id="ai-openai-article" class="settings-input" maxlength="128"></div>
-                        <div class="settings-form-group"><label for="ai-openai-digest">Модель дайджеста</label><input id="ai-openai-digest" class="settings-input" maxlength="128"></div>
-                        <div class="settings-form-group"><label for="ai-openai-text">Модель текста</label><input id="ai-openai-text" class="settings-input" maxlength="128"></div>
-                    </div>
-                </div>
-                <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;"><button class="btn btn--primary" type="submit">Сохранить</button><button class="btn btn--secondary" type="button" onclick="aiSave(null, true)">Сбросить к окружению</button><button class="btn btn--secondary" type="button" onclick="aiLoad()">Обновить</button></div>
-            </fieldset>
-        </form>
-        <button id="ai-retry" class="btn btn--secondary" type="button" onclick="aiLoad()" hidden>Повторить загрузку</button>
-    </div></div>
-    {{if .Managed}}<div class="settings-card" id="jev-settings"><div class="settings-card-body">
-        <h3>TypeSafe Jev</h3>
-        <p>Ключ для теневого пилота сюжетов.</p>
-        <p><span id="jev-badge" class="tg-status-badge tg-status-unknown">Загрузка...</span></p>
-        <p id="jev-status" role="status" aria-live="polite"></p>
-        <form id="jev-form"><label for="jev-key">Новый API-ключ</label>
-            <input id="jev-key" class="settings-input" type="password" autocomplete="off" maxlength="8192">
-            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;">
+    <p class="muted">{{if .Managed}}Ключи можно изменить в <a href="/setup">мастере настройки</a>.{{else}}Ключи задаются в окружении приватного сервиса.{{end}}</p>
+    <form data-editor id="ai-form">
+        <fieldset id="ai-fields" class="stack" disabled>
+            <label>Активный провайдер
+                <select id="ai-provider"><option value="gemini">Gemini</option><option value="openai">OpenAI</option></select>
+            </label>
+            <div class="fields">
+                <fieldset class="stack">
+                    <legend>Gemini</legend><p class="state" id="ai-gemini-key"></p>
+                    <label>Модель статьи<input id="ai-gemini-article" maxlength="128"></label>
+                    <label>Модель дайджеста<input id="ai-gemini-digest" maxlength="128"></label>
+                    <label>Модель текста<input id="ai-gemini-text" maxlength="128"></label>
+                </fieldset>
+                <fieldset class="stack">
+                    <legend>OpenAI</legend><p class="state" id="ai-openai-key"></p>
+                    <label>Модель статьи<input id="ai-openai-article" maxlength="128"></label>
+                    <label>Модель дайджеста<input id="ai-openai-digest" maxlength="128"></label>
+                    <label>Модель текста<input id="ai-openai-text" maxlength="128"></label>
+                </fieldset>
+            </div>
+            <div class="actions">
+                <button class="btn btn--primary" type="submit">Сохранить</button>
+                <button class="btn btn--secondary" id="ai-refresh" type="button">Обновить</button>
+                <button class="btn btn--ghost" type="button" id="ai-reset">Сбросить провайдера и модели</button>
+            </div>
+        </fieldset>
+    </form>
+    <p id="ai-status" role="status">Загрузка…</p>
+    <div><button id="ai-retry" class="btn btn--secondary" type="button" hidden>Повторить загрузку</button></div>
+    {{if .Managed}}
+    <details id="jev-settings">
+        <summary>Дополнительно · TypeSafe Jev</summary>
+        <form data-editor id="jev-form" class="stack">
+            <p class="muted">Ключ для теневого пилота сюжетов.</p>
+            <p id="jev-badge" class="state">Загрузка…</p>
+            <label>Новый API-ключ<input id="jev-key" type="password" autocomplete="off" maxlength="8192"></label>
+            <div class="actions">
                 <button id="jev-save" class="btn btn--primary" type="submit" disabled>Сохранить ключ</button>
                 <button id="jev-delete" class="btn btn--secondary" type="button" disabled>Удалить ключ</button>
                 <button id="jev-refresh" class="btn btn--secondary" type="button">Обновить статус</button>
             </div>
+            <p id="jev-status" role="status"></p>
         </form>
-    </div></div>{{end}}
-</div>
+    </details>
+    {{end}}
+</section>
 
-<!-- ==================== SCHEDULE TAB ==================== -->
-<div id="settings-tab-schedule" class="settings-panel" style="display:none;">
-
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-        <h2 style="margin:0;">Расписание задач</h2>
-        <div style="display:flex;gap:12px;align-items:center;">
-            <button class="btn btn--primary" onclick="schShowCreateModal()">+ Создать</button>
-            <div id="sch-status" style="font-size:.875rem;color:var(--text-muted);"></div>
-        </div>
-    </div>
-
-    <div id="sch-container">
-        <span style="color:var(--text-muted);">Загрузка...</span>
-    </div>
-
-    <!-- Create modal -->
-    <div id="sch-create-modal" class="settings-modal" style="display:none;">
-        <div class="settings-modal-content">
-            <div class="settings-modal-header">
-                <h3 style="margin:0;">Создать расписание</h3>
-                <button class="btn btn--ghost" onclick="schCloseCreateModal()" style="padding:.5rem;">&#10005;</button>
+<section id="settings-tab-telegram" class="settings-panel stack" hidden>
+    <h2>Telegram</h2>
+    <div id="tg-status-body" role="status">Загрузка…</div>
+    <p class="muted">{{if .Managed}}Токен можно изменить в <a href="/setup">мастере настройки</a>.{{else}}Оставьте поле пустым, чтобы использовать значение из <code>.env</code>.{{end}}</p>
+    <form data-editor id="tg-form">
+        <fieldset id="tg-fields" disabled class="stack">
+            <div class="fields">
+                <label>Основной канал<input type="text" id="tg-chat-id" maxlength="128"></label>
+                <label>Сервисный канал<input type="text" id="tg-service-chat-id" maxlength="128"></label>
+                {{if .Managed}}
+                <label>Канал сербского дайджеста<input type="text" id="tg-serbian-chat-id" maxlength="128"></label>
+                <label><input type="checkbox" id="tg-serbian-delivery-enabled"> Отправлять сербский дайджест</label>
+                {{end}}
             </div>
-            <div style="padding:1rem;">
-                <div class="settings-form-group">
-                    <label>Тип задачи</label>
-                    <select id="sch-new-type" class="settings-input" onchange="schUpdateType()">
-                        <option value="">-- Выберите --</option>
-                        <option value="news_digest">Новостной дайджест (полный цикл)</option>
-                        <option value="news_processing">Синхронизация новостей</option>
-                        <option value="custom">Своя задача</option>
-                    </select>
-                </div>
-                <div id="sch-new-custom-group" class="settings-form-group" style="display:none;">
-                    <label>Название задачи</label>
-                    <input type="text" id="sch-new-name" class="settings-input" placeholder="my_task">
-                </div>
-                <div class="settings-form-group">
-                    <label>Тип расписания</label>
-                    <select id="sch-new-schedule-type" class="settings-input" onchange="schUpdateCreateForm()">
-                        <option value="daily">Ежедневно</option>
-                        <option value="hourly">Каждый час</option>
-                        <option value="interval">Каждые N минут</option>
-                    </select>
-                </div>
-                <div class="settings-form-row">
-                    <div class="settings-form-group" id="sch-new-hour-group">
-                        <label>Час (0-23)</label>
-                        <input type="number" id="sch-new-hour" class="settings-input" min="0" max="23" value="0">
-                    </div>
-                    <div class="settings-form-group" id="sch-new-minute-group">
-                        <label>Минута (0-59)</label>
-                        <input type="number" id="sch-new-minute" class="settings-input" min="0" max="59" value="0">
-                    </div>
-                    <div class="settings-form-group" id="sch-new-interval-group" style="display:none;">
-                        <label>Интервал (мин)</label>
-                        <input type="number" id="sch-new-interval" class="settings-input" min="1" max="1440" value="30">
-                    </div>
-                </div>
-                <div class="settings-form-group">
-                    <label><input type="checkbox" id="sch-new-enabled" checked> Включено</label>
-                </div>
-                <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:1rem;">
-                    <button class="btn btn--secondary" onclick="schCloseCreateModal()">Отмена</button>
-                    <button class="btn btn--primary" onclick="schCreateSchedule()">Создать</button>
-                </div>
+            <div class="actions">
+                <button class="btn btn--primary" type="submit">Сохранить</button>
+                <button class="btn btn--secondary" type="button" id="tg-test" disabled>Отправить тест</button>
+                <button class="btn btn--secondary" type="button" id="tg-refresh">Обновить</button>
+                {{if not .Managed}}<button class="btn btn--ghost" type="button" id="tg-reset">Сбросить (использовать .env)</button>{{end}}
             </div>
-        </div>
+        </fieldset>
+    </form>
+    <p id="tg-result" role="status"></p>
+</section>
+<section id="settings-tab-viber" class="settings-panel" hidden>
+    {{if .Managed}}
+    <div id="viber-settings" class="stack">
+        <p data-viber-status role="status">Загрузка…</p>
+        <div class="stack" data-viber-content><h2>Viber · Srpski</h2></div>
     </div>
-</div>
+    {{else}}
+    <h2>Viber</h2>
+    <p class="muted">Настройка Viber доступна только в управляемой установке.</p>
+    {{end}}
+</section>
+{{end}}
 
-<style>
-/* Settings tabs */
-.settings-tabs { display:flex; flex-wrap:wrap; gap:.5rem; margin-bottom:1.5rem; border-bottom:1px solid var(--border); padding-bottom:.75rem; }
-.settings-tab { background:var(--surface); border:1px solid var(--border); padding:.5rem .8rem; min-height:2.5rem; cursor:pointer; color:var(--text); font:inherit; font-size:var(--text-sm); border-radius:var(--radius-sm); }
-.settings-tab:hover { background:var(--surface-2); }
-.settings-tab.active { background:var(--surface-2); border-color:var(--accent); font-weight:600; }
-.settings-panel fieldset { min-width:0; }
-
-/* Cards */
-.settings-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); margin-bottom:1rem; }
-.settings-card-header { padding:12px 16px; font-weight:600; font-size:.9rem; border-bottom:1px solid var(--border,#e1e5e9); color:var(--text-color); }
-.settings-card-body { padding:16px; }
-
-/* Forms */
-.settings-form-group { margin-bottom:14px; }
-.settings-form-group label { display:block; font-weight:500; font-size:.875rem; margin-bottom:4px; color:var(--text-color); }
-.settings-form-group small { display:block; margin-top:3px; color:var(--text-muted); font-size:.75rem; }
-.settings-form-row { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; }
-.settings-input { width:100%; max-width:400px; min-height:2.5rem; padding:.5rem .75rem; border:1px solid var(--admin-control-border); border-radius:var(--radius-sm); font:inherit; font-size:var(--text-sm); background:var(--surface); color:var(--text); box-sizing:border-box; }
-select.settings-input { max-width:400px; }
-
-.settings-hint { font-size:.8rem; color:var(--text-muted); margin-bottom:14px; padding:8px 12px; background:var(--surface-hover,#f8f9fa); border-radius:5px; border-left:3px solid var(--primary-color); }
-.settings-hint code { background:var(--border,#e9ecef); padding:1px 4px; border-radius:3px; font-size:.75rem; }
-
-/* Badges */
-.settings-badge-blue { font-size:.7rem; padding:2px 6px; border-radius:10px; background:var(--surface-2); color:var(--text); margin-left:4px; }
-.settings-badge-gray { font-size:.7rem; padding:2px 6px; border-radius:10px; background:var(--surface-hover,#f0f0f0); color:var(--text-muted); margin-left:4px; }
-
-/* Status */
-.tg-status-badge { padding:5px 12px; border-radius:16px; font-size:.8rem; font-weight:500; }
-.tg-status-ok { background:var(--good-bg); color:var(--text); }
-.tg-status-error { background:var(--danger-bg); color:var(--text); }
-.tg-status-unknown { background:var(--surface-hover,#f0f0f0); color:var(--text-muted); }
-
-/* Config grid */
-.tg-config-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-.tg-config-row { display:flex; flex-direction:column; gap:2px; }
-.tg-config-label { font-size:.7rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:.5px; }
-.tg-config-value { font-family:var(--font-mono); font-size:var(--text-sm); color:var(--text); overflow-wrap:anywhere; }
-.tg-config-value .empty { color:var(--text-muted); font-style:italic; }
-.tg-source-tag { font-size:.65rem; padding:1px 5px; border-radius:8px; margin-left:4px; }
-.tg-source-db { background:var(--warn-bg); color:var(--text); }
-.tg-source-env { background:var(--good-bg); color:var(--text); }
-
-/* Actions */
-.settings-actions-row { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-.settings-action-item { border:1px solid var(--border,#e1e5e9); border-radius:6px; padding:14px; }
-.settings-action-item p { font-size:.8rem; color:var(--text-muted); margin:4px 0 10px; }
-
-/* Result message */
-.settings-result { margin-top:12px; padding:8px 12px; border-radius:5px; font-size:.8rem; }
-.settings-result.ok { background:var(--good-bg); color:var(--text); border:1px solid var(--good); }
-.settings-result.err { background:var(--danger-bg); color:var(--text); border:1px solid var(--danger); }
-
-/* Modal */
-.settings-modal { position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,.5); display:flex; align-items:center; justify-content:center; z-index:1000; }
-.settings-modal-content { background:var(--surface,#fff); border-radius:8px; width:90%; max-width:500px; max-height:90vh; overflow-y:auto; box-shadow:0 4px 20px rgba(0,0,0,.15); }
-.settings-modal-header { display:flex; justify-content:space-between; align-items:center; padding:1rem; border-bottom:1px solid var(--border,#e0e0e0); }
-
-/* Schedule cards */
-.sch-card { background:var(--surface,#fff); border:1px solid var(--border,#e1e5e9); border-radius:8px; margin-bottom:12px; padding:16px; }
-.sch-card-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
-.sch-card-title { font-weight:600; font-size:.95rem; }
-.sch-card-toggle { position:relative; width:40px; height:22px; }
-.sch-card-toggle input { opacity:0; width:0; height:0; }
-.sch-card-toggle .slider { position:absolute; cursor:pointer; top:0; left:0; right:0; bottom:0; background:var(--text-muted); border-radius:22px; transition:.3s; }
-.sch-card-toggle .slider:before { content:''; position:absolute; height:16px; width:16px; left:3px; bottom:3px; background:#fff; border-radius:50%; transition:.3s; }
-.sch-card-toggle input:checked + .slider { background:var(--success-color,#28a745); }
-.sch-card-toggle input:checked + .slider:before { transform:translateX(18px); }
-.sch-card-toggle input:focus-visible + .slider { outline:2px solid var(--accent); outline-offset:2px; }
-.sch-card-fields { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:10px; margin-bottom:12px; }
-.sch-card-info { font-size:.75rem; color:var(--text-muted); margin-bottom:10px; }
-.sch-card-actions { display:flex; gap:.5rem; flex-wrap:wrap; }
-@media (max-width:600px) {
-    .settings-form-row, .settings-actions-row, .tg-config-grid { grid-template-columns:minmax(0,1fr); }
-}
-</style>
-
+{{define "admin-extra-js"}}
 <script>
-// ============================================================
-// Tab switching
-// ============================================================
-function switchSettingsTab(tab, persist = true) {
-    document.querySelectorAll('.settings-panel').forEach(p => p.style.display = 'none');
-    document.getElementById('settings-tab-' + tab).style.display = 'block';
-    document.querySelectorAll('.settings-tab').forEach(button => {
-        const active = button.getAttribute('aria-controls') === 'settings-tab-' + tab;
-        button.classList.toggle('active', active);
-        button.setAttribute('aria-pressed', String(active));
-    });
-    if (persist) {
-        try { localStorage.setItem('settings_tab', tab); } catch (_) { /* Preference storage is optional. */ }
+const byId = id => document.getElementById(id);
+const managedSettings = Boolean(byId('settings-tab-operational'));
+const settingsAPI = window.NewsAggregator;
+const loadedTabs = new Set();
+
+function switchSettingsTab() {
+    let tab = location.hash.slice(1);
+    if (!tab) {
+        try { tab = localStorage.getItem('settings_tab'); } catch (_) { /* Storage is optional. */ }
     }
+    if (!tab || !byId('settings-tab-' + tab)) tab = 'schedule';
+    if (location.hash !== '#' + tab) history.replaceState(history.state, '', '#' + tab);
+    document.querySelectorAll('.settings-panel').forEach(panel => {
+        panel.hidden = panel.id !== 'settings-tab-' + tab;
+    });
+    document.querySelectorAll('[data-tab]').forEach(link => {
+        if (link.dataset.tab === tab) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+    });
+    try { localStorage.setItem('settings_tab', tab); } catch (_) { /* Storage is optional. */ }
+    if (loadedTabs.has(tab)) return;
+    loadedTabs.add(tab);
+    if (tab === 'schedule') schLoadAll();
+    if (tab === 'operational') operationalLoad();
+    if (tab === 'ai') aiLoad();
+    if (tab === 'telegram') tgLoadSettings();
+    if (managedSettings && tab === 'viber') window.dispatchEvent(new Event('settings:viber'));
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    let stored;
-    try { stored = localStorage.getItem('settings_tab'); } catch (_) { /* Use the default tab. */ }
-    const saved = stored && document.getElementById('settings-tab-' + stored) ? stored : 'telegram';
-    switchSettingsTab(saved, false);
-
-    tgLoadSettings();
-    schLoadAll();
-    aiLoad();
-    if (managedSettings) operationalLoad();
+    document.querySelectorAll('[data-tab]').forEach(link => {
+        link.addEventListener('click', event => {
+            if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            location.hash = link.dataset.tab;
+        });
+    });
+    window.addEventListener('hashchange', switchSettingsTab);
+    byId('operational-form')?.addEventListener('submit', operationalSave);
+    byId('ops-refresh')?.addEventListener('click', operationalLoad);
+    byId('ai-form').addEventListener('submit', event => aiSave(event, false));
+    byId('ai-reset').addEventListener('click', () => aiSave(null, true));
+    byId('ai-refresh').addEventListener('click', aiLoad);
+    byId('ai-retry').addEventListener('click', aiLoad);
+    byId('tg-form').addEventListener('submit', tgSaveSettings);
+    byId('tg-test').addEventListener('click', tgTestConnection);
+    byId('tg-refresh').addEventListener('click', tgLoadSettings);
+    byId('tg-reset')?.addEventListener('click', tgResetToEnv);
+    byId('sch-add').addEventListener('click', () => schEdit(null));
+    byId('sch-cancel').addEventListener('click', () => byId('schedule-dialog').close());
+    byId('sch-type').addEventListener('change', schFields);
+    byId('sch-form').addEventListener('submit', schSave);
+    byId('sch-delete').addEventListener('click', schDelete);
+    switchSettingsTab();
 });
 
 let operationalSettings = null;
-function operationalStatus(message) { document.getElementById('operational-status').textContent = message; }
 function operationalFill(value) {
+    if (!Number.isSafeInteger(value.revision) ||
+        ![value.max_articles, value.per_source, value.days].every(Number.isInteger) ||
+        ![value.limits_enabled, value.processing_enabled, value.delivery_enabled, value.serbian_enabled].every(v => typeof v === 'boolean')) {
+        throw new Error('Не удалось загрузить рабочие настройки.');
+    }
     operationalSettings = value;
-    document.getElementById('ops-limits-enabled').checked = value.limits_enabled;
-    document.getElementById('ops-max-articles').value = value.max_articles;
-    document.getElementById('ops-per-source').value = value.per_source;
-    document.getElementById('ops-days').value = value.days;
-    document.getElementById('ops-newest-date').value = value.newest_date || '';
-    document.getElementById('ops-processing-enabled').checked = value.processing_enabled;
-    document.getElementById('ops-delivery-enabled').checked = value.delivery_enabled;
-    document.getElementById('ops-serbian-enabled').checked = value.serbian_enabled;
-    document.getElementById('operational-fields').disabled = false;
+    byId('ops-limits-enabled').checked = value.limits_enabled;
+    byId('ops-max-articles').value = value.max_articles;
+    byId('ops-per-source').value = value.per_source;
+    byId('ops-days').value = value.days;
+    byId('ops-newest-date').value = value.newest_date || '';
+    byId('ops-processing-enabled').checked = value.processing_enabled;
+    byId('ops-delivery-enabled').checked = value.delivery_enabled;
+    byId('ops-serbian-enabled').checked = value.serbian_enabled;
+    window.acceptForm?.(byId('operational-form'));
+    byId('operational-fields').disabled = false;
 }
+
 async function operationalLoad() {
-    const fields = document.getElementById('operational-fields'); fields.disabled = true; operationalStatus('Загрузка...');
+    const status = byId('operational-status');
+    byId('operational-fields').disabled = true;
+    status.textContent = 'Загрузка…';
     try {
-        const response = await fetch('/api/v1/configuration/operational');
-        if (!response.ok) throw new Error('Не удалось загрузить рабочие настройки.');
-        operationalFill(await window.readApiResponse(response));
-        operationalStatus('Настройки загружены.');
-    } catch (error) { operationalSettings = null; operationalStatus(window.presentError(error)); }
+        operationalFill(await settingsAPI.apiRequest('/api/v1/configuration/operational'));
+        status.textContent = '';
+    } catch {
+        operationalSettings = null;
+        settingsAPI.loadError(status, operationalLoad);
+    }
 }
+
 async function operationalSave(event) {
-    event.preventDefault(); if (!operationalSettings) return;
-    const fields = document.getElementById('operational-fields'); fields.disabled = true; operationalStatus('Сохранение...');
+    event.preventDefault();
+    const fields = byId('operational-fields');
+    if (!operationalSettings || fields.disabled) return;
+    const status = byId('operational-status');
     const request = {
         expected_revision: operationalSettings.revision,
-        limits_enabled: document.getElementById('ops-limits-enabled').checked,
-        max_articles: Number(document.getElementById('ops-max-articles').value),
-        per_source: Number(document.getElementById('ops-per-source').value),
-        days: Number(document.getElementById('ops-days').value),
-        newest_date: document.getElementById('ops-newest-date').value,
-        processing_enabled: document.getElementById('ops-processing-enabled').checked,
-        serbian_enabled: document.getElementById('ops-serbian-enabled').checked,
-        delivery_enabled: document.getElementById('ops-delivery-enabled').checked
+        limits_enabled: byId('ops-limits-enabled').checked,
+        max_articles: Number(byId('ops-max-articles').value),
+        per_source: Number(byId('ops-per-source').value),
+        days: Number(byId('ops-days').value),
+        newest_date: byId('ops-newest-date').value,
+        processing_enabled: byId('ops-processing-enabled').checked,
+        serbian_enabled: byId('ops-serbian-enabled').checked,
+        delivery_enabled: byId('ops-delivery-enabled').checked
     };
+    if (request.delivery_enabled && !operationalSettings.delivery_enabled &&
+        !await settingsAPI.confirmAction('Разрешить отправку новых выпусков в настроенные каналы?')) return;
+    fields.disabled = true;
+    status.textContent = 'Сохранение...';
     try {
-        const response = await fetch('/api/v1/configuration/operational', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(request)});
-        if (response.status === 409) { await operationalLoad(); operationalStatus('Настройки изменились в другом окне. Проверьте значения и сохраните снова.'); return; }
-        if (response.status === 422) throw new Error('Проверьте диапазоны значений и дату.');
-        if (!response.ok) throw new Error('Не удалось сохранить рабочие настройки.');
-        operationalFill(await window.readApiResponse(response)); operationalStatus('Сохранено. Новые настройки применяются к следующему заданию.');
-    } catch (error) { operationalStatus(window.presentError(error)); fields.disabled = false; }
+        const response = await fetch('/api/v1/configuration/operational', {
+            method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(request)
+        });
+        if (response.status === 409) {
+            await operationalLoad();
+            if (operationalSettings) status.textContent = 'Настройки изменились в другом окне. Проверьте значения и сохраните снова.';
+            return;
+        }
+        if (response.status === 422) {
+            status.textContent = 'Проверьте ограничения, дату и сербские названия категорий.';
+            return;
+        }
+        if (!response.ok) throw new Error();
+        operationalFill(await window.readApiResponse(response));
+        status.textContent = 'Сохранено. Новые настройки применяются к следующему заданию.';
+    } catch {
+        status.textContent = 'Не удалось сохранить настройки. Проверьте состояние перед повтором.';
+    } finally {
+        fields.disabled = !operationalSettings;
+    }
 }
 
 let aiSettings = null;
-function aiMessage(message) { document.getElementById('ai-status').textContent = message; }
-async function aiLoad() {
-    const fields = document.getElementById('ai-fields');
-    fields.disabled = true; document.getElementById('ai-retry').hidden = true; aiMessage('Загрузка...');
-    try {
-        const r = await fetch('/api/v1/ai/settings');
-        if (!r.ok) throw new Error('Не удалось загрузить настройки');
-        const d = await window.readApiResponse(r); aiSettings = d;
-        document.getElementById('ai-provider').value = d.active_provider;
-        for (const provider of ['gemini', 'openai']) {
-            document.getElementById('ai-' + provider + '-key').textContent = d.configured[provider] ? 'Ключ настроен' : 'Ключ не настроен';
-            for (const purpose of ['article', 'digest', 'text']) document.getElementById('ai-' + provider + '-' + purpose).value = d.profiles[provider].models[purpose];
-        }
-        aiMessage(d.source === 'env' ? 'Используются настройки окружения.' : 'Используются сохранённые настройки.'); fields.disabled = false;
-    } catch (e) { aiSettings = null; aiMessage(window.presentError(e)); document.getElementById('ai-retry').hidden = false; }
+const aiProviders = ['gemini', 'openai'];
+const aiPurposes = ['article', 'digest', 'text'];
+function aiMessage(message) { byId('ai-status').textContent = message; }
+
+function aiFill(data) {
+    if (!aiProviders.includes(data.active_provider) || !Number.isSafeInteger(data.revision)) throw new Error();
+    byId('ai-provider').value = data.active_provider;
+    for (const name of aiProviders) {
+        byId('ai-' + name + '-key').textContent = data.configured[name] ? 'Ключ настроен' : 'Ключ не настроен';
+        for (const purpose of aiPurposes) byId('ai-' + name + '-' + purpose).value = data.profiles[name].models[purpose];
+    }
+    aiSettings = data;
+    window.acceptForm?.(byId('ai-form'));
 }
+
+async function aiLoad() {
+    const fields = byId('ai-fields');
+    fields.disabled = true;
+    byId('ai-retry').hidden = true;
+    aiMessage('Загрузка…');
+    try {
+        const response = await fetch('/api/v1/ai/settings');
+        if (!response.ok) throw new Error();
+        aiFill(await window.readApiResponse(response));
+        aiMessage('');
+        fields.disabled = false;
+    } catch {
+        aiSettings = null;
+        aiMessage('Не удалось загрузить настройки.');
+        byId('ai-retry').hidden = false;
+    }
+}
+
 async function aiSave(event, reset) {
-    if (event) event.preventDefault(); if (!aiSettings) return;
-    const provider = document.getElementById('ai-provider').value;
+    event?.preventDefault();
+    const fields = byId('ai-fields');
+    if (!aiSettings || fields.disabled) return;
+    const provider = byId('ai-provider').value;
     const profiles = {};
-    for (const name of ['gemini', 'openai']) {
-        const models = {}; for (const purpose of ['article', 'digest', 'text']) models[purpose] = document.getElementById('ai-' + name + '-' + purpose).value.trim();
+    for (const name of aiProviders) {
+        const models = {};
+        for (const purpose of aiPurposes) models[purpose] = byId('ai-' + name + '-' + purpose).value.trim();
         profiles[name] = {models};
     }
-    if (!reset && !aiSettings.configured[provider]) { aiMessage('Для выбранного провайдера не настроен ключ.'); return; }
-    if (!reset && Object.values(profiles[provider].models).some(v => !v)) { aiMessage('Заполните все три модели выбранного провайдера.'); return; }
-    const fields = document.getElementById('ai-fields'); fields.disabled = true; aiMessage('Сохранение...');
+    if (!reset && !aiSettings.configured[provider]) return aiMessage('Для выбранного провайдера не настроен ключ.');
+    if (!reset && Object.values(profiles[provider].models).some(value => !value)) return aiMessage('Заполните все три модели выбранного провайдера.');
+    if (reset && !await settingsAPI.confirmAction('Сбросить выбор провайдера и модели обоих профилей?')) return;
+    fields.disabled = true;
+    aiMessage('Сохранение...');
     try {
-        const r = await fetch('/api/v1/ai/settings', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({expected_revision:aiSettings.revision, active_provider:provider, profiles, reset_to_env:reset})});
-        if (r.status === 409) { aiMessage('Настройки изменены в другом окне. Обновите их перед сохранением.'); return; }
-        if (r.status === 422) { aiMessage('Проверьте ключ и модели выбранного провайдера или настройки окружения.'); return; }
-        if (!r.ok) throw new Error('Не удалось сохранить настройки. Проверьте состояние перед повтором.');
-        const d = await window.readApiResponse(r); aiSettings = d;
-        document.getElementById('ai-provider').value = d.active_provider;
-        for (const name of ['gemini','openai']) for (const purpose of ['article','digest','text']) document.getElementById('ai-' + name + '-' + purpose).value = d.profiles[name].models[purpose];
-        aiMessage(d.source === 'env' ? 'Настройки сброшены к окружению.' : 'Настройки сохранены.');
-    } catch(e) { aiMessage(window.presentError(e)); } finally { fields.disabled = false; }
-}
-
-// ============================================================
-// TELEGRAM
-// ============================================================
-let managedTelegram = null;
-const managedSettings = {{.Managed}};
-async function tgLoadSettings() {
-    if (managedSettings) {
-        try { const [settings, credential] = await Promise.all([fetch('/api/v1/configuration/telegram').then(window.readApiResponse), fetch('/api/v1/credentials/telegram').then(window.readApiResponse)]); managedTelegram=settings; document.getElementById('tg-chat-id').value=settings.chat_id; document.getElementById('tg-service-chat-id').value=settings.service_chat_id; document.getElementById('tg-serbian-chat-id').value=settings.serbian_chat_id || ''; document.getElementById('tg-serbian-delivery-enabled').checked=settings.serbian_delivery_enabled; document.getElementById('tg-status-body').textContent=credential.configured ? 'Токен сохранён.' : 'Токен не задан.'; document.getElementById('tg-connection-status').textContent=credential.configured ? 'Токен настроен' : 'Токен не задан'; } catch(e) { document.getElementById('tg-status-body').textContent='Не удалось загрузить настройки.'; } return;
-    }
-    try {
-        const r = await fetch('/api/v1/telegram/settings');
-        if (!r.ok) throw new Error(await r.text());
-        const d = await window.readApiResponse(r);
-        tgRenderStatus(d);
-        tgPrefillForm(d);
-    } catch (e) {
-        document.getElementById('tg-status-body').innerHTML =
-            `<div class="settings-result err">Ошибка: ${window.presentError(e)}</div>`;
-        const badge = document.getElementById('tg-connection-status');
-        badge.textContent = 'Ошибка';
-        badge.className = 'tg-status-badge tg-status-error';
-    }
-}
-
-function tgRenderStatus(d) {
-    const badge = document.getElementById('tg-connection-status');
-    badge.textContent = d.token_configured ? 'Токен настроен' : 'Токен не задан';
-    badge.className = 'tg-status-badge ' + (d.token_configured ? 'tg-status-ok' : 'tg-status-error');
-
-    const srcLabel = s => s === 'db' ? '<span class="tg-source-tag tg-source-db">БД</span>'
-        : s === 'env' ? '<span class="tg-source-tag tg-source-env">env</span>' : '';
-
-    document.getElementById('tg-status-body').innerHTML = `
-        <div class="tg-config-grid">
-            <div class="tg-config-row"><div class="tg-config-label">Токен бота</div><div class="tg-config-value">${d.token_configured ? '••••••••••' : '<span class="empty">не задан</span>'}</div></div>
-            <div class="tg-config-row"><div class="tg-config-label">Источник</div><div class="tg-config-value">.env</div></div>
-            <div class="tg-config-row"><div class="tg-config-label">Основной канал</div><div class="tg-config-value">${d.chat_id || '<span class="empty">не задан</span>'}${srcLabel(d.chat_id_source)}</div></div>
-            <div class="tg-config-row"><div class="tg-config-label">Сервисный канал</div><div class="tg-config-value">${d.service_chat_id || '<span class="empty">не задан</span>'}${srcLabel(d.service_chat_id_source)}</div></div>
-        </div>`;
-}
-
-function tgPrefillForm(d) {
-    if (d.chat_id_source === 'db') document.getElementById('tg-chat-id').value = d.chat_id || '';
-    if (d.service_chat_id_source === 'db') document.getElementById('tg-service-chat-id').value = d.service_chat_id || '';
-}
-
-async function tgSaveSettings() {
-    if (managedSettings) {
-        if (!managedTelegram) { tgShowResult('tg-save-result', false, 'Сначала загрузите настройки.'); return; }
-        try { const r=await fetch('/api/v1/configuration/telegram',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision:managedTelegram.revision,chat_id:document.getElementById('tg-chat-id').value.trim(),service_chat_id:document.getElementById('tg-service-chat-id').value.trim(),serbian_chat_id:document.getElementById('tg-serbian-chat-id').value.trim(),serbian_delivery_enabled:document.getElementById('tg-serbian-delivery-enabled').checked})}); if(r.status===409){await tgLoadSettings();tgShowResult('tg-save-result',false,'Настройки изменились и были обновлены. Повторите сохранение.');return;} if(!r.ok)throw Error('Не удалось сохранить настройки.');managedTelegram=await window.readApiResponse(r);tgShowResult('tg-save-result',true,'Сохранено'); }catch(e){tgShowResult('tg-save-result',false,window.presentError(e));} return;
-    }
-    try {
-        const r = await fetch('/api/v1/telegram/settings', {
-            method: 'POST', headers: {'Content-Type':'application/json'},
-            body: JSON.stringify({
-                chat_id: document.getElementById('tg-chat-id').value.trim(),
-                service_chat_id: document.getElementById('tg-service-chat-id').value.trim()
-            })
+        const response = await fetch('/api/v1/ai/settings', {
+            method: 'PUT', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({expected_revision: aiSettings.revision, active_provider: provider, profiles, reset_to_env: reset})
         });
-        const d = await window.readApiResponse(r);
-        if (!r.ok) throw new Error(d.detail || 'Ошибка');
-        tgShowResult('tg-save-result', true, window.presentMessage(d.message, d.error_code, true) || 'Сохранено');
+        if (response.status === 409) return aiMessage('Настройки изменены в другом окне. Обновите их перед сохранением.');
+        if (response.status === 422) return aiMessage('Проверьте ключ и модели выбранного провайдера.');
+        if (!response.ok) throw new Error();
+        aiFill(await window.readApiResponse(response));
+        aiMessage('Настройки сохранены.');
+    } catch {
+        aiMessage('Не удалось сохранить настройки. Проверьте состояние перед повтором.');
+    } finally {
+        fields.disabled = false;
+    }
+}
+
+let telegramSettings = null;
+const telegramURL = managedSettings ? '/api/v1/configuration/telegram' : '/api/v1/telegram/settings';
+
+function tgFill(settings, configured) {
+    if (typeof configured !== 'boolean' || (managedSettings && !Number.isSafeInteger(settings.revision))) throw new Error();
+    telegramSettings = settings;
+    for (const [key, id] of [['chat_id', 'tg-chat-id'], ['service_chat_id', 'tg-service-chat-id']]) {
+        const field = byId(id);
+        const inherited = !managedSettings && settings[key + '_source'] !== 'db';
+        field.value = inherited ? '' : settings[key] || '';
+        field.placeholder = inherited ? settings[key] || '' : '';
+    }
+    if (managedSettings) {
+        byId('tg-serbian-chat-id').value = settings.serbian_chat_id;
+        byId('tg-serbian-delivery-enabled').checked = settings.serbian_delivery_enabled;
+    }
+    byId('tg-status-body').replaceChildren(settingsAPI.el('span', configured ? 'Токен настроен' : 'Токен не задан', 'state'));
+    byId('tg-test').disabled = !configured || !settings.chat_id;
+    window.acceptForm?.(byId('tg-form'));
+    byId('tg-fields').disabled = false;
+}
+
+async function tgLoadSettings() {
+    byId('tg-fields').disabled = true;
+    const status = byId('tg-status-body');
+    status.textContent = 'Загрузка…';
+    byId('tg-result').textContent = '';
+    try {
+        const [settings, credential] = await Promise.all([
+            settingsAPI.apiRequest(telegramURL),
+            managedSettings ? settingsAPI.apiRequest('/api/v1/credentials/telegram') : null
+        ]);
+        tgFill(settings, managedSettings ? credential.configured : settings.token_configured);
+    } catch {
+        telegramSettings = null;
+        settingsAPI.loadError(status, tgLoadSettings);
+    }
+}
+
+async function tgSaveSettings(event) {
+    event?.preventDefault();
+    const fields = byId('tg-fields');
+    if (!telegramSettings || fields.disabled) return;
+    const result = byId('tg-result');
+    const input = {chat_id: byId('tg-chat-id').value.trim(), service_chat_id: byId('tg-service-chat-id').value.trim()};
+    if (managedSettings) {
+        input.expected_revision = telegramSettings.revision;
+        input.serbian_chat_id = byId('tg-serbian-chat-id').value.trim();
+        input.serbian_delivery_enabled = byId('tg-serbian-delivery-enabled').checked;
+        if (input.serbian_delivery_enabled && !telegramSettings.serbian_delivery_enabled &&
+            !await settingsAPI.confirmAction('Разрешить отправку сербских выпусков в Telegram? ' + input.serbian_chat_id)) return;
+    }
+    fields.disabled = true;
+    result.textContent = 'Сохранение...';
+    try {
+        const response = await fetch(telegramURL, {
+            method: managedSettings ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(input)
+        });
+        if (response.status === 409) {
+            await tgLoadSettings();
+            if (telegramSettings) result.textContent = 'Настройки изменились в другом окне. Проверьте значения и сохраните снова.';
+            return;
+        }
+        if (response.status === 422) {
+            result.textContent = 'Проверьте адреса каналов.';
+            return;
+        }
+        if (!response.ok) throw new Error();
+        const saved = await window.readApiResponse(response);
+        if (managedSettings ? !Number.isSafeInteger(saved.revision) : saved.success !== true) throw new Error();
+        window.acceptForm?.(byId('tg-form'));
         await tgLoadSettings();
-    } catch (e) { tgShowResult('tg-save-result', false, window.presentError(e)); }
+        result.textContent = saved.warning
+            ? 'Настройки сохранены. Сервис ещё не подтвердил их применение.'
+            : 'Настройки сохранены.';
+    } catch {
+        result.textContent = 'Не удалось сохранить настройки. Проверьте состояние перед повтором.';
+    } finally {
+        fields.disabled = !telegramSettings;
+    }
 }
 
 async function tgResetToEnv() {
-    if (!confirm('Удалить переопределения из БД и вернуться к .env?')) return;
-    document.getElementById('tg-chat-id').value = '';
-    document.getElementById('tg-service-chat-id').value = '';
+    if (!await settingsAPI.confirmAction('Удалить переопределения из БД и вернуться к .env?')) return;
+    byId('tg-chat-id').value = '';
+    byId('tg-service-chat-id').value = '';
     await tgSaveSettings();
 }
 
 async function tgTestConnection() {
+    const fields = byId('tg-fields');
+    if (!telegramSettings || fields.disabled || byId('tg-test').disabled) return;
+    const result = byId('tg-result');
+    fields.disabled = true;
+    result.textContent = 'Проверяем каналы…';
     try {
-        const r = await fetch('/api/v1/telegram/test', {method:'POST'});
-        const d = await window.readApiResponse(r);
-        tgShowResult('tg-action-result', d.success, window.presentMessage(d.message, d.error_code, d.success) || (d.success ? 'Дайджест отправлен.' : `Задание завершилось: ${d.status || 'ошибка'}`));
-    } catch (e) { tgShowResult('tg-action-result', false, window.presentError(e)); }
-}
-
-async function tgSendDigest() {
+        // Do not replace the draft or its optimistic concurrency revision.
+        const readDestination = async () => {
+            const saved = await settingsAPI.apiRequest(telegramURL);
+            if (!saved.chat_id) throw Error();
+            const fallback = !managedSettings && saved.service_chat_id_source === 'fallback' && saved.chat_id_source === 'db';
+            const label = fallback ? 'Сервисный канал по умолчанию. Проверьте адрес в окружении.' : saved.service_chat_id || saved.chat_id;
+            return {label, key: JSON.stringify([label, saved.service_chat_id, saved.chat_id])};
+        };
+        let destination = await readDestination();
+        result.textContent = '';
+        for (;;) {
+            if (!await settingsAPI.confirmAction('Отправить пробное сообщение на английском в сохранённый канал Telegram? ' + destination.label)) {
+                fields.disabled = false;
+                byId('tg-test').focus();
+                return;
+            }
+            const current = await readDestination();
+            if (current.key === destination.key) break;
+            destination = current;
+        }
+    } catch {
+        fields.disabled = false;
+        settingsAPI.loadError(result, tgTestConnection);
+        return;
+    }
+    result.textContent = 'Отправка...';
+    const unknown = 'Доставка не подтверждена. Проверьте канал перед повтором.';
     try {
-        const r = await fetch('/api/v1/telegram/send-digest', {method:'POST'});
-        const data = await window.readApiResponse(r);
-        if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
-        const d = await window.resolveBackgroundResponse(r, data, job => {
-            tgShowResult('tg-action-result', true, job.status === 'queued' ? 'Дайджест принят в очередь.' : job.status === 'interrupted' ? 'Дайджест ожидает восстановления обработчиком...' : 'Дайджест отправляется...');
-        });
-        tgShowResult('tg-action-result', d.success, window.presentMessage(d.message, d.error_code, d.success));
-    } catch (e) { tgShowResult('tg-action-result', false, window.presentError(e)); }
-}
-
-function tgShowResult(id, ok, msg) {
-    const el = document.getElementById(id);
-    el.textContent = msg;
-    el.className = 'settings-result ' + (ok ? 'ok' : 'err');
-    el.style.display = 'block';
-    setTimeout(() => el.style.display = 'none', 6000);
-}
-
-// ============================================================
-// SCHEDULE
-// ============================================================
-let schSettings = [];
-
-const schTaskLabels = {
-    'news_digest': 'Новостной дайджест',
-    'news_processing': 'Синхронизация новостей',
-    'backup': 'Автоматический бэкап',
-};
-function schTaskLabel(name) { return schTaskLabels[name] || name; }
-
-async function schLoadAll() {
-    try {
-        const [settingsR, statusR] = await Promise.all([
-            fetch('/api/v1/schedule/settings'),
-            fetch('/api/v1/schedule/status')
-        ]);
-        schSettings = await window.readApiResponse(settingsR);
-        const status = await window.readApiResponse(statusR);
-        schRenderStatus(status);
-        schRender();
-    } catch (e) {
-        document.getElementById('sch-container').innerHTML =
-            `<div class="settings-result err">Ошибка загрузки: ${window.presentError(e)}</div>`;
+        const data = await settingsAPI.apiRequest('/api/v1/telegram/test', {method: 'POST'});
+        result.textContent = data.success === true ? 'Telegram подтвердил отправку теста.'
+            : String(data.error).includes('delivery rejected') ? 'Telegram отклонил сообщение.' : unknown;
+    } catch {
+        result.textContent = unknown;
+    } finally {
+        fields.disabled = false;
     }
 }
 
-function schRenderStatus(status) {
-    const el = document.getElementById('sch-status');
-    const enabled = status.enabled_tasks || 0;
-    const items = (schSettings.settings || schSettings || []);
-    const count = items.length || enabled;
-    el.innerHTML = count > 0
-        ? `<span style="color:var(--success-color);">&#9679;</span> ${count} задач активно`
-        : `<span style="color:var(--text-muted);">&#9679;</span> Нет активных задач`;
+const scheduleURL = '/api/v1/schedule/settings';
+const operations = ['news_processing', 'news_digest', 'telegram_digest', 'reprocess_failed'];
+const days = Array.from({length: 7}, (_, index) => {
+    // The first ISO week of 2024 starts on Monday, January 1.
+    return new Date(Date.UTC(2024, 0, index + 1)).toLocaleDateString(document.documentElement.lang, {weekday: 'short', timeZone: 'UTC'});
+});
+let schedules = [];
+let editing = null;
+let scheduleBusy = false;
+
+function schStatus(status) {
+    if (!Number.isInteger(status.enabled_tasks) || typeof status.scheduler_service?.paused !== 'boolean') throw new Error();
+    const count = 'Включено задач: ' + status.enabled_tasks;
+    return status.scheduler_service.paused ? 'Планировщик приостановлен. ' + count : count;
 }
 
-function schRender() {
-    const container = document.getElementById('sch-container');
-    const items = schSettings.settings || schSettings || [];
-    if (!items.length) { container.innerHTML = '<p style="color:var(--text-muted);">Нет настроенных задач</p>'; return; }
-
-    container.innerHTML = items.map(s => {
-        const typeLabel = {daily:'Ежедневно', hourly:'Каждый час', interval:'Каждые N минут'}[s.schedule_type] || s.schedule_type;
-        const timeInfo = s.schedule_type === 'daily' ? `в ${String(s.hour||0).padStart(2,'0')}:${String(s.minute||0).padStart(2,'0')}`
-            : s.schedule_type === 'hourly' ? `в :${String(s.minute||0).padStart(2,'0')} каждого часа`
-            : `каждые ${s.interval_minutes||30} мин`;
-
-        return `
-        <div class="sch-card" id="sch-${s.task_name}">
-            <div class="sch-card-header">
-                <span class="sch-card-title">${schTaskLabel(s.task_name)}</span>
-                <label class="sch-card-toggle">
-                    <input type="checkbox" ${s.enabled?'checked':''} onchange="schToggle('${s.task_name}', this.checked)">
-                    <span class="slider"></span>
-                </label>
-            </div>
-            <div class="sch-card-fields">
-                <div class="settings-form-group">
-                    <label style="font-size:.75rem;">Тип</label>
-                    <select class="settings-input" id="sch-type-${s.task_name}" style="max-width:none;" onchange="schTypeChanged('${s.task_name}')">
-                        <option value="daily" ${s.schedule_type==='daily'?'selected':''}>Ежедневно</option>
-                        <option value="hourly" ${s.schedule_type==='hourly'?'selected':''}>Каждый час</option>
-                        <option value="interval" ${s.schedule_type==='interval'?'selected':''}>Каждые N минут</option>
-                    </select>
-                </div>
-                <div class="settings-form-group" id="sch-hour-grp-${s.task_name}" ${s.schedule_type!=='daily'?'style="display:none;"':''}>
-                    <label style="font-size:.75rem;">Час</label>
-                    <input type="number" class="settings-input" id="sch-hour-${s.task_name}" min="0" max="23" value="${s.hour||0}" style="max-width:none;">
-                </div>
-                <div class="settings-form-group" id="sch-min-grp-${s.task_name}" ${s.schedule_type==='interval'?'style="display:none;"':''}>
-                    <label style="font-size:.75rem;">Минута</label>
-                    <input type="number" class="settings-input" id="sch-min-${s.task_name}" min="0" max="59" value="${s.minute||0}" style="max-width:none;">
-                </div>
-                <div class="settings-form-group" id="sch-int-grp-${s.task_name}" ${s.schedule_type!=='interval'?'style="display:none;"':''}>
-                    <label style="font-size:.75rem;">Интервал (мин)</label>
-                    <input type="number" class="settings-input" id="sch-int-${s.task_name}" min="1" max="1440" value="${s.interval_minutes||30}" style="max-width:none;">
-                </div>
-            </div>
-            <div class="sch-card-info">
-                ${typeLabel}: ${timeInfo}
-                ${s.next_run ? ' &middot; Следующий: ' + new Date(s.next_run).toLocaleString('ru-RU') : ''}
-                ${s.last_run ? ' &middot; Последний: ' + new Date(s.last_run).toLocaleString('ru-RU') : ''}
-            </div>
-            <div class="sch-card-actions">
-                <button class="btn btn-sm btn--primary" onclick="schSave('${s.task_name}')">Сохранить</button>
-                <button class="btn btn-sm btn--danger" onclick="schDelete('${s.task_name}')">Удалить</button>
-            </div>
-        </div>`;
-    }).join('');
-}
-
-function schTypeChanged(name) {
-    const type = document.getElementById('sch-type-' + name).value;
-    document.getElementById('sch-hour-grp-' + name).style.display = type === 'daily' ? '' : 'none';
-    document.getElementById('sch-min-grp-' + name).style.display = type !== 'interval' ? '' : 'none';
-    document.getElementById('sch-int-grp-' + name).style.display = type === 'interval' ? '' : 'none';
-}
-
-async function schSave(name) {
-    const type = document.getElementById('sch-type-' + name).value;
-    const body = { schedule_type: type, timezone: 'Europe/Belgrade' };
-    if (type === 'daily') { body.hour = +document.getElementById('sch-hour-' + name).value; body.minute = +document.getElementById('sch-min-' + name).value; }
-    else if (type === 'hourly') { body.minute = +document.getElementById('sch-min-' + name).value; }
-    else { body.interval_minutes = +document.getElementById('sch-int-' + name).value; }
-
+async function schLoadAll() {
+    const status = byId('sch-status');
+    const container = byId('sch-container');
+    byId('sch-add').disabled = true;
+    status.textContent = 'Загрузка…';
+    container.replaceChildren();
     try {
-        const r = await fetch('/api/v1/schedule/settings/' + name, {
-            method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+        const [data, summary] = await Promise.all([
+            settingsAPI.apiRequest(scheduleURL), settingsAPI.apiRequest('/api/v1/schedule/status')
+        ]);
+        if (!Array.isArray(data.settings)) throw new Error();
+        schedules = data.settings;
+        status.replaceChildren(settingsAPI.el('span', schStatus(summary), 'state'));
+        container.replaceChildren(...schedules.map(item => schRow(item, summary.scheduler_service.paused)));
+        if (!schedules.length) container.textContent = 'Нет настроенных задач';
+        byId('sch-add').disabled = !operations.some(name => !schedules.some(item => item.task_name === name));
+    } catch {
+        settingsAPI.loadError(status, schLoadAll);
+    }
+}
+
+function schDescription(item) {
+    const pad = n => String(n).padStart(2, '0');
+    const time = pad(item.hour) + ':' + pad(item.minute);
+    const type = item.schedule_type;
+    const label = type === 'interval' ? 'Интервал (мин): ' + item.task_config.interval_minutes
+        : type === 'hourly' ? 'Каждый час · ' + pad(item.minute) + ' мин'
+        : (type === 'weekly' ? 'Еженедельно' : 'Ежедневно') + ' · ' + time;
+    const weekdays = item.weekdays.map(n => days[n - 1]);
+    return [label, weekdays.length && weekdays.length < 7 ? weekdays.join(', ') : null, item.timezone].filter(Boolean).join(' · ');
+}
+
+function schRow(item, paused) {
+    const {el, taskName, formatTime} = settingsAPI;
+    const title = taskName(item.task_name);
+    const row = el('div', '', 'schedule-row');
+    const info = el('div', '', 'schedule-info');
+    info.append(el('strong', title), el('div', schDescription(item), 'muted'));
+    if (!paused && item.enabled && item.next_run) info.append(el('small', 'Следующий запуск: ' + formatTime(item.next_run)));
+    if (item.last_error) info.append(el('div', item.last_error, 'danger'));
+    const label = el('label');
+    const toggle = el('input', '', 'switch');
+    toggle.type = 'checkbox';
+    toggle.id = 'sch-switch-' + item.task_name;
+    toggle.setAttribute('role', 'switch');
+    toggle.setAttribute('aria-label', title);
+    toggle.checked = item.enabled;
+    toggle.addEventListener('change', () => schToggle(item, toggle));
+    label.append(toggle, item.enabled ? 'Включено' : 'Выключено');
+    const edit = settingsAPI.button('Изменить', () => schEdit(item));
+    edit.id = 'sch-edit-' + item.task_name;
+    edit.setAttribute('aria-label', 'Изменить · ' + title);
+    row.append(info, label, edit);
+    return row;
+}
+
+async function schToggle(item, toggle) {
+    const enabled = toggle.checked;
+    toggle.checked = item.enabled;
+    if (scheduleBusy) return;
+    const title = settingsAPI.taskName(item.task_name);
+    const delivery = item.task_name === 'telegram_digest' || (item.task_name === 'news_digest' && item.task_config.send_telegram !== false);
+    if (enabled) {
+        const warning = delivery
+            ? 'Возможны расходы на AI и публикация выпусков в настроенных каналах.'
+            : 'Возможны расходы на AI.';
+        if (!await settingsAPI.confirmAction('Включить задачу «' + title + '»? ' + warning)) return;
+    }
+    scheduleBusy = true;
+    toggle.disabled = true;
+    try {
+        const result = await settingsAPI.apiRequest(scheduleURL + '/' + encodeURIComponent(item.task_name), {
+            method: 'PUT', body: JSON.stringify({enabled})
         });
-        if (!r.ok) throw new Error((await window.readApiResponse(r)).detail || 'Ошибка');
+        if (!result.success || result.setting?.enabled !== enabled) throw new Error();
+    } catch {
+        settingsAPI.showNotification('Изменение не подтверждено. Проверьте расписание.', 'error');
+    } finally {
         await schLoadAll();
-    } catch (e) { alert('Ошибка: ' + window.presentError(e)); }
+        scheduleBusy = false;
+        if (document.activeElement === document.body) byId(toggle.id)?.focus?.();
+    }
 }
 
-async function schToggle(name, enabled) {
-    try {
-        const r = await fetch('/api/v1/schedule/settings/' + name, {
-            method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({enabled})
-        });
-        if (!r.ok) throw new Error((await window.readApiResponse(r)).detail || 'Ошибка');
-    } catch (e) { alert('Ошибка: ' + window.presentError(e)); await schLoadAll(); }
+function schFields() {
+    const type = byId('sch-type').value;
+    const interval = type === 'interval';
+    for (const [id, hidden] of [['sch-hour', interval || type === 'hourly'], ['sch-minute', interval], ['sch-interval', !interval]]) {
+        const field = byId(id);
+        field.disabled = hidden;
+        field.parentElement.hidden = hidden;
+    }
+    byId('sch-days').hidden = interval;
 }
 
-async function schDelete(name) {
-    if (!confirm(`Удалить расписание "${name}"?`)) return;
+function schEdit(item) {
+    if (scheduleBusy) return;
+    editing = item;
+    byId('sch-heading').textContent = item ? 'Изменить расписание' : 'Добавить задачу';
+    const task = byId('sch-task');
+    task.disabled = Boolean(item);
+    const available = item ? [item.task_name] : operations.filter(name => !schedules.some(s => s.task_name === name));
+    task.replaceChildren(...available.map(name => new Option(settingsAPI.taskName(name), name)));
+    byId('sch-type').value = item?.schedule_type || 'daily';
+    byId('sch-timezone').value = item?.timezone || 'Europe/Belgrade';
+    byId('sch-hour').value = item?.hour ?? 0;
+    byId('sch-minute').value = item?.minute ?? 0;
+    byId('sch-interval').value = item?.task_config.interval_minutes ?? 30;
+    byId('sch-weekdays').replaceChildren(...days.map((day, index) => {
+        const label = settingsAPI.el('label');
+        const checkbox = settingsAPI.el('input');
+        checkbox.type = 'checkbox';
+        checkbox.value = String(index + 1);
+        checkbox.checked = !item?.weekdays.length || item.weekdays.includes(index + 1);
+        label.append(checkbox, day);
+        return label;
+    }));
+    byId('sch-new-note').hidden = Boolean(item);
+    byId('sch-delete').hidden = !item;
+    byId('sch-error').textContent = '';
+    schFields();
+    window.acceptForm?.(byId('sch-form'));
+    byId('schedule-dialog').showModal();
+}
+
+function schPayload(item) {
+    const type = byId('sch-type').value;
+    const body = {schedule_type: type, timezone: byId('sch-timezone').value.trim()};
+    if (!item) {
+        body.task_name = byId('sch-task').value;
+        body.enabled = false;
+    }
+    if (type === 'interval') {
+        body.task_config = {...item?.task_config, interval_minutes: Number(byId('sch-interval').value)};
+    } else {
+        if (type !== 'hourly') body.hour = Number(byId('sch-hour').value);
+        body.minute = Number(byId('sch-minute').value);
+        body.weekdays = Array.from(document.querySelectorAll('#sch-weekdays input:checked'), input => Number(input.value));
+        if (!body.weekdays.length) return null;
+        if (type !== 'weekly' && body.weekdays.length === 7 && item?.weekdays.length === 0) body.weekdays = [];
+    }
+    return body;
+}
+
+async function schSave(event) {
+    event.preventDefault();
+    const body = schPayload(editing);
+    if (!body) {
+        byId('sch-error').textContent = 'Выберите хотя бы один день.';
+        return;
+    }
+    await schWrite(editing ? 'PUT' : 'POST', body);
+}
+
+async function schDelete() {
+    if (!editing || !await settingsAPI.confirmAction('Удалить задачу «' + settingsAPI.taskName(editing.task_name) + '»?')) return;
+    await schWrite('DELETE');
+}
+
+async function schWrite(method, body) {
+    if (scheduleBusy) return;
+    scheduleBusy = true;
+    byId('sch-error').textContent = '';
+    byId('sch-fields').disabled = true;
+    const url = editing ? scheduleURL + '/' + encodeURIComponent(editing.task_name) : scheduleURL;
     try {
-        const r = await fetch('/api/v1/schedule/settings/' + name, {method:'DELETE'});
-        if (!r.ok) throw new Error((await window.readApiResponse(r)).detail || 'Ошибка');
+        const result = await settingsAPI.apiRequest(url, {method, body: JSON.stringify(body)});
+        if (!result.success) throw new Error();
+        byId('schedule-dialog').close();
         await schLoadAll();
-    } catch (e) { alert('Ошибка: ' + window.presentError(e)); }
-}
-
-function schShowCreateModal() { document.getElementById('sch-create-modal').style.display = 'flex'; }
-function schCloseCreateModal() { document.getElementById('sch-create-modal').style.display = 'none'; }
-
-function schUpdateType() {
-    const v = document.getElementById('sch-new-type').value;
-    document.getElementById('sch-new-custom-group').style.display = v === 'custom' ? '' : 'none';
-}
-
-function schUpdateCreateForm() {
-    const type = document.getElementById('sch-new-schedule-type').value;
-    document.getElementById('sch-new-hour-group').style.display = type === 'daily' ? '' : 'none';
-    document.getElementById('sch-new-minute-group').style.display = type !== 'interval' ? '' : 'none';
-    document.getElementById('sch-new-interval-group').style.display = type === 'interval' ? '' : 'none';
-}
-
-async function schCreateSchedule() {
-    const taskType = document.getElementById('sch-new-type').value;
-    const taskName = taskType === 'custom' ? document.getElementById('sch-new-name').value.trim() : taskType;
-    if (!taskName) { alert('Выберите тип задачи'); return; }
-
-    const schedType = document.getElementById('sch-new-schedule-type').value;
-    const body = { task_name: taskName, schedule_type: schedType, enabled: document.getElementById('sch-new-enabled').checked, timezone: 'Europe/Belgrade' };
-    if (schedType === 'daily') { body.hour = +document.getElementById('sch-new-hour').value; body.minute = +document.getElementById('sch-new-minute').value; }
-    else if (schedType === 'hourly') { body.minute = +document.getElementById('sch-new-minute').value; }
-    else { body.interval_minutes = +document.getElementById('sch-new-interval').value; }
-
-    try {
-        const r = await fetch('/api/v1/schedule/settings', {
-            method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
-        });
-        if (!r.ok) throw new Error((await window.readApiResponse(r)).detail || 'Ошибка');
-        schCloseCreateModal();
-        await schLoadAll();
-    } catch (e) { alert('Ошибка: ' + window.presentError(e)); }
+        const focusId = method === 'DELETE' ? 'sch-add' : 'sch-edit-' + (editing?.task_name || body.task_name);
+        if (document.activeElement === document.body) byId(focusId)?.focus();
+    } catch (error) {
+        const message = error.status === 422 ? 'Проверьте время и часовой пояс.' : 'Изменение не подтверждено. Проверьте расписание.';
+        if (byId('schedule-dialog').open) byId('sch-error').textContent = message;
+        else settingsAPI.showNotification(message, 'error');
+    } finally {
+        scheduleBusy = false;
+        byId('sch-fields').disabled = false;
+    }
 }
 </script>
+{{if .Managed}}
 <script src="{{asset "js/viber-settings.js"}}" defer></script>
-{{if .Managed}}<script src="{{asset "js/jev-settings.js"}}" defer></script>{{end}}
+<script src="{{asset "js/jev-settings.js"}}" defer></script>
 {{end}}
-
-{{template "admin-base" .}}
+{{end}}

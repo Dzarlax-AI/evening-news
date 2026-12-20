@@ -14,6 +14,8 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"image"
+	"image/png"
 	"log"
 	"net"
 	"net/http"
@@ -115,11 +117,20 @@ func main() {
 	reader:=&fixtureReader{base:base}
 	h:=httpui.New(httpui.Config{Reader:reader,TemplatesDir:"templates",StaticDir:"../web/static",SiteBaseURL:base})
 	mux:=http.NewServeMux(); h.Register(mux)
-	mux.HandleFunc("GET /media/",func(w http.ResponseWriter,r *http.Request) {
-    if r.URL.Path=="/media/first.png" || r.URL.Path=="/media/second.png" || r.URL.Path=="/media/thumb.png" || r.URL.Path=="/media/fallback.png" { w.Header().Set("Content-Type","image/png"); _,_=w.Write([]byte{137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,0,0,0,13,73,68,65,84,8,215,99,248,207,192,240,31,0,5,0,1,255,137,153,61,29,0,0,0,0,73,69,78,68,174,66,96,130}); return }
+	// Exact fixture paths take precedence over the application's /media/{name} route.
+	serveMedia := func(w http.ResponseWriter,r *http.Request) {
+		switch r.URL.Path {
+		case "/media/first.png", "/media/second.png", "/media/thumb.png", "/media/fallback.png":
+			w.Header().Set("Content-Type", "image/png")
+			_ = png.Encode(w, image.NewRGBA(image.Rect(0, 0, 1, 1)))
+			return
+		}
 		if r.URL.Path=="/media/sample.wav" { w.Header().Set("Content-Type","audio/wav"); _,_=w.Write(syntheticWAV()); return }
 		http.NotFound(w,r)
-	})
+	}
+	for _, name := range []string{"first.png","second.png","thumb.png","fallback.png","sample.wav","clip.mp4"} {
+		mux.HandleFunc("GET /media/"+name,serveMedia)
+	}
 	mux.HandleFunc("GET /original/",func(w http.ResponseWriter,r *http.Request){ w.Header().Set("Content-Type","text/plain"); _,_=w.Write([]byte("synthetic original")) })
 	fmt.Println("ARTICLE_READER_FIXTURE_READY "+base)
 	if err=http.Serve(listener,mux); err!=nil { log.Fatal(err) }
@@ -150,7 +161,7 @@ before(async () => {
   fs.writeFileSync(helperPath, helperSource);
   serverProcess = spawn('go', ['run', helperPath], {cwd: path.join(repo, 'go-web'), stdio: ['ignore', 'pipe', 'pipe'], detached: true});
   origin = await waitForServer();
-  browser = await chromium.launch({headless: true, args: ['--no-sandbox']});
+  browser = await chromium.launch({headless: true, executablePath: process.env.BROWSER_PATH, args: ['--no-sandbox']});
   page = await browser.newPage({viewport: {width: 1365, height: 900}, colorScheme: 'light'});
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -173,12 +184,19 @@ async function openArticle(id) {
   await page.locator('#modalTitle').filter({hasText: `Synthetic article ${id}`}).waitFor();
 }
 
+async function waitForGallery() {
+  await page.waitForFunction(() => {
+    const images = [...document.querySelectorAll('#galleryImages img')];
+    return images.length === 2 && images.every(img => img.complete && img.naturalWidth > 0);
+  });
+}
+
 test('feed and search modals render the same ordered article content and local media', async () => {
   await page.goto(`${origin}/?locale=ru`);
   await page.locator('#news-list .news-list-item').first().waitFor();
   await openArticle(1);
   await page.locator('#galleryImages img').first().waitFor();
-  await page.waitForFunction(() => [...document.querySelectorAll('#galleryImages img')].some(img => img.complete && img.naturalWidth > 0));
+  await waitForGallery();
   const modal = await page.evaluate(() => ({
     title: document.querySelector('#modalTitle').textContent,
     summary: document.querySelector('#modalSummary').innerText,
@@ -214,7 +232,7 @@ test('feed and search modals render the same ordered article content and local m
 
   await page.goto(`${origin}/search?locale=ru&q=synthetic`);
   await openArticle(1);
-  await page.waitForFunction(() => ![...document.querySelectorAll('#galleryImages img')].some(img => img.src.includes('/media/broken.png')));
+  await waitForGallery();
   const searchModal = await page.evaluate(() => ({
     title: document.querySelector('#modalTitle').textContent,
     summary: document.querySelector('#modalSummary').innerText,
@@ -290,7 +308,7 @@ test('empty, fallback and unsafe media states are cleared across reopen; Escape 
   assert.deepEqual(await page.locator('#galleryImages img').evaluateAll(imgs => imgs.map(img => new URL(img.src).pathname)), ['/media/fallback.png']);
   await page.locator('#galleryImages img').first().waitFor();
   await openArticle(1);
-  await page.waitForFunction(() => ![...document.querySelectorAll('#galleryImages img')].some(img => img.src.includes('/media/broken.png')));
+  await waitForGallery();
   const secondImageThumbnail = page.locator('#galleryThumbnails button[aria-label="Second image"]');
   await secondImageThumbnail.waitFor();
   await secondImageThumbnail.focus();
@@ -476,7 +494,7 @@ test('admin refresh checks, jobs and duplicate clicks stay bound to the article 
   await acceptedRefresh;
   await page.waitForTimeout(2200);
   assert.equal(await page.locator('#modalTitle').innerText(), 'Synthetic article 2', 'late job completion cannot relabel or reopen article B');
-  assert.equal(await page.locator('#modalRefreshBtn').innerText(), '🔄 Обновить статью');
+  assert.equal(await page.locator('#modalRefreshBtn').innerText(), 'Обновить статью');
 
   await openArticle(1);
   const duplicateRefresh = page.evaluate(() => window.refreshArticle());

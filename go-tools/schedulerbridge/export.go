@@ -42,6 +42,9 @@ func Export(ctx context.Context, dsn, path string) error {
 			rows.Close()
 			return fail("snapshot_read_failed")
 		}
+		if task == "backup" {
+			continue // Retired schedules must not abort export of active operations.
+		}
 		if !operations[task] || typ == nil {
 			rows.Close()
 			return fail("unsupported_legacy_schedule")
@@ -98,14 +101,14 @@ func Export(ctx context.Context, dsn, path string) error {
 		return fail("snapshot_read_failed")
 	}
 	var active bool
-	err = db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM background_jobs WHERE kind=ANY($1) AND state=ANY($2))`, []string{"news_processing", "news_digest", "telegram_digest", "backup", "reprocess_failed"}, []string{"queued", "running", "retrying", "interrupted", "delivery_unknown"}).Scan(&active)
+	err = db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM background_jobs WHERE kind=ANY($1) AND state=ANY($2))`, []string{"news_processing", "news_digest", "telegram_digest", "reprocess_failed"}, []string{"queued", "running", "retrying", "interrupted", "delivery_unknown"}).Scan(&active)
 	if err != nil {
 		return fail("snapshot_read_failed")
 	}
 	if active {
 		return fail("active_work_remains")
 	}
-	rows, err = db.Query(ctx, `SELECT id::text,kind,state,schedule_key,occurrence_id::text,scheduled_for,created_at,finished_at FROM background_jobs WHERE kind=ANY($1) ORDER BY created_at,id`, []string{"news_processing", "news_digest", "telegram_digest", "backup", "reprocess_failed"})
+	rows, err = db.Query(ctx, `SELECT id::text,kind,state,schedule_key,occurrence_id::text,scheduled_for,created_at,finished_at FROM background_jobs WHERE kind=ANY($1) ORDER BY created_at,id`, []string{"news_processing", "news_digest", "telegram_digest", "reprocess_failed"})
 	if err != nil {
 		return fail("snapshot_read_failed")
 	}

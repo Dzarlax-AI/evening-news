@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru" light-mode>
+<html lang="ru">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Вход — Evening News</title>
@@ -7,12 +7,13 @@
 <link rel="stylesheet" href="{{asset "css/main.css"}}">
 <link rel="stylesheet" href="{{asset "css/onboarding.css"}}">
 <script src="{{asset "js/locale.js"}}"></script>
+<script>(function(){var s=null;try{s=localStorage.getItem('theme')}catch(e){}var d=document.documentElement;if(s==='dark'||(!s&&window.matchMedia('(prefers-color-scheme: dark)').matches))d.setAttribute('dark-mode','');else if(s==='light')d.setAttribute('light-mode','')})();</script>
 </head>
 <body class="login">
 <header class="setup-header"><a class="setup-brand" href="/">Evening News<span>ВАША НОВОСТНАЯ ЛЕНТА</span></a><span data-language-switch></span><a class="back-link" href="/">На сайт <span aria-hidden="true">↗</span></a></header>
 <main class="setup-main">
 <div class="login-heading"><p class="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</p><h1>С возвращением</h1><p>Войдите, чтобы управлять своей новостной лентой.</p></div>
-<div class="setup-card login-card"><form id="login-form"><label>Имя администратора<input name="username" autocomplete="username" required></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required></label><button class="button-primary">Войти <span aria-hidden="true">→</span></button></form><p id="message" class="notice" role="status" aria-live="polite"></p></div>
+<div class="setup-card login-card"><form data-editor id="login-form"><label>Имя администратора<input name="username" autocomplete="username" required></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required></label><button class="button-primary">Войти <span aria-hidden="true">→</span></button></form><p id="message" class="notice" role="status" aria-live="polite"></p></div>
 </main>
 <footer class="setup-site-footer">Evening News <span>·</span> Ваша установка, ваши настройки</footer>
 <script src="{{asset "js/onboarding.js"}}" defer></script>

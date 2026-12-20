@@ -31,8 +31,8 @@ func TestConfigurationPreflightDoesNotQueueWithoutIntegrations(t *testing.T) {
 		}
 	}
 	before := f.calls
-	if err := check(context.Background(), "backup", nil); err != nil || before != f.calls {
-		t.Fatal("backup should not depend on AI")
+	if err := check(context.Background(), "source_test", nil); err != nil || before != f.calls {
+		t.Fatal("source_test should not depend on AI")
 	}
 	f.raw = `{"ai_configured":true,"telegram_configured":false}`
 	if err := check(context.Background(), "news_processing", nil); err != nil {

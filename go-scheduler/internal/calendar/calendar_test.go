@@ -72,3 +72,16 @@ func TestValidateRejectsNonIanaTimezoneAliases(t *testing.T) {
 		})
 	}
 }
+
+func TestRetiredNewsOperation(t *testing.T) {
+	targets := map[string]model.Target{"news-worker": {}, "other": {}}
+	if err := ValidateResource("news:17", "news-worker", "backup", false, map[string]any{}, targets); err != nil {
+		t.Fatal("disabled recovery definition rejected")
+	}
+	if ValidateResource("news:17", "news-worker", "backup", true, map[string]any{}, targets) == nil {
+		t.Fatal("accepted retired News operation")
+	}
+	if err := ValidateResource("other:17", "other", "backup", true, map[string]any{}, targets); err != nil {
+		t.Fatal("unrelated target should retain opaque operations")
+	}
+}

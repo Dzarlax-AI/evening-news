@@ -112,7 +112,7 @@ func TestComposedExecutionRunnerKeepsPipelineAliveAfterInitialization(t *testing
 	if _, err := admin.Exec(ctx, `INSERT INTO background_worker_status(id,generation,owner_id,lock_backend_pid,heartbeat_at,status) VALUES(1,9,$1,$2,clock_timestamp() AT TIME ZONE 'UTC','running')`, owner, workerPID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := admin.Exec(ctx, `INSERT INTO background_jobs(id,kind,payload,state,owner_generation,attempt_generation) VALUES($1,'backup','{}','running',9,1)`, job); err != nil {
+	if _, err := admin.Exec(ctx, `INSERT INTO background_jobs(id,kind,payload,state,owner_generation,attempt_generation) VALUES($1,'source_test','{"source_id":7}','running',9,1)`, job); err != nil {
 		t.Fatal(err)
 	}
 

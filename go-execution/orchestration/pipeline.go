@@ -201,8 +201,6 @@ func (p *Pipeline) Execute(ctx context.Context, f execution.ExecutionContext, ki
 				err = digestStageError{stage: "publish", deliveryMayStart: true}
 			}
 		}
-	case "backup":
-		result, err = call("backup", "backup", map[string]any{})
 	case "source_test":
 		sourceID, ok := positiveInt(input["source_id"])
 		if !ok {
@@ -415,7 +413,7 @@ func boundedProjection(kind string, v map[string]any) map[string]any {
 			out[k] = b
 		}
 	}
-	for _, k := range []string{"articles_fetched", "articles_processed", "articles_summarized", "articles_categorized", "articles_requeued", "articles_rejected", "articles_retrying", "articles_exhausted", "total_candidates", "found_candidates", "processed", "improved", "summaries_generated", "parts_sent", "errors_count", "duration_seconds", "backup_bytes", "requeued_count"} {
+	for _, k := range []string{"articles_fetched", "articles_processed", "articles_summarized", "articles_categorized", "articles_requeued", "articles_rejected", "articles_retrying", "articles_exhausted", "total_candidates", "found_candidates", "processed", "improved", "summaries_generated", "parts_sent", "errors_count", "duration_seconds", "requeued_count"} {
 		if n, ok := safeMetric(v[k]); ok {
 			out[k] = n
 		}

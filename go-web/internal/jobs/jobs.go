@@ -150,7 +150,7 @@ func ValidateOccurrence(c OccurrenceCommand) error {
 		return errors.New("invalid scheduled job envelope")
 	}
 	switch c.Operation {
-	case "news_processing", "news_digest", "telegram_digest", "backup", "reprocess_failed":
+	case "news_processing", "news_digest", "telegram_digest", "reprocess_failed":
 	default:
 		return errors.New("invalid scheduled job envelope")
 	}
@@ -172,7 +172,6 @@ func ValidatePayload(kind string, payload map[string]any) (map[string]any, error
 		"news_processing":    keys("schedule_id", "scheduled_for", "timeout_seconds"),
 		"news_digest":        keys("schedule_id", "scheduled_for", "run_processing", "send_telegram", "timeout_seconds"),
 		"telegram_digest":    keys("schedule_id", "scheduled_for", "timeout_seconds"),
-		"backup":             keys("schedule_id", "scheduled_for", "timeout_seconds"),
 		"reprocess_failed":   keys("schedule_id", "scheduled_for", "limit", "dry_run", "timeout_seconds"),
 		"article_reprocess":  keys("article_ids", "force", "reextract_media"),
 		"summaries_generate": {}, "source_test": keys("source_id"),

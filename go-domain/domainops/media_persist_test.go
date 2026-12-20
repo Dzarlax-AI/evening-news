@@ -8,7 +8,7 @@ import (
 )
 
 func TestMediaPersistAuthorizedOnlyForCollectionRuns(t *testing.T) {
-	for kind, want := range map[string]bool{"news_processing": true, "news_digest": true, "article_reprocess": false, "backup": false, "telegram_digest": false} {
+	for kind, want := range map[string]bool{"news_processing": true, "news_digest": true, "article_reprocess": false, "telegram_digest": false} {
 		err := mediaPersistAuthorized(json.RawMessage(`{}`), authority.ExecutionContext{Kind: kind})
 		if (err == nil) != want {
 			t.Errorf("%s authorized=%v", kind, err == nil)

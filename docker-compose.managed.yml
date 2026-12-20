@@ -90,7 +90,6 @@ services:
     volumes:
       - managed_domain:/run/news:ro
       - app_cache:/app/cache
-      - app_backups:/app/backups
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -171,4 +170,3 @@ volumes:
   # written by the PostgreSQL 18 profile; remove it only after the upgrade.
   managed_postgres:
   app_cache:
-  app_backups:

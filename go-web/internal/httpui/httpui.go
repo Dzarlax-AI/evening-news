@@ -92,7 +92,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/public/search", h.localizedPublicAPI(h.search))
 	mux.HandleFunc("GET /api/public/digests", h.publicDigests)
 	mux.HandleFunc("GET /api/public/digests/{date}", h.publicDigestDetail)
-	mux.HandleFunc("GET /api/v1/", h.apiRoot)
+	mux.HandleFunc("GET /api/v1/{$}", h.apiRoot)
 	mux.HandleFunc("GET /api/v1/feed", h.localizedPublicAPI(h.apiFeed))
 	mux.HandleFunc("GET /api/v1/feed.rss", h.localizedPublicAPI(h.rss))
 	mux.Handle("GET /static/", h.static())
@@ -354,7 +354,7 @@ func statsQuery(r *http.Request, max int) (repositories.StatsQuery, *validationE
 }
 
 func (h *Handler) apiRoot(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]any{"message": "Evening News v2 API", "version": "2.0.0", "endpoints": map[string]any{"feed": "/api/v1/feed - Get news feed", "rss": "/api/v1/feed.rss - RSS feed", "categories": "/api/v1/categories - Get categories", "sources": "/api/v1/sources - Get sources", "summaries": "/api/v1/summaries/daily - Daily summaries", "generate_summaries": "/api/v1/summaries/generate - Generate daily summaries", "process": "/api/v1/process - Trigger processing", "telegram": "/api/v1/telegram/send-digest - Send Telegram digest", "backup": "/api/v1/backup - Backup management", "restore": "/api/v1/restore - Restore from backup", "system": map[string]string{"process_monitor": "/api/v1/system/process-monitor - Process monitor status", "cleanup": "/api/v1/system/process-monitor/cleanup - Manual process cleanup"}}, "documentation": "/docs", "timestamp": time.Now().UTC().Format(time.RFC3339Nano)})
+	writeJSON(w, 200, map[string]any{"message": "Evening News v2 API", "version": "2.0.0", "endpoints": map[string]any{"feed": "/api/v1/feed - Get news feed", "rss": "/api/v1/feed.rss - RSS feed", "categories": "/api/v1/categories - Get categories", "sources": "/api/v1/sources - Get sources", "summaries": "/api/v1/summaries/daily - Daily summaries", "generate_summaries": "/api/v1/summaries/generate - Generate daily summaries", "process": "/api/v1/process - Trigger processing", "telegram": "/api/v1/telegram/send-digest - Send Telegram digest", "system": map[string]string{"process_monitor": "/api/v1/system/process-monitor - Process monitor status", "cleanup": "/api/v1/system/process-monitor/cleanup - Manual process cleanup"}}, "documentation": "/docs", "timestamp": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 func (h *Handler) apiFeed(w http.ResponseWriter, r *http.Request) {
 	if h.cfg.Reader == nil {

@@ -84,6 +84,7 @@ COPY --from=web-assets /src/web/static/js/article-reader.js /app/web/static/js/a
 COPY --from=web-assets /src/web/static/js/locale.js /app/web/static/js/locale.js
 COPY --from=web-assets /src/web/static/js/viber-settings.js /app/web/static/js/viber-settings.js
 COPY --from=web-assets /src/web/static/js/admin-topics.js /app/web/static/js/admin-topics.js
+COPY --from=web-assets /src/web/static/js/admin-records.js /app/web/static/js/admin-records.js
 COPY --from=web-assets /src/web/static/js/stories.js /app/web/static/js/stories.js
 COPY --from=web-assets /src/web/static/js/admin-related-feedback.js /app/web/static/js/admin-related-feedback.js
 COPY --from=web-assets /src/web/static/js/jev-settings.js /app/web/static/js/jev-settings.js
@@ -118,9 +119,8 @@ LABEL org.opencontainers.image.title="Evening News private executor" \
 RUN apk add --no-cache ca-certificates tzdata postgresql17-client postgresql18-client \
     && addgroup -S -g 10001 app \
     && adduser -S -D -u 10001 -G app -h /app app \
-    && mkdir -p /app/logs /app/data /app/cache /app/backups /app/exports \
+    && mkdir -p /app/logs /app/data /app/cache /app/exports \
     && chown -R 10001:10001 /app
-ENV NEWS_BACKUP_MATCH_PG_MAJOR=1
 WORKDIR /app
 COPY --from=go-domain-build /out/news-domain /usr/local/bin/news-domain
 COPY --from=go-domain-build /out/news-migrate /usr/local/bin/news-migrate

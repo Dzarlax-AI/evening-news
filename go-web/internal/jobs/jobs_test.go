@@ -69,7 +69,7 @@ func TestValidatePayloadNormalizesAndRejectsMalformed(t *testing.T) {
 		k string
 		p map[string]any
 	}{
-		{"unknown", map[string]any{}}, {"news_processing", map[string]any{"timeout_seconds": true}},
+		{"backup", map[string]any{}}, {"unknown", map[string]any{}}, {"news_processing", map[string]any{"timeout_seconds": true}},
 		{"news_processing", map[string]any{"schedule_id": 1}}, {"source_test", map[string]any{"source_id": 0}},
 		{"article_reprocess", map[string]any{"article_ids": []int{1, 1}}}, {"news_digest", map[string]any{"send_telegram": "false"}},
 	}
@@ -159,5 +159,22 @@ func TestJobJSONUsesPythonNaiveUTCISOFormat(t *testing.T) {
 	}
 	if value["created_at"] != "2026-10-26T10:00:00.123000" {
 		t.Fatalf("unexpected timestamp encoding: %s", encoded)
+	}
+}
+
+func TestRetiredJobHistoryStillReadable(t *testing.T) {
+	cmd := validOccurrence()
+	cmd.Operation = "backup"
+	cmd.ScheduleKey = "news:backup"
+	if ValidateOccurrence(cmd) == nil {
+		t.Fatal("accepted retired occurrence")
+	}
+	data, err := json.Marshal(Job{Kind: "backup", Status: "succeeded", Result: map[string]any{"backup_bytes": 123}})
+	var history struct {
+		Kind   string
+		Result map[string]int
+	}
+	if err != nil || json.Unmarshal(data, &history) != nil || history.Kind != "backup" || history.Result["backup_bytes"] != 123 {
+		t.Fatal("retired job history lost")
 	}
 }

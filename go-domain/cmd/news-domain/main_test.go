@@ -1,9 +1,7 @@
 package main
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -25,7 +22,6 @@ import (
 
 	"github.com/Dzarlax-AI/evening-news/go-domain/airuntime"
 	"github.com/Dzarlax-AI/evening-news/go-domain/authority"
-	"github.com/Dzarlax-AI/evening-news/go-domain/backup"
 	"github.com/Dzarlax-AI/evening-news/go-domain/domainops"
 	"github.com/Dzarlax-AI/evening-news/go-domain/extractorclient"
 	"github.com/Dzarlax-AI/evening-news/go-domain/media"
@@ -65,12 +61,12 @@ func TestRequestDrainRejectsNewAndWaitsForInflight(t *testing.T) {
 func TestPoolBudgetIncludesGuard(t *testing.T) {
 	t.Setenv("DB_POOL_SIZE", "")
 	t.Setenv("DB_MAX_OVERFLOW", "")
-	if got, e := poolBudget(); e != nil || got != 14 {
+	if got, e := poolBudget(); e != nil || got != 15 {
 		t.Fatalf("budget %d %v", got, e)
 	}
 	t.Setenv("DB_POOL_SIZE", "3")
 	t.Setenv("DB_MAX_OVERFLOW", "2")
-	if got, e := poolBudget(); e != nil || got != 4 {
+	if got, e := poolBudget(); e != nil || got != 5 {
 		t.Fatalf("budget %d %v", got, e)
 	}
 	t.Setenv("DB_POOL_SIZE", "1")
@@ -206,7 +202,6 @@ func TestDomainProcessStartupAndDrainPostgres(t *testing.T) {
 	var digestMode atomic.Bool
 	var mediaMode atomic.Bool
 	var sourceMode atomic.Bool
-	var backupMode atomic.Bool
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/internal/v1/job-executions/") {
 			kind := "news_processing"
@@ -221,10 +216,6 @@ func TestDomainProcessStartupAndDrainPostgres(t *testing.T) {
 			if sourceMode.Load() {
 				kind = "source_test"
 				payload = json.RawMessage(`{"source_id":11}`)
-			}
-			if backupMode.Load() {
-				kind = "backup"
-				payload = json.RawMessage(`{}`)
 			}
 			_ = json.NewEncoder(w).Encode(authority.ExecutionContext{Version: 1, Envelope: env, ExecutorBackendPID: executorPID, Kind: kind, Payload: payload})
 			return
@@ -359,7 +350,7 @@ func TestDomainProcessStartupAndDrainPostgres(t *testing.T) {
 		token string
 		want  int
 	}{{"wrong", 401}, {"fixture-web-token", 409}} {
-		r, _ := http.NewRequest(http.MethodPost, "http://"+address+"/internal/web/v1/backups/restore", strings.NewReader(`{}`))
+		r, _ := http.NewRequest(http.MethodPost, "http://"+address+"/internal/web/v1/categories/ai-category-analysis", strings.NewReader(`{}`))
 		r.Header.Set("Authorization", "Bearer "+tc.token)
 		v, e := client.Do(r)
 		if e != nil {
@@ -367,7 +358,7 @@ func TestDomainProcessStartupAndDrainPostgres(t *testing.T) {
 		}
 		v.Body.Close()
 		if v.StatusCode != tc.want {
-			t.Fatalf("admin worker restore status=%d want=%d", v.StatusCode, tc.want)
+			t.Fatalf("admin worker analysis status=%d want=%d", v.StatusCode, tc.want)
 		}
 	}
 	payload, _ := json.Marshal(map[string]any{"version": 1, "run_id": runID, "envelope": env, "article_id": 7, "article_attempt": 1, "input_fingerprint": fingerprint, "operation": "analyze", "input": input})
@@ -803,101 +794,6 @@ func TestDomainProcessStartupAndDrainPostgres(t *testing.T) {
 	}
 	if state != "succeeded" {
 		t.Fatal("source not finished")
-	}
-	if _, err = db.Exec(ctx, `UPDATE `+ident+`.background_jobs SET kind='backup',payload='{}'::jsonb WHERE id=$1`, job); err != nil {
-		t.Fatal(err)
-	}
-	backupMode.Store(true)
-	backupRoot := t.TempDir()
-	if err = os.Mkdir(filepath.Join(backupRoot, "data"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(filepath.Join(backupRoot, "data", "fixture.txt"), []byte("synthetic data"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	argsPath := filepath.Join(backupRoot, "args.txt")
-	t.Setenv("NEWS_BACKUP_TEST_ARGS", argsPath)
-	fakeDump := filepath.Join(backupRoot, "fake-pg-dump")
-	script := "#!/bin/sh\n[ \"$PGPASSWORD\" = 'fixture-only' ] || exit 9\nprintf '%s\\n' \"$@\" > \"$NEWS_BACKUP_TEST_ARGS\"\nprintf 'synthetic SQL dump'\n"
-	if err = os.WriteFile(fakeDump, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	backupService := backup.New(backupRoot, u.String())
-	backupService.DumpBinary = fakeDump
-	ops.Backup = backupService
-	operation.Operation = "backup"
-	operation.OperationID = "b0000000-0000-4000-8000-00000000000b"
-	operation.Input = json.RawMessage(`{}`)
-	operation.InputFingerprint = hex.EncodeToString(digestHash[:])
-	wire, _ = json.Marshal(operation)
-	post = httptest.NewRequest(http.MethodPost, "/internal/v1/domain-operations", bytes.NewReader(wire))
-	post.Header.Set("Authorization", "Bearer fixture-executor-token")
-	post.Header.Set("X-Domain-Instance-Id", domainInstance)
-	rec = httptest.NewRecorder()
-	ops.Post(rec, post)
-	if rec.Code != 202 {
-		t.Fatalf("backup acceptance status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	state = ""
-	until = time.Now().Add(5 * time.Second)
-	for time.Now().Before(until) {
-		get := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/internal/v1/domain-operations/%s/1/backup/%s", job, operation.OperationID), nil)
-		get.Header.Set("Authorization", "Bearer fixture-executor-token")
-		get.Header.Set("X-Domain-Instance-Id", domainInstance)
-		rec = httptest.NewRecorder()
-		mux.ServeHTTP(rec, get)
-		var value map[string]any
-		_ = json.Unmarshal(rec.Body.Bytes(), &value)
-		state, _ = value["state"].(string)
-		if state == "succeeded" {
-			break
-		}
-		if state == "failed" {
-			t.Fatalf("backup failed: %s", rec.Body.String())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if state != "succeeded" {
-		t.Fatal("backup not finished")
-	}
-	args, err := os.ReadFile(argsPath)
-	if err != nil || bytes.Contains(args, []byte("fixture-only")) {
-		t.Fatal("backup password leaked into arguments")
-	}
-	files, err := os.ReadDir(filepath.Join(backupRoot, "backups"))
-	if err != nil || len(files) != 1 {
-		t.Fatalf("backup artifacts=%v error=%v", files, err)
-	}
-	archiveFile, err := os.Open(filepath.Join(backupRoot, "backups", files[0].Name()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	gz, err := gzip.NewReader(archiveFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tarReader := tar.NewReader(gz)
-	contents := map[string]string{}
-	for {
-		h, e := tarReader.Next()
-		if e == io.EOF {
-			break
-		}
-		if e != nil {
-			t.Fatal(e)
-		}
-		if h.Typeflag == tar.TypeReg {
-			data, e := io.ReadAll(tarReader)
-			if e != nil {
-				t.Fatal(e)
-			}
-			contents[filepath.Base(h.Name)] = string(data)
-		}
-	}
-	gz.Close()
-	archiveFile.Close()
-	if contents["database.sql"] != "synthetic SQL dump" || contents["fixture.txt"] != "synthetic data" || contents["backup_info.json"] == "" {
-		t.Fatalf("backup contents missing: %v", contents)
 	}
 	if err = ops.Drain(ctx); err != nil {
 		t.Fatal(err)

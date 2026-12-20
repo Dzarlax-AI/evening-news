@@ -88,8 +88,6 @@ func samplePath(pattern string) string {
 		switch strings.ToLower(name) {
 		case "date":
 			return "2026-10-26"
-		case "filename":
-			return "fixture.tar.gz"
 		default:
 			return "1"
 		}
@@ -104,7 +102,7 @@ func normalizeMuxPattern(pattern string) string {
 	return routeParameter.ReplaceAllString(pattern, "{}")
 }
 
-// This inventory test reads the frozen FastAPI route registration, dispatches
+// This inventory test reads the retained route registration, dispatches
 // each path/method through the assembled Go mux, and records ServeMux's actual
 // match. It uses anonymous requests and isolated fakes, so protected mutation
 // handlers stop at auth and no provider, filesystem, database, or job runs.
@@ -121,7 +119,7 @@ func TestFrozenRouteInventoryMatchesAssembledMux(t *testing.T) {
 	for _, route := range fixture.RegisteredRoutes {
 		methods += len(route.Methods)
 	}
-	if len(fixture.RegisteredRoutes) != 95 || methods != 110 {
+	if len(fixture.RegisteredRoutes) != 87 || methods != 100 {
 		t.Fatalf("frozen registration inventory changed: path records=%d methods=%d", len(fixture.RegisteredRoutes), methods)
 	}
 	mux, backendOps := assembleInventoryMux(t)
@@ -190,7 +188,7 @@ func TestDocsRoutesServeFrozenOpenAPIWithoutRemoteAssets(t *testing.T) {
 	if err := json.Unmarshal(resp.Body.Bytes(), &served); err != nil {
 		t.Fatal(err)
 	}
-	if len(served["paths"].(map[string]any)) != 104 {
+	if len(served["paths"].(map[string]any)) != 96 {
 		t.Fatalf("unexpected frozen schema path count: %d", len(served["paths"].(map[string]any)))
 	}
 }
@@ -219,6 +217,11 @@ func TestCheckedInOpenAPIPreservesBaselineAndAddsAISettings(t *testing.T) {
 	}
 	gotRoot := got.(map[string]any)
 	paths := gotRoot["paths"].(map[string]any)
+	stats := paths["/admin/stats"].(map[string]any)["get"].(map[string]any)
+	responses := stats["responses"].(map[string]any)
+	if responses["302"] == nil || responses["200"] != nil {
+		t.Fatal("statistics bookmark must document the redirect")
+	}
 	components := gotRoot["components"].(map[string]any)
 	schemas := components["schemas"].(map[string]any)
 	for _, name := range []string{"OperationalSettings", "OperationalSettingsUpdate", "ViberConfiguration"} {
@@ -249,7 +252,7 @@ func TestCheckedInOpenAPIPreservesBaselineAndAddsAISettings(t *testing.T) {
 		delete(paths, path)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatal("contracts/openapi.json differs from the frozen Python OpenAPI snapshot")
+		t.Fatal("contracts/openapi.json differs from the retained OpenAPI snapshot")
 	}
 	for _, disallowed := range []string{"test-only-signing-key", "fixture_admin", "fixture-token"} {
 		if strings.Contains(string(contractBytes), disallowed) {
@@ -286,5 +289,29 @@ func TestDocumentationShellLocalesAndFrozenData(t *testing.T) {
 	}
 	if !bytes.Equal(raw.Body.Bytes(), fixture) {
 		t.Fatal("frozen API contract bytes changed")
+	}
+}
+
+func TestArchiveManagementRoutesAreGone(t *testing.T) {
+	mux, ops := assembleInventoryMux(t)
+	index := httptest.NewRecorder()
+	mux.ServeHTTP(index, httptest.NewRequest(http.MethodGet, "/api/v1/", nil))
+	if index.Code != http.StatusOK || strings.Contains(index.Body.String(), "/api/v1/backup") || strings.Contains(index.Body.String(), "/api/v1/restore") {
+		t.Fatal("unexpected API index")
+	}
+	for _, path := range []string{"/backup", "/backups", "/backup/sync", "/backup/upload", "/backup/restore", "/backup/cleanup", "/backup/download/fixture.tar.gz", "/backup/schedule"} {
+		// GET / handles unknown paths with 404. Other methods see the
+		// standard ServeMux method mismatch for that catch-all.
+		for method, want := range map[string]int{http.MethodGet: http.StatusNotFound, http.MethodPost: http.StatusMethodNotAllowed} {
+			req := httptest.NewRequest(method, "/api/v1"+path, nil)
+			resp := httptest.NewRecorder()
+			mux.ServeHTTP(resp, req)
+			if resp.Code != want || strings.Contains(req.Pattern, "/backup") {
+				t.Errorf("%s %s returned %d via %q", method, path, resp.Code, req.Pattern)
+			}
+		}
+	}
+	if ops.calls != 0 {
+		t.Fatal("retired route reached backend")
 	}
 }

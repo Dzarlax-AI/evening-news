@@ -39,9 +39,6 @@ type MediaPersister interface {
 type SourceProber interface {
 	Test(context.Context, authority.Fence, int64) (bool, error)
 }
-type BackupCreator interface {
-	Create(context.Context, authority.Fence) (int64, error)
-}
 type Request struct {
 	Version          int                `json:"version"`
 	Operation        string             `json:"operation"`
@@ -69,7 +66,6 @@ type Service struct {
 	Media             MediaRefresher
 	MediaStore        MediaPersister
 	Source            SourceProber
-	Backup            BackupCreator
 	mu                sync.Mutex
 	records           map[string]*record
 	bytes             int
@@ -129,7 +125,7 @@ func (s *Service) prune(now time.Time) {
 	}
 }
 func supported(op string) bool {
-	return op == "summary_status" || op == "summaries_generate" || op == "digest_prepare" || op == "digest_publish" || op == "serbian_digest_retry" || op == "viber_digest_delivery" || op == "stats_publish" || op == "media_refresh" || op == "media_persist" || op == "source_test" || op == "backup"
+	return op == "summary_status" || op == "summaries_generate" || op == "digest_prepare" || op == "digest_publish" || op == "serbian_digest_retry" || op == "viber_digest_delivery" || op == "stats_publish" || op == "media_refresh" || op == "media_persist" || op == "source_test"
 }
 func (s *Service) Post(w http.ResponseWriter, r *http.Request) {
 	if !s.auth(w, r) {
@@ -261,16 +257,7 @@ func (s *Service) run(ctx context.Context, k string, rec *record) {
 		f := current.Fence(s.Pool)
 		err = f.Check(ctx)
 		if err == nil {
-			if req.Operation == "backup" {
-				var input map[string]any
-				if current.Kind != "backup" || json.Unmarshal(req.Input, &input) != nil || len(input) != 0 || s.Backup == nil {
-					err = errors.New("invalid backup operation")
-				} else {
-					var size int64
-					size, err = s.Backup.Create(ctx, f)
-					result = map[string]any{"backup_bytes": size}
-				}
-			} else if req.Operation == "source_test" {
+			if req.Operation == "source_test" {
 				id, e := sourceID(req.Input, current)
 				if e != nil || s.Source == nil {
 					err = errors.New("invalid source probe")

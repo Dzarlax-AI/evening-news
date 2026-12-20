@@ -113,8 +113,37 @@ network; never use it for a public or untrusted network path.
 The News endpoint is `POST /api/v1/internal/scheduled-jobs`. It requires the
 consumer-scoped bearer token, independently of administrator login. It validates
 the envelope and supported News operations before writing anything. The accepted
-operations are `news_processing`, `news_digest`, `telegram_digest`, `backup`, and
+operations are `news_processing`, `news_digest`, `telegram_digest`, and
 `reprocess_failed`.
+
+## Retired backup schedules
+
+Backups run outside the application. Before upgrading, verify system-level coverage for databases, configuration and keys. Preserve any existing archive volume. The new Compose files leave it unmounted. Do not prune it.
+
+Use a coordinated restart. Old producers can still enqueue or dispatch work and old workers can try to create archives. Mixed releases are unsafe.
+
+1. Record the scheduler pause state. Pause dispatch and prevent new submissions. Let running jobs finish while their dependencies are still available. Stop old web and background processes, including any standalone scheduler or worker.
+2. Replace the domain service and start matching web and background versions. Keep existing volumes and keys. No schema change, queue cleanup or manual retirement of old definitions is needed.
+3. Check health, worker heartbeat and the authenticated Settings schedule list. Check for previously repurposed keys as described below. Restore the prior pause state and verify a normal scheduled receipt when scheduling is enabled.
+
+The admin UI hides `backup` schedules. For the `news-worker` target the scheduler ignores them and excludes their outstanding occurrences from dispatch, retry, capacity and pending counts. A queued job finishes once as `failed` with `invalid_job`, without calling the executor or sending an alert. History and outbox records remain stored. Before rollback, pause scheduling and review retained work because older binaries can resume dispatch.
+
+For settings recovery, recreate all definitions disabled as usual. Leave the retired ones disabled even if the archive records them as enabled. Activation returns `422`.
+
+### Previously reused keys
+
+An unaccepted retired occurrence still occupies its key after the definition is deleted. PUT and import return `409 retired_schedule_key` for a replacement on that key. A definition repurposed before this upgrade may already be stuck. To identify just those keys, run this read-only check in the scheduler database using the configured scheduler schema (shown here with its managed name).
+
+```sql
+SELECT s.schedule_key
+FROM scheduler_service.schedules s
+JOIN scheduler_service.occurrences o USING (schedule_key)
+WHERE o.target_alias = 'news-worker' AND o.operation = 'backup'
+  AND o.status <> 'accepted'
+  AND NOT (s.target_alias = 'news-worker' AND s.operation = 'backup');
+```
+
+For each match, keep dispatch paused. Read the definition through the authenticated scheduler API and retain its intended enabled state, calendar, target, operation and payload. Disable it using its current revision and unchanged target and operation. Create the replacement disabled with `expected_revision: 0` under a fresh key. For News use an unused `news:<operation>` or `news:<positive-integer>` key. Verify the new definition, then delete only the obsolete definition with its latest revision. Keep the occurrence and job history intact. Enable the replacement only if previously intended, verify its next due time is in the future and confirm only one schedule maps to that task before resuming. Do not replay, acknowledge or delete retained occurrences.
 
 ## Retries and receipts
 

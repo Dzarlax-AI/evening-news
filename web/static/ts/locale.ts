@@ -1,4 +1,5 @@
 interface Window {
+  acceptForm: (form: HTMLFormElement) => void;
   serbianCountForm: (value: number, one: string, few: string, many: string) => string;
   presentError: (error: unknown) => string;
   presentMessage: (message: string | undefined, code: unknown, success?: boolean) => unknown;
@@ -17,10 +18,11 @@ interface Window {
       editionLabel:'ID сербского выпуска', editionPlaceholder:'Введите ID выпуска', preview:'Показать предпросмотр',
       noPreview:'Введите ID сохранённого сербского выпуска, чтобы увидеть предпросмотр.',
       enableHint:'Доставка новых выпусков начинается только после включения. Глобальная остановка доставки действует и для Viber.',
-      sourceHint:'Названия источников убраны из короткой публикации; ссылки остаются отдельными.', nothingSent:'Предпросмотр не отправляет сообщения.',
-      loadingError:'Не удалось загрузить настройки.', saveError:'Не удалось сохранить настройки.',
+      sourceHint:'Названия источников убраны из короткой публикации; ссылки остаются отдельными.',
+      loadingError:'Не удалось загрузить настройки.',
       testTitle:'Пробное сообщение', testButton:'Отправить тест в Viber',
       testHelp:'Отправляет одно пробное сообщение в этот канал. Не публикует дайджест и не меняет автоматическую доставку.',
+      testConfirm:'Отправить одно пробное сообщение на сербском в канал Viber?',
       testConfirmDuplicate:'Результат предыдущего теста неизвестен. Новая попытка может создать дубликат. Всё равно отправить новое тестовое сообщение?',
       testSending:'Отправляем одно тестовое сообщение…', testSent:'Viber подтвердил приём тестового сообщения.',
       testRejected:'Viber отклонил тестовое сообщение. Автоматического повтора не будет.',
@@ -29,7 +31,6 @@ interface Window {
       testSendingState:'Тестовое сообщение ещё обрабатывается. Обновите состояние перед новой отправкой.',
       testConflict:'Настройки изменились. Состояние обновлено; тест автоматически не повторялся.',
       testConflictNoRefresh:'Настройки изменились, но состояние не удалось обновить. Тест не повторялся; обновите страницу перед новой попыткой.',
-      testError:'Не удалось подтвердить результат тестового сообщения. Проверьте состояние перед новой попыткой.',
       testUnavailable:'Не удалось создать идентификатор тестового сообщения. Сообщение не отправлено.',
       noTest:'Тестовых сообщений пока нет.', testState_sent:'Отправлено и подтверждено',
       testState_rejected:'Отклонено', testState_unknown:'Результат не подтверждён', testState_sending:'Отправка выполняется',
@@ -46,7 +47,12 @@ interface Window {
       senderRequired:'Выберите отправителя и повторно проверьте канал.', notVerified:'Канал нужно проверить с текущим токеном.',
       webhookPending:'Ожидается подтверждение callback.', ready:'Готово', enabledStatus:'Включена', disabledStatus:'Выключена',
       verifiedAt:'Проверен', enabledFrom:'Включена с', lastDelivery:'Последняя доставка', noDelivery:'Доставок пока нет',
-      part:'частей', partUnit:'единиц UTF-16', byteUnit:'байт JSON', previewPart:'Часть', budget:'Лимит',
+      partOne:'часть', partFew:'части', partMany:'частей',
+      delivery_waiting_edition:'Ожидает выпуска', delivery_ready:'Готово к отправке', delivery_sending:'Отправка',
+      delivery_retry_wait:'Ожидает повтора', delivery_completed:'Доставлено', delivery_rejected:'Отклонено',
+      delivery_unknown:'Доставка не подтверждена', delivery_exhausted:'Попытки исчерпаны',
+      delivery_configuration_changed:'Настройки изменились', delivery_cancelled:'Отменено',
+      partUnit:'единиц UTF-16', byteUnit:'байт JSON', previewPart:'Часть', budget:'Лимит',
       previewIdRequired:'Введите ID выпуска.', noSend:'Предпросмотр не отправляет сообщения.', retryLoad:'Повторить загрузку', errorStatus:'Состояние недоступно.'
     },
     'sr-Latn': {
@@ -57,10 +63,11 @@ interface Window {
       editionLabel:'ID srpskog izdanja', editionPlaceholder:'Unesite ID izdanja', preview:'Prikaži pregled',
       noPreview:'Unesite ID sačuvanog srpskog izdanja da biste videli pregled.',
       enableHint:'Dostava za nova izdanja počinje tek nakon uključivanja. Globalno zaustavljanje dostave važi i za Viber.',
-      sourceHint:'Nazivi izvora su izostavljeni iz kratke objave; linkovi ostaju odvojeni.', nothingSent:'Pregled ne šalje poruke.',
-      loadingError:'Podešavanja nisu učitana.', saveError:'Podešavanja nisu sačuvana.',
+      sourceHint:'Nazivi izvora su izostavljeni iz kratke objave; linkovi ostaju odvojeni.',
+      loadingError:'Podešavanja nisu učitana.',
       testTitle:'Probna poruka', testButton:'Pošalji probnu poruku',
       testHelp:'Šalje jednu probnu poruku u ovaj kanal. Ne objavljuje dnevni pregled i ne menja automatsku dostavu.',
+      testConfirm:'Poslati jednu probnu poruku na srpskom na Viber kanal?',
       testConfirmDuplicate:'Ishod prethodnog testa nije poznat. Novi pokušaj može poslati duplikat. Ipak poslati novu probnu poruku?',
       testSending:'Šalje se jedna probna poruka…', testSent:'Viber je potvrdio prijem probne poruke.',
       testRejected:'Viber je odbio probnu poruku. Automatsko ponavljanje neće biti izvršeno.',
@@ -69,7 +76,6 @@ interface Window {
       testSendingState:'Probna poruka se još obrađuje. Osvežite stanje pre novog slanja.',
       testConflict:'Podešavanja su promenjena. Stanje je osveženo; test nije automatski ponovljen.',
       testConflictNoRefresh:'Podešavanja su promenjena, ali stanje nije osveženo. Test nije ponovljen; osvežite stranicu pre novog pokušaja.',
-      testError:'Ishod probne poruke nije potvrđen. Proverite stanje pre novog pokušaja.',
       testUnavailable:'Nije moguće napraviti ID probne poruke. Poruka nije poslata.',
       noTest:'Još nema probnih poruka.', testState_sent:'Poslato i potvrđeno',
       testState_rejected:'Odbijeno', testState_unknown:'Ishod nije potvrđen', testState_sending:'Slanje je u toku',
@@ -86,7 +92,12 @@ interface Window {
       senderRequired:'Izaberite pošiljaoca pa ponovo proverite kanal.', notVerified:'Kanal treba proveriti trenutnim tokenom.',
       webhookPending:'Čeka se potvrda callback-a.', ready:'Spremno', enabledStatus:'Uključeno', disabledStatus:'Isključeno',
       verifiedAt:'Proveren', enabledFrom:'Uključeno od', lastDelivery:'Poslednja dostava', noDelivery:'Još nema dostava',
-      part:'delova', partUnit:'UTF-16 jedinica', byteUnit:'JSON bajtova', previewPart:'Deo', budget:'Budžet',
+      partOne:'deo', partFew:'dela', partMany:'delova',
+      delivery_waiting_edition:'Čeka se izdanje', delivery_ready:'Spremno za slanje', delivery_sending:'Slanje je u toku',
+      delivery_retry_wait:'Čeka se novi pokušaj', delivery_completed:'Dostavljeno', delivery_rejected:'Odbijeno',
+      delivery_unknown:'Dostava nije potvrđena', delivery_exhausted:'Iscrpljeni su svi pokušaji',
+      delivery_configuration_changed:'Podešavanja su promenjena', delivery_cancelled:'Otkazano',
+      partUnit:'UTF-16 jedinica', byteUnit:'JSON bajtova', previewPart:'Deo', budget:'Budžet',
       previewIdRequired:'Unesite ID izdanja.', noSend:'Pregled ne šalje poruke.', retryLoad:'Pokušaj ponovo', errorStatus:'Status nije dostupan.'
     }
   };
@@ -166,10 +177,33 @@ interface Window {
     return url;
   };
   window.localizedURL = (raw: string): string => localize(new URL(raw, location.href), locale).toString();
-  let dirty = false;
-  const markEdited = (event: Event): void => { const el = event.target; if (el instanceof Element && el.matches('input:not([type=hidden]):not([type=button]):not([type=submit]), textarea, select') && !el.closest('[data-language-switch]')) dirty = true; };
-  document.addEventListener('input', markEdited, true);
-  document.addEventListener('change', markEdited, true);
+  type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+  const saved = new WeakMap<Field, string>();
+  const fieldValue = (field: Field) => field.type === 'checkbox' ? String((field as HTMLInputElement).checked) : field.value;
+  window.acceptForm = form => {
+    form.querySelectorAll<Field>('input, textarea, select').forEach(field => saved.set(field, fieldValue(field)));
+  };
+  function hasChanges(): boolean {
+    // Only persistent editors participate. Filters, previews and immediate switches have no draft.
+    const fields = document.querySelectorAll<Field>(
+      'form[data-editor] :is(input, textarea, select), #viber-token, #viber-sender, #wizard form :is(input, select, textarea)'
+    );
+    return Array.from(fields).some(field => {
+      if (field.closest('dialog:not([open]), #claim[hidden], #wizard[hidden]')) return false;
+      if (field.type === 'password' || field.type === 'file') return Boolean(field.value);
+      if (saved.has(field)) return fieldValue(field) !== saved.get(field);
+      if (field.type === 'checkbox') {
+        const checkbox = field as HTMLInputElement;
+        return checkbox.checked !== checkbox.defaultChecked;
+      }
+      if (field.type === 'select-one') {
+        return Array.from((field as HTMLSelectElement).options).some(option => option.defaultSelected) ?
+          Array.from((field as HTMLSelectElement).options).some(option => option.defaultSelected !== option.selected) :
+          (field as HTMLSelectElement).selectedIndex > 0;
+      }
+      return field.value !== (field as HTMLInputElement).defaultValue;
+    });
+  }
   document.addEventListener('click', event => {
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
     if (!link) return;
@@ -189,16 +223,22 @@ interface Window {
     if (themeToggle) {
       const root = document.documentElement;
       const system = window.matchMedia('(prefers-color-scheme: dark)');
+      let followSystem = true;
+      try { followSystem = !localStorage.getItem('theme'); } catch (_) {}
       const isDark = () => root.hasAttribute('dark-mode') || (!root.hasAttribute('light-mode') && system.matches);
       const syncTheme = () => themeToggle.setAttribute('aria-pressed', String(isDark()));
       themeToggle.addEventListener('click', () => {
+        followSystem = false;
         const dark = !isDark();
         root.toggleAttribute('dark-mode', dark);
         root.toggleAttribute('light-mode', !dark);
         try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (_) {}
         syncTheme();
       });
-      system.addEventListener('change', syncTheme);
+      system.addEventListener('change', () => {
+        if (followSystem) root.toggleAttribute('dark-mode', system.matches);
+        syncTheme();
+      });
       syncTheme();
     }
 
@@ -216,9 +256,13 @@ interface Window {
       button.setAttribute('lang', value);
       button.setAttribute('aria-label', accessibleLabel);
       button.setAttribute('aria-pressed', String(value === locale));
-      button.addEventListener('click', () => {
+      button.addEventListener('click', async () => {
         if (value === locale) return;
-        if (dirty && !confirm(locale === 'ru' ? 'Есть несохранённые изменения. Сменить язык?' : 'Imate nesačuvane izmene. Promeniti jezik?')) return;
+        if (hasChanges()) {
+          const question = locale === 'ru' ? 'Есть несохранённые изменения. Сменить язык?' : 'Imate nesačuvane izmene. Promeniti jezik?';
+          const accepted = window.NewsAggregator ? await window.NewsAggregator.confirmAction(question) : confirm(question);
+          if (!accepted) return;
+        }
         let url = new URL(location.href);
         if (host.dataset.editionSwitch === 'true') {
           const target = value === 'ru' ? host.dataset.localeRu : host.dataset.localeSr;

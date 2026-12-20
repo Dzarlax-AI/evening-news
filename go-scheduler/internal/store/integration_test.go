@@ -148,6 +148,34 @@ func TestPostgresPersistenceAndFencing(t *testing.T) {
 	if _, err = db.Pool.Exec(ctx, `UPDATE `+db.schedules+` SET next_due_at=$2 WHERE schedule_key=$1`, "test:numeric", now.Add(-time.Second)); err != nil {
 		t.Fatal("could not prepare overdue schedule")
 	}
+	// A pre-upgrade schedule precedes both live schedules. Old outbox rows
+	// must neither consume the only slot nor win the next lease.
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO `+db.schedules+`
+        (schedule_key, revision, enabled, calendar, target_alias, operation, payload, next_due_at)
+        SELECT 'news:backup',1,true,calendar,'news-worker','backup','{}',next_due_at-interval '1 day'
+        FROM `+db.schedules+` WHERE schedule_key=$1`, importItem.Key); err != nil {
+		t.Fatal("could not seed retired schedule")
+	}
+	for _, status := range []string{"pending", "leased", "blocked"} {
+		id, err := newUUID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Pool.Exec(ctx, `INSERT INTO `+db.outbox+`
+            (occurrence_id,schedule_key,schedule_revision,scheduled_for,target_alias,operation,payload,status,available_at,lease_until)
+            VALUES ($1,$2,1,$3,'news-worker','backup','{}',$4,'-infinity',clock_timestamp()-interval '1 hour')`,
+			id, "news:"+status, due, status); err != nil {
+			t.Fatal("could not seed retired occurrence")
+		}
+		if status == "blocked" {
+			if _, err := db.RetryBlocked(ctx, id, now); !errors.Is(err, ErrOccurrenceNotRetryable) {
+				t.Fatal("retired occurrence was retryable")
+			}
+		}
+	}
+	if status, err := db.GetStatus(ctx); err != nil || status.PendingOutbox != 0 {
+		t.Fatal("retired occurrences counted as pending")
+	}
 	generated, err := db.GenerateDue(ctx, now, 100, 1)
 	if err != nil || generated != 1 {
 		t.Fatal("outbox capacity did not permit exactly one occurrence")
@@ -157,7 +185,7 @@ func TestPostgresPersistenceAndFencing(t *testing.T) {
 		t.Fatal("outbox cap advanced a due schedule without inserting its occurrence")
 	}
 	claimed, err := db.Claim(ctx, now, 10*time.Second, 1)
-	if err != nil || len(claimed) != 1 {
+	if err != nil || len(claimed) != 1 || claimed[0].Envelope.ScheduleKey != importItem.Key {
 		t.Fatal("could not claim generated occurrence")
 	}
 	if _, err := db.Pool.Exec(ctx, `UPDATE `+db.outbox+` SET lease_until=clock_timestamp()+interval '1 hour' WHERE occurrence_id=$1::uuid`, claimed[0].Envelope.OccurrenceID); err != nil {
@@ -227,6 +255,57 @@ func TestPostgresPersistenceAndFencing(t *testing.T) {
 	}
 	if !foundOrphan {
 		t.Fatal("schedule deletion removed or altered its occurrence inventory")
+	}
+
+	// A retired occurrence owns the unique open slot even after deletion.
+	targets["news-worker"] = model.Target{}
+	retired := model.Mutation{Target: "news-worker", Operation: "backup", Calendar: mutation.Calendar, Payload: map[string]any{}}
+	for _, key := range []string{"news:pending", "news:leased", "news:blocked"} {
+		saved, _, err := db.PutSchedule(ctx, key, retired, targets, now)
+		if err != nil || saved.Enabled || saved.NextDueAt != nil {
+			t.Fatal("disabled recovery failed")
+		}
+		replacement := mutation
+		replacement.ExpectedRevision = saved.Revision
+		if _, _, err := db.PutSchedule(ctx, key, replacement, targets, now); !errors.Is(err, ErrRetiredKey) {
+			t.Fatal("update reused a retired slot")
+		}
+		if err := db.DeleteSchedule(ctx, key, saved.Revision); err != nil {
+			t.Fatal("could not delete disabled definition")
+		}
+		if _, _, err := db.PutSchedule(ctx, key, mutation, targets, now); !errors.Is(err, ErrRetiredKey) {
+			t.Fatal("creation reused a retired slot")
+		}
+		item := importItem
+		item.Key = key
+		if _, err := db.Import(ctx, 4, []ImportItem{item}, targets, now); !errors.Is(err, ErrRetiredKey) {
+			t.Fatal("import reused a retired slot")
+		}
+		if _, err := db.GetSchedule(ctx, key); !errors.Is(err, ErrNotFound) {
+			t.Fatal("rejected replacement persisted")
+		}
+	}
+	if _, _, err := db.PutSchedule(ctx, "news:fresh", mutation, targets, now); err != nil {
+		t.Fatal("fresh key rejected")
+	}
+	// A previously repurposed key must be safe to turn off, but cannot
+	// become active again while the old occurrence holds its slot.
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO `+db.schedules+`
+		(schedule_key, revision, enabled, calendar, target_alias, operation, payload, next_due_at)
+		SELECT 'news:pending',1,true,calendar,target_alias,operation,payload,next_due_at
+		FROM `+db.schedules+` WHERE schedule_key='news:fresh'`); err != nil {
+		t.Fatal("could not simulate a previously repurposed key")
+	}
+	disable := mutation
+	disable.ExpectedRevision, disable.Enabled = 1, false
+	stopped, _, err := db.PutSchedule(ctx, "news:pending", disable, targets, now)
+	if err != nil || stopped.Enabled || stopped.NextDueAt != nil {
+		t.Fatal("could not disable repurposed definition")
+	}
+	enable := mutation
+	enable.ExpectedRevision = stopped.Revision
+	if _, _, err := db.PutSchedule(ctx, stopped.Key, enable, targets, now); !errors.Is(err, ErrRetiredKey) {
+		t.Fatal("repurposed key was reactivated")
 	}
 }
 

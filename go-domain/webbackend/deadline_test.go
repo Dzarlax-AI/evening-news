@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -78,7 +77,7 @@ func TestBoundaryStreamsBeforeDeadlineAndCancelsLateWrites(t *testing.T) {
 	})}
 	server := httptest.NewServer(b)
 	defer server.Close()
-	req, _ := http.NewRequest("GET", server.URL+"/internal/web/v1/backups/fixture", nil)
+	req, _ := http.NewRequest("GET", server.URL+"/internal/web/v1/system/info", nil)
 	req.Header.Set("Authorization", "Bearer fixture")
 	resp, err := server.Client().Do(req)
 	if err != nil || resp.StatusCode != 200 {
@@ -100,48 +99,14 @@ func TestBoundaryStreamsBeforeDeadlineAndCancelsLateWrites(t *testing.T) {
 	}
 }
 
-func TestBoundaryUploadDeadlineCleansStaging(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("TMPDIR", dir)
-	stopped := make(chan struct{})
-	b := Boundary{Token: "fixture", timeoutOverride: 40 * time.Millisecond, Next: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done(); close(stopped) })}
-	server := httptest.NewServer(b)
-	defer server.Close()
-	req, _ := http.NewRequest("POST", server.URL+"/internal/web/v1/backups/upload", strings.NewReader("synthetic"))
-	req.Header.Set("Authorization", "Bearer fixture")
-	resp, err := server.Client().Do(req)
-	if err != nil || resp.StatusCode != 504 {
-		t.Fatalf("upload timeout %v %v", resp, err)
-	}
-	_ = resp.Body.Close()
-	select {
-	case <-stopped:
-	case <-time.After(time.Second):
-		t.Fatal("upload handler not cancelled")
-	}
-	deadline := time.Now().Add(time.Second)
-	for {
-		files, err := os.ReadDir(dir)
-		if err == nil && len(files) == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("upload staging not removed")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
-func TestBoundaryTimeoutKeepsHandlerAndStagingTrackedUntilExit(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("TMPDIR", dir)
+func TestBoundaryTimeoutKeepsHandlerTrackedUntilExit(t *testing.T) {
 	release := make(chan struct{})
 	entered := make(chan struct{})
 	returned := make(chan struct{})
 	b := Boundary{Token: "fixture", timeoutOverride: 50 * time.Millisecond, Next: http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) { close(entered); <-release })}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { defer close(returned); b.ServeHTTP(w, r) }))
 	defer server.Close()
-	req, _ := http.NewRequest("POST", server.URL+"/internal/web/v1/backups/upload", strings.NewReader("synthetic"))
+	req, _ := http.NewRequest("POST", server.URL+"/internal/web/v1/categories/invalidate-cache", strings.NewReader("synthetic"))
 	req.Header.Set("Authorization", "Bearer fixture")
 	resp, err := server.Client().Do(req)
 	if err != nil || resp.StatusCode != 504 {
@@ -157,19 +122,10 @@ func TestBoundaryTimeoutKeepsHandlerAndStagingTrackedUntilExit(t *testing.T) {
 		t.Fatal("request tracker returned before handler exit")
 	default:
 	}
-	files, err := os.ReadDir(dir)
-	if err != nil || len(files) != 1 {
-		close(release)
-		t.Fatal("staging removed before handler exit")
-	}
 	close(release)
 	select {
 	case <-returned:
 	case <-time.After(time.Second):
 		t.Fatal("request did not finish")
-	}
-	files, err = os.ReadDir(dir)
-	if err != nil || len(files) != 0 {
-		t.Fatal("staging not cleaned after exit")
 	}
 }

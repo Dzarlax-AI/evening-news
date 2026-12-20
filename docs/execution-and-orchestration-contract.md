@@ -53,7 +53,6 @@ Payload JSON is canonicalized by sorted keys and compact separators for its 4096
 | `news_processing` | `schedule_id`, `scheduled_for`, `timeout_seconds` | `run_full_cycle`; fatal error raises. Does not send a digest. |
 | `news_digest` | schedule fields; `run_processing=true`, `send_telegram=true`; optional `timeout_seconds` | Processing step if enabled, then digest step if enabled. Delivery is considered possible unless `send_telegram` is explicitly false. |
 | `telegram_digest` | schedule fields; optional `timeout_seconds` | Digest step only; delivery possible. |
-| `backup` | schedule fields; optional `timeout_seconds` | Creates backup and returns byte count. |
 | `reprocess_failed` | schedule fields; `limit=20` at executor dispatch (validator only validates supplied limit `1..100`); `dry_run=false`; optional `timeout_seconds` | Calls due retry processing with limit/dry-run. |
 | `article_reprocess` | `article_ids` required, 1..100 distinct positive exact integers; sorted on normalization; `force=true`; `reextract_media=false` | Optionally refreshes each selected article's media (per-item exceptions logged and ignored except stale fence), then selected article processing with `reset=false`, preserve completed stages. |
 | `summaries_generate` | no fields | Generates today's per-category daily summaries. |
@@ -63,7 +62,7 @@ Payload JSON is canonicalized by sorted keys and compact separators for its 4096
 
 ## Current timeout precedence
 
-Default seconds by kind: `telegram_digest=600`; `news_processing=3600`; `news_digest=3600`; `backup=1800`; `reprocess_failed=1800`; `article_reprocess=3600`; `summaries_generate=3600`; `source_test=300`.
+Default seconds by kind: `telegram_digest=600`; `news_processing=3600`; `news_digest=3600`; `reprocess_failed=1800`; `article_reprocess=3600`; `summaries_generate=3600`; `source_test=300`.
 
 For schedule-key jobs only, a valid payload `timeout_seconds` takes precedence and is capped at 86400. Otherwise, if payload has `schedule_id`, the persisted schedule `task_config.timeout_seconds` is coerced with `int`; positive values override default and are capped at 86400; missing, invalid, zero, or negative values leave the default. The job runner applies the immutable deadline as a second cap: actual wait is `min(configured_timeout, deadline-now)` and nonpositive remainder times out immediately. At present the executor asks this Python method for the configured policy before running.
 
@@ -73,7 +72,7 @@ The durable result is a content-free projection, JSON encoded compactly and capp
 
 - Accepted statuses: `success`, `warning`, `deferred`, `dry_run`, `completed`, `rejected`, `exhausted`, `retry_wait`, `incomplete`, `settled`, `busy`.
 - Recognized boolean fields: `success`, `settled`, `retryable`, `dry_run`, `connection_ok`.
-- Recognized nonnegative finite metrics, clamped to 1,000,000,000: `articles_fetched`, `articles_processed`, `articles_summarized`, `articles_categorized`, `articles_requeued`, `articles_rejected`, `articles_retrying`, `articles_exhausted`, `total_candidates`, `found_candidates`, `processed`, `improved`, `summaries_generated`, `parts_sent`, `errors_count`, `duration_seconds`, `backup_bytes`, `requeued_count`.
+- Recognized nonnegative finite metrics, clamped to 1,000,000,000: `articles_fetched`, `articles_processed`, `articles_summarized`, `articles_categorized`, `articles_requeued`, `articles_rejected`, `articles_retrying`, `articles_exhausted`, `total_candidates`, `found_candidates`, `processed`, `improved`, `summaries_generated`, `parts_sent`, `errors_count`, `duration_seconds`, `requeued_count`.
 - `errors` list is reduced to `errors_count`; count is capped at 1,000,000,000. Errors or `error`/`fatal_error` turn absent/`success` status into `warning`; an explicit non-success recognized status is preserved. NaN/infinity/bool metrics are omitted.
 - Source test derives `connection_ok` from truthiness of `success`; false forces warning and the executor stores a failed receipt.
 - For `reprocess_failed`, `dry_run` output reflects whether input status was exactly `dry_run`.
@@ -90,7 +89,7 @@ Digest work is separate. `news_digest` can run processing then `send_telegram_di
 
 ## Proposed Go/domain contract (new; not current behavior)
 
-The new private Python leaf API should expose a finite, versioned set of typed operations (for example summary existence/generation, digest preparation, digest delivery, backup, and explicitly retained operational policy). It must not accept arbitrary Python method names, SQL, or URLs. Each operation request carries a version, operation discriminator, typed bounded input, input fingerprint, and the expanded execution fence:
+The new private Python leaf API should expose a finite, versioned set of typed operations (for example summary existence/generation, digest preparation, digest delivery, and explicitly retained operational policy). It must not accept arbitrary Python method names, SQL, or URLs. Each operation request carries a version, operation discriminator, typed bounded input, input fingerprint, and the expanded execution fence:
 
 ```json
 {
@@ -126,7 +125,7 @@ The new domain service status contains its process UUID (`domain_instance_id`), 
 
 The deterministic operation ID uses SHA-256 of the UTF-8 namespace `evening-news-domain-operation-v1\x00` followed by the compact JSON array `[job_id, attempt_as_string, operation, logical_id]`. Its first 16 bytes receive UUID version-5 and RFC variant bits. This is a project-specific algorithm, not the standard UUIDv5 hash algorithm. It deliberately excludes the input fingerprint so that changed input under the same operation identity conflicts. A shared test vector fixes this encoding. Expanded child envelopes use the persisted deadline in UTC at PostgreSQL microsecond precision; only the original six-field admission digest retains the caller's deadline spelling.
 
-Finite operations: `summary_status` (read count), `summaries_generate` (existing AI summary transaction), `digest_prepare` (existing formatter, no AI or sending), `digest_publish` (one prepared digest, no generation), `media_refresh` (selected article only), `media_persist` (bounded copy of expiring Telegram CDN images into `media_assets`; admitted only for `news_processing`/`news_digest`, called best-effort after `stats_publish` in each full cycle), `source_test` (job source only), `backup` (existing backup operation), and `stats_publish` (safe aggregate stats). Preparation can return an opaque bounded token owned by that domain instance; publishing binds the token to the same job/attempt. Cached operation results are bounded and attempt/deadline scoped. A duplicate with different input is a conflict; if a delivery POST might have arrived, its status must be reconciled or classified unknown, never blindly replayed. Domain calls occur outside database transactions.
+Finite operations: `summary_status` (read count), `summaries_generate` (existing AI summary transaction), `digest_prepare` (existing formatter, no AI or sending), `digest_publish` (one prepared digest, no generation), `media_refresh` (selected article only), `media_persist` (bounded copy of expiring Telegram CDN images into `media_assets`; admitted only for `news_processing`/`news_digest`, called best-effort after `stats_publish` in each full cycle), `source_test` (job source only), and `stats_publish` (safe aggregate stats). Preparation can return an opaque bounded token owned by that domain instance; publishing binds the token to the same job/attempt. Cached operation results are bounded and attempt/deadline scoped. A duplicate with different input is a conflict; if a delivery POST might have arrived, its status must be reconciled or classified unknown, never blindly replayed. Domain calls occur outside database transactions.
 
 Full-cycle stats round `duration_seconds` to millisecond precision before hashing and sending. This matches receipt precision and avoids different Go/Python exponent spellings for tiny fractions in the input fingerprint. Counts are bounded integers. The client validates every receipt identity and fingerprint after both an ordinary POST response and a lost-acknowledgement GET reconciliation.
 

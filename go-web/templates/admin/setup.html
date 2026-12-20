@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru" light-mode>
+<html lang="ru">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Настройка Evening News</title>
@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="{{asset "css/main.css"}}">
 <link rel="stylesheet" href="{{asset "css/onboarding.css"}}">
 <script src="{{asset "js/locale.js"}}"></script>
+<script>(function(){var s=null;try{s=localStorage.getItem('theme')}catch(e){}var d=document.documentElement;if(s==='dark'||(!s&&window.matchMedia('(prefers-color-scheme: dark)').matches))d.setAttribute('dark-mode','');else if(s==='light')d.setAttribute('light-mode','')})();</script>
 </head>
 <body class="onboarding">
 <header class="setup-header"><a class="setup-brand" href="/">Evening News<span>ВАША НОВОСТНАЯ ЛЕНТА</span></a><span data-language-switch></span><a class="back-link" href="/">На сайт <span aria-hidden="true">↗</span></a></header>
@@ -16,7 +17,7 @@
 <section id="claim" class="setup-card claim-card" hidden>
 <p class="eyebrow">ДОСТУП К УПРАВЛЕНИЮ</p><h2>Создайте администратора</h2>
 <p class="section-description">Одноразовый токен подтверждает, что это ваша установка. Он действует 15 минут.</p>
-<form id="claim-form">
+<form data-editor id="claim-form">
 <label>Токен установки<input name="token" type="password" autocomplete="off" placeholder="Токен из локального установщика" required></label>
 <div class="field-grid"><label>Имя администратора<input name="username" autocomplete="username" placeholder="Например, alexey" required maxlength="128"></label><label>Пароль<input name="password" type="password" autocomplete="new-password" placeholder="Не менее 12 символов" minlength="12" required></label></div>
 <button class="button-primary">Создать администратора <span aria-hidden="true">→</span></button>

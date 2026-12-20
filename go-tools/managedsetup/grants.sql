@@ -191,13 +191,6 @@ GRANT UPDATE (usage_count, last_used) ON news.category_mapping TO news_processin
 GRANT SELECT, INSERT, UPDATE, DELETE ON news.article_categories TO news_processing_runtime;
 GRANT USAGE, SELECT ON SEQUENCE news.article_categories_id_seq TO news_processing_runtime;
 
--- Read sequence state for the managed application's database-only backup;
--- USAGE remains limited to sequences the domain actually inserts into.
-GRANT SELECT ON SEQUENCE news.sources_id_seq, news.categories_id_seq,
- news.category_mapping_id_seq, news.daily_summaries_id_seq, news.domain_stability_id_seq,
- news.schedule_settings_id_seq, news.articles_id_seq, news.article_categories_id_seq,
- news.background_jobs_queue_position_seq TO news_domain_runtime;
-
 GRANT SELECT ON news.article_feed_duplicate_predecessors TO news_web_runtime;
 
 -- Locale data uses the same ownership boundary as articles and categories.

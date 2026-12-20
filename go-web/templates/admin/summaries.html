@@ -1,319 +1,362 @@
-{{define "page-title"}}Дневные сводки - Evening News v2{{end}}
-
-
-
+{{define "page-title"}}Выпуски{{end}}
 {{define "content"}}
-<div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1rem;flex-wrap:wrap;">
-    <h1 style="margin:0;">Сводки</h1>
-    <div style="display:flex;gap:8px;align-items:center;">
-        <select id="category-filter" class="sum-select" onchange="loadSummaries()">
-            <option value="">Все категории</option>
-        </select>
-        <input type="date" id="date-filter" class="sum-select" onchange="loadSummaries(); loadEditorialStatus()">
-        <button class="btn btn--secondary" type="button" id="generate-summaries-button" onclick="generateDailySummaries()">Сформировать сегодняшний выпуск</button>
+<header class="admin-page-header">
+    <h1>Выпуски</h1>
+    <div class="actions" id="edition-actions" data-managed="{{.Managed}}">
+        <button type="button" class="btn btn--secondary" id="generate-summaries-button">Сформировать сегодняшний выпуск</button>
+        <button type="button" class="btn btn--primary" id="send-digest-button">Отправить дайджест</button>
     </div>
-</div>
-<p class="sum-help">Генерация запускает существующую задачу для текущей даты. Проверяйте готовый выпуск по выбранной дате.</p>
+</header>
+<p class="muted">Формируем и отправляем выпуск за сегодня по UTC. Дата ниже меняет только просмотр.</p>
+<p id="editorial-generation-state" role="status"></p>
+<p id="delivery-state" role="status"></p>
 
 <section class="sum-editorial-status" data-state="loading" aria-labelledby="editorial-status-heading">
-    <div>
+    <div class="toolbar">
         <h2 id="editorial-status-heading">Редакционный выпуск</h2>
-        <p id="editorial-status-message" role="status" aria-live="polite">Проверяем выпуск за сегодня…</p>
+        <label>Дата выпуска <input type="date" id="date-filter"></label>
     </div>
-    <a id="editorial-preview-link" class="sum-preview-link" href="#" hidden>Открыть готовый выпуск</a>
+    <div class="actions">
+        <p id="editorial-status-message" class="state" role="status">Проверяем выпуск за сегодня…</p>
+        <button id="editorial-retry" type="button" class="btn btn--ghost" hidden>Повторить</button>
+        <a id="editorial-preview-link" hidden>Открыть готовый выпуск</a>
+    </div>
 </section>
-<p id="editorial-generation-state" class="sum-generation-state" role="status" aria-live="polite"></p>
-
-<div id="summaries-container">
-    <div style="text-align:center;padding:3rem;color:var(--text-muted);">Загрузка...</div>
-</div>
-
-<div id="load-more" style="display:none;text-align:center;padding:1rem;">
-    <button class="btn btn--secondary" onclick="loadMore()">Загрузить ещё</button>
-</div>
-
-<style>
-.sum-select { padding:6px 10px; border:1px solid var(--border,#ddd); border-radius:5px; font-size:.85rem; background:var(--surface,#fff); color:var(--text-color); }
-.sum-date-group { margin-bottom:1.5rem; }
-.sum-date-header { font-size:.85rem; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:.5px; padding-bottom:.4rem; border-bottom:1px solid var(--border,#e1e5e9); margin-bottom:.75rem; }
-.sum-card { background:var(--surface,#fff); border:1px solid var(--border,#e1e5e9); border-radius:8px; margin-bottom:8px; overflow:hidden; }
-.sum-card-header { display:flex; align-items:center; gap:.75rem; padding:.75rem 1rem; cursor:pointer; user-select:none; }
-.sum-card-header:hover { background:var(--surface-hover,#f8f9fa); }
-.sum-card-arrow { font-size:.7rem; color:var(--text-muted); transition:transform .2s; flex-shrink:0; }
-.sum-card.open .sum-card-arrow { transform:rotate(90deg); }
-.sum-cat-badge { font-size:.7rem; font-weight:600; padding:2px 8px; border-radius:10px; color:#fff; flex-shrink:0; }
-.sum-card-title { flex:1; font-size:.9rem; font-weight:500; color:var(--text-color); }
-.sum-card-meta { font-size:.75rem; color:var(--text-muted); white-space:nowrap; }
-.sum-card-body { display:none; padding:0 1rem 1rem; }
-.sum-card.open .sum-card-body { display:block; }
-.sum-card-text { font-size:.9rem; line-height:1.65; color:var(--text-color); white-space:pre-wrap; word-wrap:break-word; }
-.sum-card-actions { display:flex; gap:.5rem; margin-top:.75rem; }
-.sum-copy-btn { padding:4px 10px; border:1px solid var(--border,#ddd); border-radius:5px; background:var(--surface,#fff); color:var(--text-muted); font-size:.75rem; cursor:pointer; }
-.sum-copy-btn:hover { background:var(--surface-hover,#f8f9fa); }
-.sum-help { margin:-.5rem 0 1rem; color:var(--text-muted); font-size:.85rem; }
-.sum-date-heading { display:flex; justify-content:space-between; align-items:baseline; gap:1rem; }
-.sum-preview-link { color:var(--text-color); font-size:.8rem; font-weight:500; text-transform:none; letter-spacing:0; text-decoration:underline; text-underline-offset:.2em; white-space:nowrap; }
-.sum-preview-link:hover { color:var(--primary-color); }
-.sum-editorial-status { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin:0 0 1.25rem; padding:1rem 1.1rem; border:1px solid var(--border,#ddd); border-radius:8px; background:var(--surface,#fff); }
-.sum-editorial-status h2 { margin:0 0 .3rem; color:var(--text-color); font-family:var(--font-serif,Georgia,serif); font-size:1.1rem; font-weight:500; }
-.sum-editorial-status p,.sum-generation-state { margin:0; color:var(--text-muted); font-size:.85rem; line-height:1.5; }
-.sum-editorial-status[data-state="ready"] { border-color:var(--good,#16803c); }
-.sum-editorial-status[data-state="error"] { border-color:var(--danger,#b91c1c); }
-.sum-generation-state[data-state="failed"] { color:var(--danger,#b91c1c); }
-.sum-generation-state[data-state="ready"] { color:var(--good,#16803c); }
-.sum-preview-link[hidden] { display:none; }
-@media (max-width:680px) {
-    .sum-select { min-height:40px; }
-    #generate-summaries-button { min-height:40px; }
-    .sum-date-heading { align-items:flex-start; flex-direction:column; gap:.35rem; }
-    .sum-editorial-status { align-items:flex-start; flex-direction:column; }
-}
-</style>
+<section aria-labelledby="archive-heading">
+    <div class="toolbar">
+        <h2 id="archive-heading">Архив тематических сводок</h2>
+        <label>Категория
+            <select id="category-filter"><option value="">Все категории</option></select>
+        </label>
+    </div>
+    <div id="category-error" role="status"></div>
+    <div id="summaries-container"></div>
+    <div id="archive-status" role="status"></div>
+    <button class="btn btn--secondary" type="button" id="load-more" hidden>Загрузить ещё</button>
+</section>
 
 <script>
-let offset = 0;
-let allSummaries = [];
-const catColors = {};
+const editionNode = id => document.getElementById(id);
+const editionLocale = document.documentElement.lang === 'sr-Latn' ? 'sr-Latn' : 'ru';
 
-document.addEventListener('DOMContentLoaded', async () => {
-    if (document.documentElement.lang === 'sr-Latn') {
-        document.getElementById('category-filter').hidden = true;
-        document.getElementById('summaries-container').innerHTML = '<a href="/admin/summaries?locale=ru">Otvori arhivu na ruskom</a>';
-    } else { await loadCategories(); await loadSummaries(); }
-    await loadEditorialStatus();
+document.addEventListener('DOMContentLoaded', () => {
+    editionNode('generate-summaries-button').addEventListener('click', generateDailySummaries);
+    editionNode('send-digest-button').addEventListener('click', sendDigest);
+    editionNode('date-filter').addEventListener('change', () => {
+        archiveDate = editionNode('date-filter').value;
+        loadEditorialStatus();
+        loadSummaries();
+    });
+    editionNode('editorial-retry').addEventListener('click', () => loadEditorialStatus());
+    editionNode('category-filter').addEventListener('change', () => loadSummaries());
+    editionNode('load-more').addEventListener('click', () => loadSummaries(false));
+    loadEditorialStatus();
+    loadCategories();
+    loadSummaries();
 });
 
 async function loadCategories() {
+    const select = editionNode('category-filter');
+    const error = editionNode('category-error');
+    select.disabled = true;
+    error.replaceChildren();
     try {
-        const r = await fetch('/api/v1/summaries/categories');
-        if (!r.ok) return;
-        const data = await r.json();
-        const sel = document.getElementById('category-filter');
-        (data.categories || []).forEach(c => {
-            const opt = document.createElement('option');
-            opt.value = c.category;
-            opt.textContent = `${c.category} (${c.summaries_count})`;
-            sel.appendChild(opt);
-        });
-
-        // Also load category colors
-        try {
-            const cr = await fetch('/api/v1/categories/');
-            if (cr.ok) {
-                const cd = await cr.json();
-                (cd.categories || []).forEach(c => { catColors[c.category || c.name] = c.color; });
-            }
-        } catch(e) {}
-    } catch(e) { console.error('loadCategories:', e); }
-}
-
-async function loadSummaries(reset = true) {
-    if (document.documentElement.lang === 'sr-Latn') return;
-    if (reset) { offset = 0; allSummaries = []; }
-    const cat = document.getElementById('category-filter').value;
-    const date = document.getElementById('date-filter').value;
-    let url = `/api/v1/summaries/daily?limit=30&offset=${offset}`;
-    if (cat) url += `&category=${encodeURIComponent(cat)}`;
-    if (date) url += `&date=${date}`;
-
-    try {
-        const r = await fetch(url);
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const data = await r.json();
-        const items = data.summaries || [];
-        allSummaries = reset ? items : allSummaries.concat(items);
-        render();
-        document.getElementById('load-more').style.display = items.length >= 30 ? '' : 'none';
-        offset += items.length;
-    } catch(e) {
-        document.getElementById('summaries-container').innerHTML =
-            `<div style="text-align:center;padding:3rem;color:var(--error-color);">Ошибка: ${window.presentError(e)}</div>`;
+        const data = await window.NewsAggregator.apiRequest('/api/v1/summaries/categories');
+        if (!Array.isArray(data.categories)) throw new Error();
+        for (const item of data.categories) {
+            select.add(new Option(item.category + ' (' + item.summaries_count + ')', item.category));
+        }
+        select.disabled = false;
+    } catch {
+        window.NewsAggregator.loadError(error, loadCategories);
     }
 }
 
-function loadMore() { loadSummaries(false); }
+// The initial editorial preview should not limit the archive to one day.
+let archiveDate = '';
+let archiveRequest = 0;
+let archiveOffset = 0;
+async function loadSummaries(reset = true) {
+    const button = editionNode('load-more');
+    if (!reset && button.disabled) return;
+    const requestID = ++archiveRequest;
+    const container = editionNode('summaries-container');
+    const status = editionNode('archive-status');
+    button.disabled = true;
+    button.hidden = true;
+    status.textContent = 'Загрузка…';
+    if (reset) {
+        archiveOffset = 0;
+        container.replaceChildren();
+    }
+    const category = editionNode('category-filter').value;
+    const date = archiveDate;
+    let url = '/api/v1/summaries/daily?limit=30&offset=' + archiveOffset;
+    if (category) url += '&category=' + encodeURIComponent(category);
+    if (date) url += '&date=' + encodeURIComponent(date);
+    try {
+        const data = await window.NewsAggregator.apiRequest(url);
+        if (requestID !== archiveRequest) return;
+        if (!Array.isArray(data.summaries)) throw new Error();
+        container.append(...data.summaries.map(summaryRow));
+        archiveOffset += data.summaries.length;
+        status.textContent = archiveOffset ? '' : 'Сводок нет.';
+        button.hidden = data.summaries.length < 30;
+    } catch {
+        if (requestID === archiveRequest) window.NewsAggregator.loadError(status, () => loadSummaries(reset));
+    } finally {
+        if (requestID === archiveRequest) button.disabled = false;
+    }
+}
+
+function summaryRow(item) {
+    const {el, button} = window.NewsAggregator;
+    const row = el('details', '', 'archive-row');
+    const title = el('summary', (validEditionDate(item.date) ? formatDate(item.date) + ' · ' : '') + item.category + ' · ' + russianCount(item.articles_count, 'материал', 'материала', 'материалов'));
+    const copy = button('Копировать', async () => {
+        try {
+            await navigator.clipboard.writeText(item.summary_text);
+            copy.textContent = 'Скопировано';
+        } catch {
+            copy.textContent = 'Ошибка';
+        }
+        setTimeout(() => { copy.textContent = 'Копировать'; }, 2000);
+    }, 'btn btn--ghost');
+    const actions = el('div', '', 'actions');
+    if (validEditionDate(item.date)) {
+        const digest = el('a', 'Открыть выпуск на русском');
+        digest.href = '/digest/' + item.date + '?locale=ru';
+        actions.append(digest);
+    }
+    actions.append(copy);
+    row.append(title, el('p', item.summary_text), actions);
+    return row;
+}
 
 let editorialStatusRequest = 0;
 function currentUTCDate(now = new Date()) {
     return now.toISOString().slice(0, 10);
 }
 
+function validEditionDate(date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    const parsed = new Date(date + 'T00:00:00Z');
+    return Number.isFinite(parsed.getTime()) && currentUTCDate(parsed) === date;
+}
+
+function formatDate(date) {
+    if (!validEditionDate(date)) return '—';
+    return new Date(date + 'T00:00:00Z').toLocaleDateString(editionLocale, {
+        day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
+    });
+}
+
+function russianCount(count, one, few, many) {
+    return count + ' ' + window.serbianCountForm(count, one, few, many);
+}
+
 async function loadEditorialStatus(dateOverride = '') {
-    const date = dateOverride || document.getElementById('date-filter').value || currentUTCDate();
+    const date = dateOverride || editionNode('date-filter').value || currentUTCDate();
+    editionNode('date-filter').value = date;
     const requestID = ++editorialStatusRequest;
     const section = document.querySelector('.sum-editorial-status');
-    const message = document.getElementById('editorial-status-message');
-    const link = document.getElementById('editorial-preview-link');
+    const message = editionNode('editorial-status-message');
+    const link = editionNode('editorial-preview-link');
+    const retry = editionNode('editorial-retry');
     section.dataset.state = 'loading';
-    message.textContent = `Проверяем выпуск за ${formatDate(date)}…`;
+    message.textContent = 'Проверяем выпуск за ' + formatDate(date) + '…';
+    retry.hidden = true;
     link.hidden = true;
     link.removeAttribute('href');
 
     try {
-        const locale = document.documentElement.lang === 'sr-Latn' ? 'sr-Latn' : 'ru';
-        const response = await fetch(`/api/v1/summaries/editorial-status?date=${encodeURIComponent(date)}&locale=${encodeURIComponent(locale)}`, {credentials: 'same-origin'});
-        const data = await readApiResponse(response);
-        if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+        const response = await fetch('/api/v1/summaries/editorial-status?date=' + encodeURIComponent(date) + '&locale=' + editionLocale);
+        const data = await window.NewsAggregator.readApiResponse(response);
         if (requestID !== editorialStatusRequest) return null;
+        if (!response.ok || data.date !== date || data.locale !== editionLocale || typeof data.ready !== 'boolean') throw new Error();
         if (!data.ready) {
             section.dataset.state = 'missing';
-            message.textContent = `Готового редакционного выпуска за ${formatDate(date)} пока нет.`;
+            message.textContent = 'Готового редакционного выпуска за ' + formatDate(date) + ' пока нет.';
             return data;
         }
-        if (data.date !== date || data.locale !== locale || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.edition_id || '') || !data.preview_url) {
-            throw new Error('Некорректные метаданные готового выпуска');
-        }
+        const preview = new URL(data.preview_url, location.href);
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.edition_id || '') ||
+            preview.origin !== location.origin || preview.searchParams.get('edition') !== data.edition_id ||
+            !['/digest/' + date, '/sr/digest/' + date].includes(preview.pathname)) throw new Error();
         section.dataset.state = 'ready';
-        message.textContent = `Готово: ${russianCount(data.main_count || 0, 'главный сюжет', 'главных сюжета', 'главных сюжетов')} · ${document.documentElement.lang === 'sr-Latn' ? `${data.brief_count || 0} ${window.serbianCountForm(data.brief_count || 0, 'kratka vest', 'kratke vesti', 'kratkih vesti')}` : russianCount(data.brief_count || 0, 'короткий', 'коротких', 'коротких')} · ${russianCount(data.article_count || 0, 'материал', 'материала', 'материалов')}`;
+        message.textContent = [
+            formatDate(date),
+            russianCount(data.main_count, 'главный сюжет', 'главных сюжета', 'главных сюжетов'),
+            russianCount(data.brief_count, 'короткая новость', 'короткие новости', 'коротких новостей'),
+            russianCount(data.article_count, 'материал', 'материала', 'материалов'),
+        ].join(' · ');
         link.href = data.preview_url;
         link.hidden = false;
         return data;
-    } catch (error) {
+    } catch {
         if (requestID !== editorialStatusRequest) return null;
         section.dataset.state = 'error';
-        message.textContent = 'Не удалось проверить редакционный выпуск. Попробуйте ещё раз.';
+        message.textContent = 'Не удалось проверить редакционный выпуск.';
+        retry.hidden = false;
         return null;
     }
 }
 
-function russianCount(count, one, few, many) {
-    const value = Number(count) || 0;
-    const mod100 = value % 100;
-    const last = value % 10;
-    const form = mod100 >= 11 && mod100 <= 14 ? many : last === 1 ? one : last >= 2 && last <= 4 ? few : many;
-    return `${value} ${form}`;
+let editionPending = false;
+function setEditionBusy(busy) {
+    editionPending = busy;
+    editionNode('generate-summaries-button').disabled = busy;
+    editionNode('send-digest-button').disabled = busy;
 }
 
-function render() {
-    const container = document.getElementById('summaries-container');
-    if (!allSummaries.length) {
-        container.innerHTML = '<div style="text-align:center;padding:2rem;color:var(--text-muted);">Архивных тематических сводок нет. Готовые редакционные выпуски проверяйте по выбранной дате выше.</div>';
-        return;
+async function confirmEdition(prompt) {
+    for (;;) {
+        const today = currentUTCDate();
+        if (!await window.NewsAggregator.confirmAction(prompt(today) + ' Дата определяется при запуске задания по UTC.')) return false;
+        if (today === currentUTCDate()) return true;
     }
+}
 
-    // Group by date
-    const groups = {};
-    allSummaries.forEach(s => {
-        const d = s.date ? s.date.split('T')[0] : 'unknown';
-        if (!groups[d]) groups[d] = [];
-        groups[d].push(s);
-    });
-
-    // Sort dates descending
-    const sortedDates = Object.keys(groups).sort((a, b) => b.localeCompare(a));
-
-    container.innerHTML = sortedDates.map(date => {
-        const dateLabel = formatDate(date);
-        const cards = groups[date].map(s => {
-            const color = catColors[s.category] || '#6c757d';
-            const preview = s.summary_text.length > 120 ? s.summary_text.substring(0, 120) + '...' : s.summary_text;
-            return `
-            <div class="sum-card" id="sum-${s.id}">
-                <div class="sum-card-header" onclick="toggleCard(${s.id})">
-                    <span class="sum-card-arrow">&#9654;</span>
-                    <span class="sum-cat-badge" style="background:${color};">${esc(s.category)}</span>
-                    <span class="sum-card-title">${esc(preview)}</span>
-                    <span class="sum-card-meta">${s.articles_count} ст.</span>
-                </div>
-                <div class="sum-card-body">
-                    <div class="sum-card-text">${esc(s.summary_text)}</div>
-                    <div class="sum-card-actions">
-                        <button class="sum-copy-btn" onclick="copyText(${s.id}, this)">Копировать</button>
-                    </div>
-                </div>
-            </div>`;
-        }).join('');
-
-        const preview = /^\d{4}-\d{2}-\d{2}$/.test(date)
-            ? `<a class="sum-preview-link" href="/digest/${date}">Открыть выпуск</a>`
-            : '';
-        return `<div class="sum-date-group"><div class="sum-date-header sum-date-heading"><span>${dateLabel}</span>${preview}</div>${cards}</div>`;
-    }).join('');
+function executionDay(job) {
+    // Manual jobs expose UTC timestamps but no authoritative edition date.
+    const start = job.started_at?.slice(0, 10);
+    const end = job.finished_at?.slice(0, 10);
+    const date = validEditionDate(start) ? start : validEditionDate(end) ? end : currentUTCDate();
+    return {date, ambiguous: validEditionDate(end) && date !== end};
 }
 
 async function generateDailySummaries() {
-    const button = document.getElementById('generate-summaries-button');
-    const generationState = document.getElementById('editorial-generation-state');
-    const today = currentUTCDate();
-    button.disabled = true;
-    generationState.dataset.state = 'pending';
-    generationState.textContent = 'Задача генерации для сегодняшней даты запускается…';
+    if (editionPending) return;
+    const state = editionNode('editorial-generation-state');
+    editionPending = true;
     try {
+        const languages = editionNode('edition-actions').dataset.managed === 'true' ? 'RU + SR (если включён)' : 'RU';
+        const prompt = today => 'Сформировать выпуск за ' + today + ' UTC · ' + languages + '? Запросы к AI могут стоить денег.';
+        if (!await confirmEdition(prompt)) return;
+        setEditionBusy(true);
+        state.dataset.state = 'pending';
+        state.textContent = 'Начинаем генерацию…';
         const response = await window.NewsAggregator.apiRequest('/api/v1/summaries/generate', {
             method: 'POST',
             onJobUpdate: job => {
-                if (job.status === 'queued' || job.status === 'interrupted') {
-                    generationState.dataset.state = 'pending';
-                    generationState.textContent = 'Задача генерации поставлена в очередь.';
-                } else if (job.status === 'running') {
-                    generationState.dataset.state = 'pending';
-                    generationState.textContent = 'Задача генерации выполняется…';
-                } else if (job.status === 'failed' || job.status === 'delivery_unknown') {
-                    generationState.dataset.state = 'failed';
-                    generationState.textContent = 'Генерация не завершилась успешно. Готовый выпуск не подтверждён.';
-                }
-            }
+                if (job.status === 'queued') state.textContent = 'Задача генерации поставлена в очередь.';
+                if (job.status === 'interrupted') state.textContent = 'Ожидает восстановления…';
+                if (job.status === 'running') state.textContent = 'Задача генерации выполняется…';
+            },
         });
         if (response.status === 'queued' || response.status === 'running' || response.left_while_running) {
-            generationState.dataset.state = 'pending';
-            generationState.textContent = 'Задача ещё выполняется. Готовый выпуск появится после её завершения.';
+            state.textContent = 'Задача ещё выполняется. Готовый выпуск появится после её завершения.';
             return;
         }
         if (!response.success) {
-            generationState.dataset.state = 'failed';
-            generationState.textContent = 'Генерация не завершилась успешно. Готовый выпуск не подтверждён.';
-            window.NewsAggregator.showNotification(window.presentMessage(response.message, response.error_code) || 'Не удалось завершить генерацию сводок', 'error');
+            state.dataset.state = 'failed';
+            state.textContent = 'Генерация не завершилась успешно. Готовый выпуск не подтверждён.';
             return;
         }
-        document.getElementById('date-filter').value = today;
-        await loadSummaries();
-        const status = await loadEditorialStatus(today);
-        if (status && status.ready) {
-            generationState.dataset.state = 'ready';
-            generationState.textContent = 'Выпуск готов на сайте и доступен по закреплённой ссылке выше.';
-            window.NewsAggregator.showNotification('Редакционный выпуск готов', 'success');
-        } else {
-            generationState.dataset.state = 'pending';
-            generationState.textContent = 'Задача завершилась, но готовый редакционный выпуск пока не найден.';
+        const {date, ambiguous} = executionDay(response);
+        archiveDate = date;
+        loadSummaries();
+        const status = await loadEditorialStatus(date);
+        if (ambiguous) {
+            state.textContent = 'Во время задания сменилась дата UTC. Проверьте выпуски за обе даты.';
+            return;
         }
-    } catch (error) {
-        generationState.dataset.state = 'failed';
-        generationState.textContent = 'Генерация не завершилась успешно. Готовый выпуск не подтверждён.';
-        window.NewsAggregator.showNotification(window.presentError(error) || 'Ошибка генерации сводок', 'error');
+        state.dataset.state = status?.ready ? 'ready' : 'pending';
+        state.textContent = status?.ready ? 'Редакционный выпуск готов' : 'Задача завершилась, но готовый редакционный выпуск пока не найден.';
+    } catch {
+        state.dataset.state = 'failed';
+        state.textContent = 'Результат генерации неизвестен. Перед повтором проверьте выпуск.';
     } finally {
-        button.disabled = false;
+        setEditionBusy(false);
     }
 }
 
-function toggleCard(id) {
-    const card = document.getElementById('sum-' + id);
-    if (card) card.classList.toggle('open');
+async function digestChannels() {
+    const {apiRequest} = window.NewsAggregator;
+    if (editionNode('edition-actions').dataset.managed !== 'true') {
+        const telegram = await apiRequest('/api/v1/telegram/settings');
+        if (typeof telegram.token_configured !== 'boolean') throw new Error();
+        return telegram.token_configured && telegram.chat_id ? ['Telegram RU · ' + telegram.chat_id] : [];
+    }
+    const [ops, telegram, viber, readiness] = await Promise.all(['operational', 'telegram', 'viber', 'readiness'].map(
+        key => apiRequest('/api/v1/configuration/' + key)
+    ));
+    if (typeof ops.delivery_enabled !== 'boolean' || typeof ops.serbian_enabled !== 'boolean' ||
+        typeof telegram.serbian_delivery_enabled !== 'boolean' || typeof viber.delivery_enabled !== 'boolean' ||
+        typeof readiness.telegram_configured !== 'boolean' || typeof readiness.viber_configured !== 'boolean') throw new Error();
+    const channels = [];
+    if (!ops.delivery_enabled || (!readiness.telegram_configured && !readiness.viber_configured)) return channels;
+    // Readiness gates the job as a whole. Its publication step can bind
+    // Viber before Telegram validation, so name every configured destination.
+    if (telegram.chat_id) {
+        channels.push('Telegram RU · ' + telegram.chat_id);
+        if (ops.serbian_enabled && telegram.serbian_delivery_enabled && telegram.serbian_chat_id) {
+            channels.push('Telegram SR · ' + telegram.serbian_chat_id);
+        }
+    }
+    if (ops.serbian_enabled && viber.delivery_enabled && viber.enabled_from && viber.channel_id) {
+        channels.push('Viber SR · ' + viber.channel_id);
+    }
+    return channels;
 }
 
-async function copyText(id, btn) {
-    const s = allSummaries.find(x => x.id === id);
-    if (!s) return;
+function deliveryOutcome(job) {
+    const result = job.result || {};
+    if (result.status === 'delivery_disabled') return 'Доставка отключена. Дайджест не отправлен.';
+    if (job.status === 'delivery_unknown') return 'Результат доставки неизвестен. Проверьте каналы перед повтором.';
+    if (job.status === 'failed' || result.status === 'rejected') return 'Задание не выполнено. Проверьте каналы перед повтором.';
+    if (job.status === 'succeeded' && job.success && Number.isInteger(result.parts_sent) && result.parts_sent > 0) {
+        return 'Telegram подтвердил отправку частей основного выпуска — ' + result.parts_sent + '.';
+    }
+    return 'Отправка не подтверждена. Проверьте каналы перед повтором.';
+}
+
+async function sendDigest() {
+    if (editionPending) return;
+    const state = editionNode('delivery-state');
+    editionPending = true;
     try {
-        await navigator.clipboard.writeText(s.summary_text);
-        btn.textContent = 'Скопировано';
-        setTimeout(() => btn.textContent = 'Копировать', 2000);
-    } catch(e) { btn.textContent = 'Ошибка'; setTimeout(() => btn.textContent = 'Копировать', 2000); }
+        state.textContent = 'Проверяем каналы…';
+        try {
+            let channels = await digestChannels();
+            for (;;) {
+                if (!channels.length) {
+                    state.textContent = 'Доставка отключена или канал не настроен.';
+                    return;
+                }
+                state.textContent = channels.join(' · ');
+                const today = currentUTCDate();
+                const prompt = 'Отправить дайджест за ' + today + ' UTC? Сообщение уйдёт в каналы ' +
+                    channels.join(', ') + '. Подготовка недостающих сводок может потребовать платных запросов к AI.';
+                if (!await window.NewsAggregator.confirmAction(prompt + ' Дата определяется при запуске задания по UTC.')) return;
+                const current = await digestChannels();
+                if (today === currentUTCDate() && JSON.stringify(current) === JSON.stringify(channels)) break;
+                channels = current;
+            }
+        } catch {
+            window.NewsAggregator.loadError(state, sendDigest);
+            return;
+        }
+        setEditionBusy(true);
+        state.textContent = 'Отправляем дайджест…';
+        const job = await window.NewsAggregator.apiRequest('/api/v1/telegram/send-digest', {
+            method: 'POST',
+            onJobUpdate: job => {
+                if (job.status === 'queued') state.textContent = 'Дайджест принят в очередь.';
+                if (job.status === 'interrupted') state.textContent = 'Ожидает восстановления…';
+                if (job.status === 'running') state.textContent = 'Отправляем дайджест…';
+            },
+        });
+        state.textContent = deliveryOutcome(job);
+        const {date, ambiguous} = executionDay(job);
+        if (ambiguous) state.textContent += ' Во время задания сменилась дата UTC. Проверьте выпуски за обе даты.';
+        if (!archiveDate || editionNode('date-filter').value === date) loadEditorialStatus(date);
+    } catch (error) {
+        state.textContent = error.status === 409 ? 'Доставка недоступна. Проверьте настройки каналов.' :
+            'Результат доставки неизвестен. Проверьте каналы перед повтором.';
+    } finally {
+        setEditionBusy(false);
+    }
 }
-
-function formatDate(dateStr) {
-    try {
-        const d = new Date(dateStr + 'T00:00:00');
-        return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
-    } catch(e) { return dateStr; }
-}
-
-async function readApiResponse(response) {
-    if (window.NewsAggregator && window.NewsAggregator.readApiResponse) return window.NewsAggregator.readApiResponse(response);
-    return response.json();
-}
-
-function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 </script>
 {{end}}
-
-{{template "admin-base" .}}

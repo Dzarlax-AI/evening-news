@@ -17,7 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var operations = map[string]bool{"news_processing": true, "news_digest": true, "telegram_digest": true, "backup": true, "reprocess_failed": true}
+var operations = map[string]bool{"news_processing": true, "news_digest": true, "telegram_digest": true, "reprocess_failed": true}
 var newsKey = regexp.MustCompile(`^news:[1-9][0-9]*$`)
 var schedulerKey = regexp.MustCompile(`^[a-z0-9][a-z0-9._:-]{0,127}$`)
 var uuidRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

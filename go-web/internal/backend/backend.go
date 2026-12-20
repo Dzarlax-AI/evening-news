@@ -9,12 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -22,7 +20,6 @@ import (
 
 const (
 	maxJSONResponse = 5 << 20
-	MaxBackupBytes  = 64 << 20
 )
 
 var ErrUnavailable = errors.New("private backend is unavailable")
@@ -41,13 +38,6 @@ type Operations interface {
 	TelegramConfiguration(context.Context) (json.RawMessage, error)
 	TestTelegram(context.Context) (json.RawMessage, error)
 	TelegramSettingsUpdated(context.Context) error
-	ListBackups(context.Context) (json.RawMessage, error)
-	DownloadBackup(context.Context, string) (*Download, error)
-	UploadBackup(context.Context, string, io.Reader, int64) (json.RawMessage, error)
-	RestoreBackup(context.Context, string) (json.RawMessage, error)
-	CleanupBackups(context.Context, int) (json.RawMessage, error)
-	BackupSchedule(context.Context) (json.RawMessage, error)
-	UpdateBackupSchedule(context.Context, BackupScheduleRequest) (json.RawMessage, error)
 	ProcessMonitor(context.Context) (json.RawMessage, error)
 	CleanupProcesses(context.Context) (json.RawMessage, error)
 	RunMigrations(context.Context) (json.RawMessage, error)
@@ -57,18 +47,6 @@ type CategoryAnalysisRequest struct {
 	Limit               int      `json:"limit"`
 	IncludeExamples     *bool    `json:"include_examples,omitempty"`
 	ConfidenceThreshold *float64 `json:"confidence_threshold,omitempty"`
-}
-type BackupScheduleRequest struct {
-	Enabled   bool   `json:"enabled"`
-	Frequency string `json:"frequency"`
-	Time      string `json:"time"`
-	KeepCount int    `json:"keep_count"`
-}
-type Download struct {
-	Body        io.ReadCloser
-	ContentType string
-	Filename    string
-	Size        int64
 }
 
 // APIError preserves the private service status while keeping upstream error
@@ -407,87 +385,6 @@ func (c *Client) TelegramSettingsUpdated(ctx context.Context) error {
 	_, err := c.json(ctx, http.MethodPost, "/telegram/settings-updated", struct{}{})
 	return err
 }
-func (c *Client) ListBackups(ctx context.Context) (json.RawMessage, error) {
-	return c.json(ctx, http.MethodGet, "/backups", nil)
-}
-func (c *Client) DownloadBackup(ctx context.Context, filename string) (*Download, error) {
-	if !ValidBackupFilename(filename) {
-		return nil, &APIError{Status: 400, Detail: "Invalid filename"}
-	}
-	resp, err := c.request(ctx, http.MethodGet, "/backups/"+url.PathEscape(filename), nil, "")
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		defer resp.Body.Close()
-		return nil, upstreamError(resp)
-	}
-	if resp.ContentLength > MaxBackupBytes {
-		resp.Body.Close()
-		return nil, &APIError{Status: 502, Detail: "Private backend response exceeded the file limit"}
-	}
-	return &Download{Body: &boundedReadCloser{ReadCloser: resp.Body, remaining: MaxBackupBytes}, ContentType: "application/gzip", Filename: filename, Size: resp.ContentLength}, nil
-}
-func (c *Client) UploadBackup(ctx context.Context, filename string, data io.Reader, size int64) (json.RawMessage, error) {
-	if !ValidBackupFilename(filename) || !strings.HasSuffix(filename, ".tar.gz") {
-		return nil, &APIError{Status: 400, Detail: "Invalid file type. Only .tar.gz files are allowed."}
-	}
-	if size < 0 || size > MaxBackupBytes {
-		return nil, &APIError{Status: 413, Detail: "Backup file exceeds the 64 MiB limit"}
-	}
-	reader, pipe := io.Pipe()
-	writer := multipart.NewWriter(pipe)
-	contentType := writer.FormDataContentType()
-	copyDone := make(chan error, 1)
-	go func() {
-		part, err := writer.CreateFormFile("file", filename)
-		if err == nil {
-			var n int64
-			n, err = io.Copy(part, io.LimitReader(data, MaxBackupBytes+1))
-			if n > MaxBackupBytes {
-				err = &APIError{Status: http.StatusRequestEntityTooLarge, Detail: "Backup file exceeds the 64 MiB limit"}
-			} else if err == nil && n != size {
-				err = &APIError{Status: http.StatusBadRequest, Detail: "Backup upload size did not match the request"}
-			}
-		}
-		if err == nil {
-			err = writer.Close()
-		}
-		_ = pipe.CloseWithError(err)
-		copyDone <- err
-	}()
-	result, err := c.rawJSON(ctx, http.MethodPost, "/backups/upload", reader, contentType)
-	_ = reader.Close()
-	copyErr := <-copyDone
-	if err != nil {
-		return nil, err
-	}
-	if copyErr != nil {
-		return nil, copyErr
-	}
-	return result, nil
-}
-func (c *Client) RestoreBackup(ctx context.Context, filename string) (json.RawMessage, error) {
-	if !ValidBackupFilename(filename) {
-		return nil, &APIError{Status: 400, Detail: "Invalid filename"}
-	}
-	return c.json(ctx, http.MethodPost, "/backups/restore", map[string]string{"filename": filename})
-}
-func (c *Client) CleanupBackups(ctx context.Context, keepCount int) (json.RawMessage, error) {
-	if keepCount < 0 || keepCount > 100 {
-		return nil, &APIError{Status: 422, Detail: "keep_count must be between 0 and 100"}
-	}
-	return c.json(ctx, http.MethodPost, "/backups/cleanup", map[string]int{"keep_count": keepCount})
-}
-func (c *Client) BackupSchedule(ctx context.Context) (json.RawMessage, error) {
-	return c.json(ctx, http.MethodGet, "/backups/schedule", nil)
-}
-func (c *Client) UpdateBackupSchedule(ctx context.Context, in BackupScheduleRequest) (json.RawMessage, error) {
-	if in.KeepCount < 1 || in.KeepCount > 100 || (in.Frequency != "daily" && in.Frequency != "weekly" && in.Frequency != "monthly") || !validClock(in.Time) {
-		return nil, &APIError{Status: 422, Detail: "Invalid backup schedule settings"}
-	}
-	return c.json(ctx, http.MethodPut, "/backups/schedule", in)
-}
 func (c *Client) ProcessMonitor(ctx context.Context) (json.RawMessage, error) {
 	return c.json(ctx, http.MethodGet, "/system/process-monitor", nil)
 }
@@ -574,43 +471,6 @@ func upstreamError(resp *http.Response) error {
 		status = http.StatusBadGateway
 	}
 	return &APIError{Status: status, Detail: "Private operation failed"}
-}
-
-// ValidBackupFilename accepts a single safe basename and rejects encoded
-// separators as well as direct traversal markers.
-func ValidBackupFilename(name string) bool {
-	decoded, err := url.PathUnescape(name)
-	if err != nil {
-		return false
-	}
-	return name != "" && decoded != "" && decoded != "." && decoded != ".." && filepath.Base(decoded) == decoded && !strings.ContainsAny(decoded, `/\`) && !strings.ContainsRune(decoded, 0)
-}
-func validClock(value string) bool {
-	if len(value) != 5 || value[2] != ':' {
-		return false
-	}
-	h, e1 := time.Parse("15:04", value)
-	return e1 == nil && h.Format("15:04") == value
-}
-
-type boundedReadCloser struct {
-	io.ReadCloser
-	remaining int64
-}
-
-func (b *boundedReadCloser) Read(p []byte) (int, error) {
-	if b.remaining < 0 {
-		return 0, errors.New("private backend response exceeded the file limit")
-	}
-	if int64(len(p)) > b.remaining+1 {
-		p = p[:b.remaining+1]
-	}
-	n, err := b.ReadCloser.Read(p)
-	b.remaining -= int64(n)
-	if b.remaining < 0 {
-		return n, errors.New("private backend response exceeded the file limit")
-	}
-	return n, err
 }
 
 var _ Operations = (*Client)(nil)

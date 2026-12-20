@@ -37,17 +37,17 @@ func (h *AdminHandler) Register(mux *http.ServeMux) {
 		}
 		http.Redirect(w, r, target, http.StatusTemporaryRedirect)
 	})
-	mux.HandleFunc("GET /admin/{$}", h.page("dashboard.html", "Evening News v2 - Admin", "dashboard"))
+	mux.HandleFunc("GET /admin/{$}", h.page("dashboard.html", "Обзор", "dashboard"))
 	mux.HandleFunc("GET /admin/topics", h.page("topics.html", "Сюжеты", "topics"))
 	mux.HandleFunc("GET /admin/related-feedback", h.page("related_feedback.html", "Отзывы по связям", "related-feedback"))
-	mux.HandleFunc("GET /admin/sources", h.page("sources.html", "Источники - Evening News v2", "sources"))
-	mux.HandleFunc("GET /admin/summaries", h.page("summaries.html", "Дневные сводки - Evening News v2", "summaries"))
-	mux.HandleFunc("GET /admin/stats", h.page("stats.html", "Статистика Системы", "stats"))
-	mux.HandleFunc("GET /admin/backup", h.page("backup.html", "Резервные Копии", "backup"))
+	mux.HandleFunc("GET /admin/sources", h.page("sources.html", "Источники", "sources"))
+	mux.HandleFunc("GET /admin/summaries", h.page("summaries.html", "Выпуски", "summaries"))
+	mux.HandleFunc("GET /admin/stats", h.redirectAdmin)
+	mux.HandleFunc("GET /admin/backup", h.redirectAdmin)
 	mux.HandleFunc("GET /admin/categories", h.page("categories.html", "Категории", "categories"))
-	mux.HandleFunc("GET /admin/settings", h.page("settings.html", "Настройки - Evening News v2", "settings"))
-	mux.HandleFunc("GET /admin/telegram", h.redirectSettings)
-	mux.HandleFunc("GET /admin/schedule", h.redirectSettings)
+	mux.HandleFunc("GET /admin/settings", h.page("settings.html", "Настройки", "settings"))
+	mux.HandleFunc("GET /admin/telegram", h.redirectAdmin)
+	mux.HandleFunc("GET /admin/schedule", h.redirectAdmin)
 }
 
 func (h *AdminHandler) page(templateName, title, activeMenu string) http.HandlerFunc {
@@ -92,7 +92,7 @@ func (h *AdminHandler) page(templateName, title, activeMenu string) http.Handler
 	}
 }
 
-func (h *AdminHandler) redirectSettings(w http.ResponseWriter, r *http.Request) {
+func (h *AdminHandler) redirectAdmin(w http.ResponseWriter, r *http.Request) {
 	if _, err := h.adminPagePrincipal(r); err != nil {
 		writeAdminAuthError(w, err)
 		return
@@ -101,11 +101,17 @@ func (h *AdminHandler) redirectSettings(w http.ResponseWriter, r *http.Request) 
 		http.NotFound(w, r)
 		return
 	}
-	target := "/admin/settings"
+	target, hash := "/admin/settings", ""
+	switch r.URL.Path {
+	case "/admin/stats":
+		target, hash = "/admin/", "#costs"
+	case "/admin/telegram", "/admin/schedule":
+		hash = "#" + strings.TrimPrefix(r.URL.Path, "/admin/")
+	}
 	if r.URL.RawQuery != "" {
 		target += "?" + r.URL.RawQuery
 	}
-	http.Redirect(w, r, target, http.StatusFound)
+	http.Redirect(w, r, target+hash, http.StatusFound)
 }
 
 func (h *AdminHandler) adminPagePrincipal(r *http.Request) (auth.Principal, error) {

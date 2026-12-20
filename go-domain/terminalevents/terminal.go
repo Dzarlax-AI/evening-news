@@ -394,6 +394,7 @@ func (s *Server) process(ctx context.Context, e Event) (string, error) {
 }
 
 func suppressGenericAlert(kind, state, notification string, digestWatchdogOwnsAlerts bool) bool {
-	return (kind == "news_processing" && state == "succeeded" && notification == "failure") ||
+	// Retired jobs still need completion receipts, but no failure or recovery notices.
+	return kind == "backup" || (kind == "news_processing" && state == "succeeded" && notification == "failure") ||
 		(digestWatchdogOwnsAlerts && (kind == "news_digest" || kind == "telegram_digest"))
 }
