@@ -243,7 +243,7 @@ func (m *Memory) Feedback(ctx context.Context, r callbacks.Request, f authority.
 	if v.Success {
 		storedQuality = quality
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO extraction_attempts(article_url,domain,extraction_strategy,selector_used,success,content_length,quality_score,extraction_time_ms,error_message) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, v.URL, domain, v.Method, v.SelectorUsed, v.Success, length, storedQuality, elapsed, v.ErrorCode)
+	_, err = tx.Exec(ctx, `INSERT INTO extraction_attempts(article_url,domain,extraction_strategy,selector_used,success,content_length,quality_score,extraction_time_ms,error_message,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,timezone('UTC',now()))`, v.URL, domain, v.Method, v.SelectorUsed, v.Success, length, storedQuality, elapsed, v.ErrorCode)
 	if err != nil {
 		return false, err
 	}
@@ -252,7 +252,7 @@ func (m *Memory) Feedback(ctx context.Context, r callbacks.Request, f authority.
 		if !ob.Success {
 			code = v.ErrorCode
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO extraction_attempts(article_url,domain,extraction_strategy,selector_used,success,content_length,quality_score,extraction_time_ms,error_message) VALUES($1,$2,$3,$4,$5,NULL,NULL,NULL,$6)`, v.URL, domain, ob.Method, ob.Selector, ob.Success, code); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO extraction_attempts(article_url,domain,extraction_strategy,selector_used,success,content_length,quality_score,extraction_time_ms,error_message,created_at) VALUES($1,$2,$3,$4,$5,NULL,NULL,NULL,$6,timezone('UTC',now()))`, v.URL, domain, ob.Method, ob.Selector, ob.Success, code); err != nil {
 			return false, err
 		}
 	}

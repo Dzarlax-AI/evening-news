@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Dzarlax-AI/evening-news/go-ingestion/internal/store"
+	"github.com/Dzarlax-AI/evening-news/go/articlelink"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -125,6 +126,7 @@ type pageMonitorItem struct {
 	Title       string     `json:"title"`
 	Link        string     `json:"link"`
 	Description string     `json:"description"`
+	ImageURL    *string    `json:"image_url,omitempty"`
 	Published   *time.Time `json:"published"`
 	ContentType string     `json:"content_type"`
 	ID          string     `json:"id"`
@@ -743,11 +745,14 @@ func (h *Handler) enrichTelegram(ctx context.Context, articles []telegramArticle
 		}
 		article := &articles[i]
 		ensureTelegramSourceContext(article)
-		if article.Content == "" || len([]rune(article.Content)) >= 200 || article.RawData == nil {
+		// Only short captions are enriched here: this pass shares the
+		// collection deadline. Processing verifies every other linked source
+		// with its own retries.
+		if article.Content == "" || len([]rune(article.Content)) >= 200 {
 			continue
 		}
 		link, ok := article.RawData["original_link"].(string)
-		if !ok || link == "" {
+		if !ok || !articlelink.Eligible(link) {
 			continue
 		}
 		if code := h.enrichTelegramArticle(ctx, article, link); code != "" {
@@ -882,7 +887,7 @@ func applyTelegramContent(article *telegramArticle, content, publication string)
 	if utf8.RuneCountInString(content) > 100000 {
 		return "resource_limit"
 	}
-	if content == "" || utf8.RuneCountInString(content) <= 2*utf8.RuneCountInString(article.Content) {
+	if utf8.RuneCountInString(strings.TrimSpace(content)) < 30 {
 		return "no_content"
 	}
 	applyTelegramEnrichment(article, content)
@@ -933,6 +938,8 @@ var (
 )
 
 func applyTelegramEnrichment(article *telegramArticle, content string) {
+	ensureTelegramSourceContext(article)
+	article.RawData["source_verified"] = true
 	article.Content = content
 	lines := strings.FieldsFunc(content, func(r rune) bool { return r == '\n' || r == '\r' })
 	title := "Telegram Post"
@@ -1357,6 +1364,10 @@ func normalize(r collectResult, src store.Source, page *store.PageState) []store
 		out := append([]store.Article(nil), r.RSSArticles...)
 		for i := range out {
 			out[i].SourceName, out[i].SourceType = src.Name, src.Type
+			// The RSS adapter returns sanitized description-only entries in Summary.
+			if out[i].Content == nil || strings.TrimSpace(*out[i].Content) == "" {
+				out[i].Content = out[i].Summary
+			}
 		}
 		return out
 	}
@@ -1382,7 +1393,7 @@ func normalize(r collectResult, src store.Source, page *store.PageState) []store
 				continue
 			}
 			c := a.Description
-			out = append(out, store.Article{Title: a.Title, URL: a.Link, Content: &c, PublishedAt: a.Published, SourceType: r.Type, SourceName: src.Name, MediaFiles: json.RawMessage(`[]`), RawData: map[string]any{}})
+			out = append(out, store.Article{Title: a.Title, URL: a.Link, Content: &c, ImageURL: a.ImageURL, PublishedAt: a.Published, SourceType: r.Type, SourceName: src.Name, MediaFiles: json.RawMessage(`[]`), RawData: map[string]any{}})
 		}
 		return out
 	}

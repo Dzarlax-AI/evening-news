@@ -54,6 +54,7 @@ COPY go-tools/go.mod go-tools/go.sum /src/go-tools/
 COPY go-tools/runtimeconfig/ /src/go-tools/runtimeconfig/
 COPY go-worker/ /src/go-worker/
 COPY go-scheduler/ /src/go-scheduler/
+COPY go/articlelink/ /src/go/articlelink/
 COPY go-ingestion/ /src/go-ingestion/
 COPY go-processing/ /src/go-processing/
 COPY go-execution/ /src/go-execution/

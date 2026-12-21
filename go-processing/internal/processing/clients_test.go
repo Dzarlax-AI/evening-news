@@ -424,3 +424,27 @@ func TestExtractorClientTreatsTruncatedBodyAsRetryable(t *testing.T) {
 		t.Fatalf("truncated body should be a retryable extraction_unavailable outcome: out=%#v err=%v", out, err)
 	}
 }
+
+func TestFeedAccessFailures(t *testing.T) {
+	for _, tc := range []struct {
+		code               string
+		status             int
+		fallback, terminal bool
+	}{
+		{"native_browser_http_rejected", 403, true, true}, {"native_browser_http_rejected", 503, false, false},
+		{"upstream_http_rejected", 451, true, false}, {"upstream_auth_required", 401, true, true},
+		{"access_denied", 0, true, false}, {"upstream_http_rejected", 404, false, false},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]any
+			json.NewDecoder(r.Body).Decode(&body)
+			json.NewEncoder(w).Encode(map[string]any{"contract_version": "1", "request_id": body["request_id"], "original_url": body["url"], "outcome": "failed", "error": map[string]any{"code": tc.code, "upstream_status": tc.status, "retryable": tc.status >= 500}})
+		}))
+		c := NewExtractorClient(server.URL, "fixture-token")
+		out, err := c.Extract(context.Background(), "https://fixture.invalid/a", "title", "rss", "", "", 1000)
+		server.Close()
+		if err != nil || out.Terminal != tc.terminal || feedAccessRefused(out) != tc.fallback {
+			t.Errorf("classification %s %d", tc.code, tc.status)
+		}
+	}
+}

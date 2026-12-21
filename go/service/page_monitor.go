@@ -305,7 +305,7 @@ func pageMonitorResponseSize(resp PageMonitorResponse) int {
 }
 
 func pageMonitorItemSize(item extractor.PageMonitorItem) int {
-	return 160 + jsonStringSize(item.Title) + jsonStringSize(item.Link) + jsonStringSize(item.Description) + jsonStringSize(item.ContentType) + jsonStringSize(item.ID) + jsonStringSize(item.Source) + jsonStringSize(item.SourceURL) + 48
+	return 160 + jsonStringSize(item.Title) + jsonStringSize(item.Link) + jsonStringSize(item.Description) + jsonStringSize(item.ImageURL) + jsonStringSize(item.ContentType) + jsonStringSize(item.ID) + jsonStringSize(item.Source) + jsonStringSize(item.SourceURL) + 48
 }
 
 func jsonStringSize(v string) int {

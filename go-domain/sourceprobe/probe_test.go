@@ -39,6 +39,10 @@ func TestProbeResultValidationAcrossSources(t *testing.T) {
 	if _, _, ok := validateResponse(wrap(t, tg, "telegram", telegram), "req", tg, nil); !ok {
 		t.Fatal("valid Telegram rejected")
 	}
+	article["raw_data"].(map[string]any)["choice_reason"] = "text_and_preview"
+	if _, _, ok := validateResponse(wrap(t, tg, "telegram", telegram), "req", tg, nil); !ok {
+		t.Fatal("choice rejected")
+	}
 	article["media_files"] = nil
 	if _, _, ok := validateResponse(wrap(t, tg, "telegram", telegram), "req", tg, nil); ok {
 		t.Fatal("malformed Telegram accepted")
@@ -52,6 +56,7 @@ func TestProbeResultValidationAcrossSources(t *testing.T) {
 	if _, _, ok := validateResponse(wrap(t, page, "page_monitor", result), "req", page, map[string]any{"limit": 20}); !ok {
 		t.Fatal("valid page rejected")
 	}
+	item["image_url"] = "https://example.test/image.jpg"
 	item["published"] = nil
 	if _, _, ok := validateResponse(wrap(t, page, "page_monitor", result), "req", page, map[string]any{"limit": 20}); !ok {
 		t.Fatal("undated listing rejected")

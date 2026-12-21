@@ -110,6 +110,7 @@ type ArticleCategoryView struct {
 }
 
 type ArticleView struct {
+	SourceUnverified  bool
 	FallbackImage     string
 	Categories        []ArticleCategoryView
 	AICategories      []ArticleCategoryView
@@ -372,6 +373,7 @@ func russianCount(count int, one, few, many string) string {
 func buildArticleView(id int64, article map[string]any) ArticleView {
 	view := ArticleView{ID: strconv.FormatInt(id, 10), Title: stringField(article, "title"), Summary: stringField(article, "summary"), Content: stringField(article, "content"), SourceName: stringField(article, "source_name"), SourceURL: safeExternalURL(stringField(article, "url")), Category: stringField(article, "category"), PublishedISO: stringField(article, "published_at"), FetchedISO: stringField(article, "fetched_at")}
 
+	view.SourceUnverified, _ = article["source_unverified"].(bool)
 	view.IsAdvertisement, _ = article["is_advertisement"].(bool)
 	view.AdReasoning = stringField(article, "ad_reasoning")
 	if markers, ok := article["ad_markers"].([]any); ok {

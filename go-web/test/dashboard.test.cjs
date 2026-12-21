@@ -57,7 +57,7 @@ const timestamp = '2026-12-20T05:00:00';
 const date = '2026-12-20';
 function data(url) {
     if (url.endsWith('/dashboard')) return {queue_stats: {worker_available: false, queued_jobs: 3, active_jobs: 1}, today_articles: 19, processed_today: 10};
-    if (url.endsWith('/sources')) return {sources: [{is_active: true, error_count: 2}, {is_active: true, last_error: 'timeout'}]};
+    if (url.endsWith('/sources')) return {sources: [{is_active: true, consecutive_failures: 2}, {is_active: true, degraded: true}, {is_active: true, last_error: 'timeout', error_count: 2}, {is_active: false, degraded: true}]};
     if (url.endsWith('/schedule/status')) return {scheduler_service: {paused: false}};
     if (url.endsWith('/schedule/settings')) return {settings: [{task_name: 'news_processing', enabled: true, last_status: 'failed', last_error: 'worker_error', last_run: timestamp}]};
     if (url.includes('/processing?')) return {timestamp, daily_stats: [{date, articles_fetched: 11}]};

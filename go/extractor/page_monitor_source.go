@@ -37,6 +37,7 @@ type PageMonitorItem struct {
 	Title       string     `json:"title"`
 	Link        string     `json:"link"`
 	Description string     `json:"description"`
+	ImageURL    string     `json:"image_url,omitempty"`
 	Published   *time.Time `json:"published"`
 	ContentType string     `json:"content_type"`
 	ID          string     `json:"id"`
@@ -208,7 +209,7 @@ func ParsePageMonitorList(in PageMonitorOptions) ([]PageMonitorItem, []string, e
 }
 
 func pageMonitorRetainedItemBytes(item PageMonitorItem) int {
-	return len(item.Title) + len(item.Link) + len(item.Description) + len(item.ContentType) +
+	return len(item.Title) + len(item.Link) + len(item.Description) + len(item.ImageURL) + len(item.ContentType) +
 		len(item.ID) + len(item.Source) + len(item.SourceURL) + 256
 }
 
@@ -267,7 +268,7 @@ func pageMonitorItem(in PageMonitorOptions, element *goquery.Selection, now time
 	if ok && published.Year() >= 1990 {
 		date = &published
 	}
-	description := pageMonitorText(element, true)
+	description := pageMonitorText(listingExcerpt(element), true)
 	if len([]rune(description)) > 500 {
 		description = string([]rune(description)[:500]) + "..."
 	}
@@ -275,7 +276,29 @@ func pageMonitorItem(in PageMonitorOptions, element *goquery.Selection, now time
 	if in.Context.Err() != nil {
 		return PageMonitorItem{}, false
 	}
-	return PageMonitorItem{Title: title, Link: link, Description: description, Published: date, ContentType: contentType, ID: pageMonitorMD5(title + link), Source: in.SourceName, SourceURL: in.URL}, true
+	return PageMonitorItem{Title: title, Link: link, Description: description, ImageURL: listingImage(element, in.URL), Published: date, ContentType: contentType, ID: pageMonitorMD5(title + link), Source: in.SourceName, SourceURL: in.URL}, true
+}
+
+func listingExcerpt(card *goquery.Selection) *goquery.Selection {
+	for _, selector := range []string{".brief-summary", ".excerpt", "p.summary", ".post-excerpt", ".entry-summary"} {
+		if excerpt := card.Find(selector).First(); pageMonitorText(excerpt, true) != "" {
+			return excerpt
+		}
+	}
+	return card
+}
+
+func listingImage(card *goquery.Selection, base string) string {
+	var image string
+	card.Find("img").EachWithBreak(func(_ int, img *goquery.Selection) bool {
+		for _, key := range []string{"data-src", "data-lazy-src", "src"} {
+			if image = safeRSSHTTPURL(strings.TrimSpace(img.AttrOr(key, "")), base); image != "" {
+				return false
+			}
+		}
+		return true
+	})
+	return image
 }
 
 func pageMonitorHTTPLink(link *url.URL) bool {

@@ -2,6 +2,7 @@ package extractor
 
 import (
 	"errors"
+	stdhtml "html"
 	"math"
 	"net/url"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Dzarlax-AI/evening-news/go/articlelink"
 	"github.com/PuerkitoBio/goquery"
 	"golang.org/x/net/html"
 )
@@ -194,8 +196,7 @@ func parseTelegramPost(original *goquery.Selection, pageURL, channel, sourceName
 	if published != nil {
 		postedAt = published.Format(time.RFC3339Nano)
 	}
-	externalLinks := telegramExternalLinks(original, pageURL)
-	originalLink := telegramOriginalLink(externalLinks)
+	externalLinks, originalLink, reason := telegramLinks(original, pageURL)
 	media := telegramSourceMedia(original, pageURL)
 	imageURL := ""
 	for _, item := range media {
@@ -204,13 +205,16 @@ func parseTelegramPost(original *goquery.Selection, pageURL, channel, sourceName
 			break
 		}
 	}
+	if imageURL == "" {
+		imageURL = telegramVideoCover(original)
+	}
 	mediaInfo := telegramMediaInfo(original, pageURL)
 	hasMedia := imageURL != "" || mediaInfo["video_url"] != nil || mediaInfo["document_url"] != nil || len(media) > 0
 	admissionUncertain := telegramAdmissionUncertain(original, messageURL)
 	for _, selector := range []string{
 		".tgme_widget_message_forwarded_from", ".tgme_widget_message_reply", ".tgme_widget_message_footer",
 		".tgme_widget_message_info", ".tgme_widget_message_date", ".tgme_widget_message_views",
-		".tgme_widget_message_service", ".tgme_widget_message_keyboard",
+		".tgme_widget_message_service", ".tgme_widget_message_keyboard", telegramNonBody,
 	} {
 		msg.Find(selector).Remove()
 	}
@@ -238,7 +242,7 @@ func parseTelegramPost(original *goquery.Selection, pageURL, channel, sourceName
 		}
 	}
 	content = cleanTelegramContent(content)
-	if runeLen(content) < 10 && !hasMedia {
+	if runeLen(content) < 10 && !hasMedia && originalLink == nil {
 		return TelegramArticle{}, false, nil
 	}
 	if runeLen(content) > telegramSourceMaxChars {
@@ -268,7 +272,7 @@ func parseTelegramPost(original *goquery.Selection, pageURL, channel, sourceName
 			"media_info": mediaInfo, "has_media": hasMedia,
 			"media_count": len(media), "external_links": externalLinks, "hashtags": telegramHashtags(content),
 			"admission_uncertain": admissionUncertain,
-			"original_link":       originalLink, "forwarded_from": forwarded, "message_id": messageID, "telegram_url": messageURL,
+			"choice_reason":       reason, "original_link": originalLink, "forwarded_from": forwarded, "message_id": messageID, "telegram_url": messageURL,
 		},
 	}, true, nil
 }
@@ -361,7 +365,7 @@ func telegramPostURL(msg *goquery.Selection, channel string) string {
 	var result string
 	msg.Find("a[href]").EachWithBreak(func(_ int, a *goquery.Selection) bool {
 		href := a.AttrOr("href", "")
-		if strings.Contains(href, "t.me/") || strings.Contains(href, "telegram.me/") {
+		if u, err := url.Parse(href); err == nil && articlelink.Telegram(u.Hostname()) {
 			if strings.HasPrefix(href, "http") {
 				result = href
 			} else if strings.HasPrefix(href, "/") {
@@ -415,37 +419,75 @@ func telegramPostDate(msg *goquery.Selection) *time.Time {
 	return nil
 }
 
-func telegramExternalLinks(msg *goquery.Selection, pageURL string) []string {
-	var candidates []*goquery.Selection
-	for _, selector := range []string{`.tgme_widget_message_link_preview a[href]`, `.link_preview a[href]`, `.tgme_widget_message_forwarded_from a[href]`} {
-		msg.Find(selector).Each(func(_ int, a *goquery.Selection) { candidates = append(candidates, a) })
-	}
-	if len(candidates) == 0 {
-		msg.Find("a[href]").Each(func(_ int, a *goquery.Selection) { candidates = append(candidates, a) })
-	}
-	seen := map[string]bool{}
-	links := make([]string, 0, 5)
-	for _, a := range candidates {
-		href := a.AttrOr("href", "")
-		if !strings.HasPrefix(href, "http://") && !strings.HasPrefix(href, "https://") || strings.Contains(href, "t.me") || strings.Contains(href, "telegram.me") {
-			continue
+const telegramNonBody = ".tgme_widget_message_grouped_wrap,.tgme_widget_message_grouped,.tgme_widget_message_grouped_layer,.tgme_widget_message_link_preview,.link_preview,.tgme_widget_message_video_wrap,.tgme_widget_message_inline_keyboard,.tgme_widget_message_inline_button,.url_button,.message_media_not_supported,.message_media_not_supported_label,.media_not_supported_cont,.tgme_widget_message_error,.tgme_widget_message_unavailable,.tgme_widget_message_author,.tgme_widget_message_owner_name,.tgme_widget_message_reactions,.tgme_widget_message_user,.tgme_widget_message_video_player"
+
+var telegramHrefEntity = regexp.MustCompile(`&(?:amp|lt|gt|quot|#[0-9]+|#[xX][0-9a-fA-F]+);`)
+
+func telegramLinks(msg *goquery.Selection, base string) ([]string, *string, string) {
+	const (
+		body    = 1
+		preview = 2
+		button  = 4
+	)
+	places := map[string]int{}
+	links := []string{}
+	msg.Find("a[href]").Each(func(_ int, a *goquery.Selection) {
+		if a.Closest(".tgme_widget_message_forwarded_from,.tgme_widget_message_reply,.tgme_widget_message_reply_text,.js-message_reply_text,.tgme_widget_message_author,.tgme_widget_message_user,.tgme_widget_message_date").Length() > 0 {
+			return
 		}
-		u, err := url.Parse(href)
-		if err != nil || u.Host == "" {
-			continue
+		var place int
+		switch {
+		case a.Closest(".tgme_widget_message_link_preview,.link_preview").Length() > 0:
+			place = preview
+		case a.Closest(".tgme_widget_message_inline_button,.url_button,.tgme_widget_message_inline_keyboard,.tgme_widget_message_keyboard").Length() > 0:
+			place = button
+		case a.Closest(".tgme_widget_message_text,.js-message_text,.message-text,.text,.tgme_widget_message_text_wrapper,.message_text,.post-content,.tgme_widget_message_poll_question,.poll_question,div[dir=ltr]").Length() > 0:
+			place = body
+		default:
+			return
+		}
+		href := telegramHrefEntity.ReplaceAllStringFunc(strings.TrimSpace(a.AttrOr("href", "")), stdhtml.UnescapeString)
+		raw := safeRSSHTTPURL(href, base)
+		u, err := url.Parse(raw)
+		if raw == "" || err != nil || articlelink.Telegram(u.Hostname()) {
+			return
 		}
 		u.RawQuery = telegramCleanQuery(u.RawQuery)
 		u.Fragment = ""
 		cleaned := u.String()
-		if !seen[cleaned] {
-			seen[cleaned] = true
+		if places[cleaned] == 0 {
 			links = append(links, cleaned)
-			if len(links) == 5 {
-				break
+		}
+		places[cleaned] |= place
+	})
+	best, reason := 0, ""
+	var selected *string
+	for _, link := range links {
+		if !articlelink.Eligible(link) {
+			continue
+		}
+		u, _ := url.Parse(link)
+		rank, why := 1, "button"
+		switch flags := places[link]; {
+		case flags&(body|preview) == body|preview:
+			rank, why = 5, "text_and_preview"
+		case flags&preview != 0:
+			rank, why = 4, "preview"
+		case flags&body != 0:
+			rank, why = 2, "text"
+			host := strings.ToLower(u.Hostname())
+			for _, hint := range []string{"news", "press", "journal", "times", "daily", "media", "gazeta", "report", "blog", "novosti", "reuters", "ovdix", "theinformation"} {
+				if strings.Contains(host, hint) {
+					rank, why = 3, "editorial_text"
+					break
+				}
 			}
 		}
+		if rank > best {
+			best, reason, selected = rank, why, &link
+		}
 	}
-	return links
+	return links, selected, reason
 }
 
 func telegramCleanQuery(raw string) string {
@@ -477,26 +519,6 @@ func telegramCleanQuery(raw string) string {
 	return strings.Join(out, "&")
 }
 
-func telegramOriginalLink(links []string) *string {
-	blocked := []string{"facebook.com", "twitter.com", "x.com", "instagram.com", "vk.com", "ok.ru", "youtube.com", "youtu.be", "t.me", "telegram.me"}
-	for _, link := range links {
-		u, _ := url.Parse(link)
-		host := strings.ToLower(u.Host)
-		good := true
-		for _, fragment := range blocked {
-			if strings.Contains(host, fragment) {
-				good = false
-				break
-			}
-		}
-		if good {
-			value := link
-			return &value
-		}
-	}
-	return nil
-}
-
 func telegramText(s *goquery.Selection) string {
 	if s == nil || s.Length() == 0 {
 		return ""
@@ -513,8 +535,8 @@ func telegramText(s *goquery.Selection) string {
 			return
 		}
 		// Keep <br> line structure so cleanTelegramContent can drop chrome
-		// lines such as "Forwarded from …"; whitespace is collapsed afterwards.
-		if node.Type == html.ElementNode && node.Data == "br" {
+		// lines such as "Forwarded from …"; inline whitespace is normalized per line.
+		if node.Type == html.ElementNode && (node.Data == "br" || node.Data == "p" || node.Data == "div") {
 			parts = append(parts, "\n")
 		}
 		for child := node.FirstChild; child != nil; child = child.NextSibling {
@@ -541,9 +563,14 @@ var (
 func cleanTelegramContent(content string) string {
 	lines := make([]string, 0, 4)
 	for _, line := range strings.Split(content, "\n") {
-		if strings.TrimSpace(line) != "" {
-			lines = append(lines, line)
+		line = strings.Join(strings.Fields(line), " ")
+		if line == "" && (len(lines) == 0 || lines[len(lines)-1] == "") {
+			continue
 		}
+		lines = append(lines, line)
+	}
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
 	}
 	if len(lines) > 1 && telegramForwardedHeaderLine.MatchString(lines[0]) {
 		lines = lines[1:]
@@ -552,9 +579,9 @@ func cleanTelegramContent(content string) string {
 		lines = lines[:len(lines)-1]
 	}
 	content = strings.Join(lines, "\n")
-	content = strings.Join(strings.FieldsFunc(content, func(r rune) bool {
-		return unicode.IsSpace(r) || r >= 0x1c && r <= 0x1f
-	}), " ")
+	if strings.EqualFold(strings.TrimSpace(content), "Please open Telegram to view this post") {
+		return ""
+	}
 	content = strings.Map(func(r rune) rune {
 		if r <= 0x08 || r >= 0x0b && r <= 0x0c || r >= 0x0e && r <= 0x1f || r >= 0x7f && r <= 0x9f {
 			return -1
@@ -618,6 +645,22 @@ func telegramHashtags(content string) []string {
 		}
 	}
 	return tags
+}
+
+func telegramVideoCover(msg *goquery.Selection) string {
+	var image string
+	msg.Find("video[poster],.tgme_widget_message_video_thumb,.video-thumb img").EachWithBreak(func(_ int, s *goquery.Selection) bool {
+		if s.Closest(".tgme_widget_message_reply,.tgme_widget_message_forwarded_from").Length() > 0 {
+			return true
+		}
+		raw := s.AttrOr("poster", s.AttrOr("src", ""))
+		if m := backgroundURL.FindStringSubmatch(s.AttrOr("style", "")); len(m) > 1 {
+			raw = m[1]
+		}
+		image = safeRSSHTTPURL(raw, "https://t.me")
+		return image == ""
+	})
+	return image
 }
 
 func telegramMediaInfo(msg *goquery.Selection, pageURL string) map[string]any {
@@ -704,7 +747,7 @@ func telegramNormalizeURL(raw, pageURL string) string {
 	if strings.HasPrefix(raw, "/") {
 		return "https://t.me" + raw
 	}
-	if strings.Contains(raw, "cdn") && strings.Contains(raw, "t.me") {
+	if u, err := url.Parse(raw); err == nil && articlelink.HostIs(u.Hostname(), "t.me") {
 		if match := regexp.MustCompile(`cdn\d*\.t\.me/file/(.*)`).FindStringSubmatch(raw); len(match) > 1 {
 			return "https://t.me/file/" + match[1]
 		}

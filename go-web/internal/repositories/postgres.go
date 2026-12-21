@@ -90,7 +90,7 @@ func (p *Postgres) mediaEvidenceExpression() string {
 }
 
 func (p *Postgres) localizedProjection(ctx context.Context) string {
-	base := articleProjection + ", " + p.mediaEvidenceExpression()
+	base := articleProjection + ", " + p.mediaEvidenceExpression() + `, CASE WHEN s.source_type='telegram' AND a.telegram_context->>'source_unverified'='true' THEN a.telegram_context END`
 	if !isSerbian(ctx) {
 		return base
 	}
@@ -267,14 +267,22 @@ func (p *Postgres) scanArticleWithSourcePolicy(row interface{ Scan(...any) error
 	var sourceID *int64
 	var sourceType *string
 	var title, summary, content, url, imageURL, sourceName, category *string
-	var media, evidence []byte
+	var media, evidence, unverified []byte
 	var publishedAt, fetchedAt *time.Time
 	var isAd *bool
 	var adConf *float64
 	var adType, adReasoning *string
 	var cats, aiCats []byte
-	if err := row.Scan(&id, &sourceID, &title, &summary, &content, &url, &imageURL, &media, &publishedAt, &fetchedAt, &isAd, &adConf, &adType, &adReasoning, &sourceName, &category, &cats, &aiCats, &sourceType, &evidence); err != nil {
+	if err := row.Scan(&id, &sourceID, &title, &summary, &content, &url, &imageURL, &media, &publishedAt, &fetchedAt, &isAd, &adConf, &adType, &adReasoning, &sourceName, &category, &cats, &aiCats, &sourceType, &evidence, &unverified); err != nil {
 		return nil, false, err
+	}
+	if len(unverified) > 0 {
+		postText, postURL := telegramPostFallback(unverified)
+		name := "Telegram"
+		if sourceName != nil && *sourceName != "" {
+			name += " · " + *sourceName
+		}
+		sourceName, url, content = &name, &postURL, &postText
 	}
 	if clean && title != nil {
 		v := cleanText(*title)
@@ -286,6 +294,13 @@ func (p *Postgres) scanArticleWithSourcePolicy(row interface{ Scan(...any) error
 	}
 	if clean && content != nil {
 		v := cleanText(*content)
+		if sourceType != nil && *sourceType == "telegram" {
+			lines := strings.Split(*content, "\n")
+			for i, line := range lines {
+				lines[i] = cleanText(line)
+			}
+			v = strings.Join(lines, "\n")
+		}
 		content = &v
 	}
 	var mediaValue any = []any{}
@@ -360,6 +375,9 @@ func (p *Postgres) scanArticleWithSourcePolicy(row interface{ Scan(...any) error
 	}
 	imageV = stringOrNil(imageURL)
 	item := map[string]any{"id": id, "article_id": id, "title": titleV, "summary": summaryV, "image_url": imageV, "primary_image": stringOrNil(primary), "media_files": mediaValue, "url": urlV, "domain": domain, "category": valueOr(category, "Other"), "categories": catValue, "ai_categories": aiValue, "published_at": pAt, "fetched_at": fAt, "is_advertisement": ad, "is_advertisement_value": boolOrNil(isAd), "ad_confidence": conf, "ad_type": adTypeV, "ad_reasoning": adReasoningV, "source_id": sid, "source_name": source}
+	if len(unverified) > 0 {
+		item["source_unverified"] = true
+	}
 	if includeContent {
 		item["content"] = stringOrNil(content)
 	} else if content != nil {
@@ -368,6 +386,21 @@ func (p *Postgres) scanArticleWithSourcePolicy(row interface{ Scan(...any) error
 		item["content"] = nil
 	}
 	return item, sourceType != nil && *sourceType == "rss", nil
+}
+
+func telegramPostFallback(raw []byte) (string, string) {
+	var post struct {
+		Text string `json:"source_text"`
+		URL  string `json:"telegram_url"`
+	}
+	if json.Unmarshal(raw, &post) != nil {
+		return "", ""
+	}
+	u, err := url.Parse(post.URL)
+	if err != nil || u.Scheme != "https" || u.User != nil || (u.Host != "t.me" && u.Host != "telegram.me") {
+		return post.Text, ""
+	}
+	return post.Text, post.URL
 }
 
 func stringOrNil(value *string) any {

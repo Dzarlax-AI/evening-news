@@ -69,7 +69,7 @@ GRANT SELECT (id, title, source_title, url, content, summary, source_id,
 ON :"news_schema".articles TO news_processing_runtime;
 GRANT UPDATE (title, content, summary, summary_processed, category_processed, ad_processed,
               is_advertisement, processing_attempts, processing_state, next_attempt_at,
-              last_processing_error, image_url, media_files, media_evidence, ad_confidence, ad_type,
+              last_processing_error, image_url, media_files, media_evidence, telegram_context, ad_confidence, ad_type,
               ad_reasoning, published_at, processed, completed_processing_claim)
 ON :"news_schema".articles TO news_processing_runtime;
 GRANT SELECT ON :"news_schema".sources, :"news_schema".categories, :"news_schema".category_mapping

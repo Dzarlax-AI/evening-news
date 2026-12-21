@@ -154,7 +154,7 @@ function workerState(node, data) {
 }
 
 function sourceState(node, {sources}) {
-    const errors = sources.filter(sourceHasError);
+    const errors = sources.filter(s => s.is_active && sourceHasError(s));
     const active = sources.filter(s => s.is_active).length;
     const summary = 'Включено ' + count(active) + ' / ' + count(sources.length) + ' · С ошибками ' + count(errors.length);
     const issue = !active || errors.length > 0;

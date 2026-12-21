@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -645,6 +646,18 @@ func findURLDuplicate(ctx context.Context, tx pgx.Tx, urls []string) (*dbArticle
 	return &a, nil
 }
 func updateExisting(ctx context.Context, tx pgx.Tx, old dbArticle, a Article) (bool, error) {
+	if a.SourceType == "telegram" {
+		// A later choice for the same post must not rename an existing article.
+		if old.URL != a.URL {
+			return false, nil
+		}
+		if link, _ := a.RawData["original_link"].(string); link != "" && a.RawData["source_verified"] != true && old.Content != "" {
+			a.Content = nil
+		}
+	}
+	if a.SourceType == "rss" && a.Content != nil && utf8.RuneCountInString(*a.Content) < utf8.RuneCountInString(old.Content) {
+		a.Content = nil
+	}
 	var published any
 	if a.PublishedAt != nil {
 		published = a.PublishedAt.UTC()
@@ -658,7 +671,16 @@ func updateExisting(ctx context.Context, tx pgx.Tx, old dbArticle, a Article) (b
  WHEN published_at IS NULL THEN $6::timestamp
  WHEN published_at::time = time '00:00' AND $6::timestamp::time <> time '00:00'
  AND abs($6::timestamp::date - published_at::date) <= 1 THEN $6::timestamp
- ELSE published_at END,hash_content=COALESCE(NULLIF($7,''),hash_content),telegram_context=COALESCE($8::jsonb,telegram_context) WHERE id=$1 AND NOT (processed IS TRUE AND COALESCE(summary,'')<>'')`, old.ID, a.Title, nullableNonempty(a.Content), a.URL, nullableNonempty(a.ImageURL), published, contentHash(a.Title, a.URL), nullableJSON(telegramContext(a)))
+ ELSE published_at END,hash_content=COALESCE(NULLIF($7,''),hash_content),telegram_context=COALESCE($8::jsonb,telegram_context) WHERE id=$1 AND NOT (processed IS TRUE AND COALESCE(summary,'')<>'')
+ AND NOT (COALESCE(telegram_context->>'source_verified','')='true' AND COALESCE($8::jsonb->>'source_verified','')<>'true')
+ AND (NULLIF($2,'') IS NOT NULL AND title IS DISTINCT FROM $2
+ OR $3::text IS NOT NULL AND content IS DISTINCT FROM $3
+ OR NULLIF($4,'') IS NOT NULL AND url IS DISTINCT FROM $4
+ OR $5::text IS NOT NULL AND image_url IS DISTINCT FROM $5
+ OR $6::timestamp IS NOT NULL AND (published_at IS NULL OR
+   (published_at::time = time '00:00' AND $6::timestamp::time <> time '00:00'
+    AND abs($6::timestamp::date - published_at::date) <= 1))
+ OR $8::jsonb IS NOT NULL AND telegram_context IS DISTINCT FROM $8::jsonb)`, old.ID, a.Title, nullableNonempty(a.Content), a.URL, nullableNonempty(a.ImageURL), published, contentHash(a.Title, a.URL), nullableJSON(telegramContext(a)))
 	if err != nil {
 		if pgCode(err) == "23505" {
 			if rollbackErr := sp.Rollback(ctx); rollbackErr != nil {
@@ -720,6 +742,12 @@ func telegramContext(a Article) json.RawMessage {
 		"posted_at": a.RawData["posted_at"], "source_text": sourceText, "metadata_known": mediaKnown && linksKnown,
 		"has_media": hasMedia, "external_links": links,
 		"admission_uncertain": !admissionUncertainKnown || admissionUncertain,
+	}
+	if reason, ok := a.RawData["choice_reason"].(string); ok && reason != "" {
+		context["choice_reason"] = reason
+	}
+	if a.RawData["source_verified"] == true {
+		context["source_verified"] = true
 	}
 	// Keep the exact post permalink: the article URL may be an external link,
 	// and expiring Telegram media can only be refreshed from the post itself.

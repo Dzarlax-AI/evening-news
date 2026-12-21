@@ -424,18 +424,21 @@ func (p *Processor) processOne(ctx context.Context, f store.Fence, a store.Artic
 			fields["media_files"] = extractedMedia
 		}
 	}
+	telegramSourceText, telegramMetadata := parseTelegramContext(a.TelegramContext)
+	linkedPost := a.SourceType == "telegram" && ExtractableURL(a.URL)
+	verifiedPost := linkedPost && telegramMetadata.Verified && strings.TrimSpace(a.Content) != ""
 	ordinaryFreshAccepted := false
 	extractNeeded := forceExtract
-	if !forceMode && !summaryDone {
+	if !forceMode && !summaryDone && !linkedPost {
 		ok, reason := shouldProcess(a.Title, content, a.URL, a.SourceType, true)
 		if !ok {
-			extractNeeded = reasonNeedsExtraction(reason)
+			extractNeeded = reasonNeedsExtraction(reason) && ExtractableURL(a.URL)
 			if !extractNeeded {
 				return p.finish(ctx, f, a, attempt, fp, Outcome{State: StateRejected, Fields: fields, Error: "smart_filter_rejected"})
 			}
 		}
 	}
-	if !forceMode && !summaryDone && isSummarySourceType(a.SourceType) && ExtractableURL(a.URL) {
+	if !forceMode && !summaryDone && isSummarySourceType(a.SourceType) && ExtractableURL(a.URL) && !verifiedPost {
 		extractNeeded = true
 	}
 	if extractNeeded {
@@ -461,6 +464,10 @@ func (p *Processor) processOne(ctx context.Context, f store.Fence, a store.Artic
 		}
 		fp = contextFP
 		fresh, extractErr := p.extract(workCtx, f, a, attempt, contextFP, contextContent)
+		if linkedPost && extractErr != nil && !isFatal(extractErr) && workCtx.Err() == nil && !errors.Is(extractErr, ErrResourceLimit) {
+			fresh = Extracted{Error: "extraction_unavailable", Retryable: true}
+			extractErr = nil
+		}
 		if extractErr != nil {
 			if isFatal(extractErr) {
 				return Outcome{}, attempt, withPhase("extract_article", extractErr)
@@ -473,11 +480,23 @@ func (p *Processor) processOne(ctx context.Context, f store.Fence, a store.Artic
 			}
 			return p.finish(ctx, f, a, attempt, fp, Outcome{State: StateRetryWait, Fields: fields, Error: "extraction_unavailable"})
 		}
+		if !forceExtract && a.SourceType == "rss" && feedAccessRefused(fresh) && isGoodExtractionContent(a.Content, p.textLimit()) {
+			fresh = Extracted{}
+		}
+		if linkedPost && !verifiedPost && fresh.Error != "" && telegramFallbackAllowed(fresh, attempt, p.maxAttempts()) {
+			// A final refusal leaves the caption readable only as a Telegram post.
+			fields["source_unverified"] = true
+			if strings.TrimSpace(telegramSourceText) != "" {
+				content = telegramSourceText
+			}
+			fresh = Extracted{}
+			forceExtract = false
+		}
 		if fresh.Error != "" {
 			if fresh.Terminal {
 				return p.finish(ctx, f, a, attempt, fp, Outcome{State: StateRejected, Fields: fields, Error: fresh.Error})
 			}
-			if forceExtract || (fresh.Error != "no_content" && fresh.Error != "needs_selector_study" && fresh.Error != "invalid_content") {
+			if linkedPost || forceExtract || (fresh.Error != "no_content" && fresh.Error != "needs_selector_study" && fresh.Error != "invalid_content") {
 				return p.finish(ctx, f, a, attempt, fp, Outcome{State: StateRetryWait, Fields: fields, Error: fresh.Error, RetryAfterSeconds: fresh.RetryAfterSeconds})
 			}
 			if len(strings.TrimSpace(a.Content)) < 30 {
@@ -508,6 +527,13 @@ func (p *Processor) processOne(ctx context.Context, f store.Fence, a store.Artic
 			if candidateAccepted && !forceExtract && len(strings.TrimSpace(candidate)) < 30 {
 				candidateAccepted = false
 			}
+			if linkedPost && len([]rune(strings.TrimSpace(a.Title))) < filterMinTitle {
+				a.Title = strings.TrimSpace(fresh.Title)
+				if len([]rune(a.Title)) < filterMinTitle {
+					a.Title = "Telegram Post"
+				}
+				fields["title"] = a.Title
+			}
 			if candidateAccepted && !forceMode {
 				if ok, _ := shouldProcess(a.Title, candidate, a.URL, a.SourceType, false); !ok {
 					candidateAccepted = false
@@ -516,7 +542,10 @@ func (p *Processor) processOne(ctx context.Context, f store.Fence, a store.Artic
 			if candidateAccepted {
 				content = candidate
 				ordinaryFreshAccepted = !forceExtract && !forceMode && !summaryDone
-				if len([]rune(strings.TrimSpace(candidate))) > len([]rune(a.Content)) {
+				if linkedPost {
+					fields["source_unverified"] = false
+				}
+				if linkedPost || len([]rune(strings.TrimSpace(candidate))) > len([]rune(a.Content)) {
 					fields["content"] = candidate
 				}
 				if a.SourceType != "rss" && a.ImageURL == "" && fresh.ImageURL != "" {
@@ -533,6 +562,12 @@ func (p *Processor) processOne(ctx context.Context, f store.Fence, a store.Artic
 				if d := publicationUpgrade(a, fresh.PublicationDate); d != nil {
 					fields["published_at"] = d
 				}
+			} else if linkedPost && !verifiedPost {
+				fields["source_unverified"] = true
+				if strings.TrimSpace(telegramSourceText) != "" {
+					content = telegramSourceText
+				}
+				forceExtract = false
 			} else if forceExtract {
 				return p.finish(ctx, f, a, attempt, fp, Outcome{State: StateRetryWait, Fields: fields, Error: "content_refresh_unavailable"})
 			} else {
@@ -549,7 +584,7 @@ func (p *Processor) processOne(ctx context.Context, f store.Fence, a store.Artic
 	if IsChallengeText(content) {
 		return p.finish(ctx, f, a, attempt, fp, Outcome{State: StateRetryWait, Fields: fields, Error: "extraction_challenge"})
 	}
-	if extractNeeded && !forceExtract && !summaryDone {
+	if (extractNeeded || verifiedPost) && !forceExtract && !summaryDone {
 		ok, _ := shouldProcess(a.Title, content, a.URL, a.SourceType, false)
 		if !ok {
 			return p.finish(ctx, f, a, attempt, fp, Outcome{State: StateRejected, Fields: fields, Error: "smart_filter_rejected"})
@@ -560,7 +595,6 @@ func (p *Processor) processOne(ctx context.Context, f store.Fence, a store.Artic
 	if bilingual {
 		input["locales"] = []string{"ru", "sr-Latn"}
 	}
-	telegramSourceText, telegramMetadata := parseTelegramContext(a.TelegramContext)
 	var admissionContext string
 	if a.SourceType == "telegram" && strings.TrimSpace(telegramSourceText) != "" && EnforceTextLimit(telegramSourceText, p.textLimit()) == nil {
 		input["original_context"] = telegramSourceText
@@ -657,7 +691,15 @@ func (p *Processor) processOne(ctx context.Context, f store.Fence, a store.Artic
 	return p.finishAndObserveDedup(ctx, f, a, attempt, fp, out, originalText)
 }
 
+func telegramFallbackAllowed(out Extracted, attempt, limit int) bool {
+	if out.Error == "busy" || out.Error == "native_browser_busy" || out.Error == "resource_limit" {
+		return false
+	}
+	return out.Terminal || attempt >= limit || (!out.Retryable && (out.Error == "no_content" || out.Error == "needs_selector_study" || out.Error == "upstream_http_rejected" || out.Error == "upstream_forbidden" || out.Error == "access_denied"))
+}
+
 type telegramAdmissionMetadata struct {
+	Verified           bool
 	Known              bool
 	HasAttachments     bool
 	AdmissionUncertain bool
@@ -666,6 +708,7 @@ type telegramAdmissionMetadata struct {
 
 func parseTelegramContext(raw json.RawMessage) (string, telegramAdmissionMetadata) {
 	var context struct {
+		Verified           bool     `json:"source_verified"`
 		SourceText         string   `json:"source_text"`
 		MetadataKnown      bool     `json:"metadata_known"`
 		HasMedia           bool     `json:"has_media"`
@@ -675,7 +718,7 @@ func parseTelegramContext(raw json.RawMessage) (string, telegramAdmissionMetadat
 	if len(raw) == 0 || json.Unmarshal(raw, &context) != nil {
 		return "", telegramAdmissionMetadata{}
 	}
-	return context.SourceText, telegramAdmissionMetadata{Known: context.MetadataKnown, HasAttachments: context.HasMedia, AdmissionUncertain: context.AdmissionUncertain, ExternalLinks: context.ExternalLinks}
+	return context.SourceText, telegramAdmissionMetadata{Verified: context.Verified, Known: context.MetadataKnown, HasAttachments: context.HasMedia, AdmissionUncertain: context.AdmissionUncertain, ExternalLinks: context.ExternalLinks}
 }
 
 func effectiveTelegramAdmission(raw any, originalContext string, metadata telegramAdmissionMetadata) map[string]any {
@@ -792,6 +835,13 @@ func (p *Processor) finish(ctx context.Context, f store.Fence, a store.Article, 
 	cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cleanupCancel()
 	persisted := o.Persist(attempt, time.Now().UTC(), Limits{MaxAttempts: p.maxAttempts(), Initial: p.RetryInitial, Later: p.RetryLater})
+	if persisted.State == StateExhausted && a.SourceType == "telegram" && ExtractableURL(a.URL) {
+		if _, verified := persisted.Fields["source_unverified"]; !verified {
+			if _, metadata := parseTelegramContext(a.TelegramContext); !metadata.Verified {
+				persisted.Fields["source_unverified"] = true
+			}
+		}
+	}
 	if cats, ok := persisted.Fields["categories"].([]Category); ok {
 		converted := make([]store.Category, 0, len(cats))
 		for _, c := range cats {
@@ -868,6 +918,19 @@ func publicationUpgrade(a store.Article, raw string) *time.Time {
 		return nil
 	}
 	return d
+}
+
+func feedAccessRefused(out Extracted) bool {
+	if out.Error == "" || out.upstreamStatus >= 500 || (out.Error == "native_browser_http_rejected" && out.Retryable) {
+		return false
+	}
+	switch out.upstreamStatus {
+	case 401, 403, 451:
+		return true
+	case 0:
+		return out.Error == "upstream_auth_required" || out.Error == "upstream_forbidden" || out.Error == "access_denied" || out.failureReason == "access_denied"
+	}
+	return false
 }
 
 func isSummarySourceType(sourceType string) bool {

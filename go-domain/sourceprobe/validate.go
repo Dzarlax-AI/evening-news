@@ -406,6 +406,12 @@ func validTelegramArticle(v any, name string) bool {
 		}
 		keys = append(keys, "posted_at")
 	}
+	if value, exists := raw["choice_reason"]; exists {
+		if !bounded(value, 64) {
+			return false
+		}
+		keys = append(keys, "choice_reason")
+	}
 	if value, exists := raw["admission_uncertain"]; exists {
 		if _, valid := value.(bool); !valid {
 			return false
@@ -502,7 +508,14 @@ func validPage(v any, s Source, d map[string]any) bool {
 	}
 	for _, x := range items {
 		item, ok := obj(x)
-		if !ok || !exact(item, "title", "link", "description", "published", "content_type", "id", "source", "source_url") {
+		keys := []string{"title", "link", "description", "published", "content_type", "id", "source", "source_url"}
+		if image, exists := item["image_url"]; exists {
+			if !safeURL(image) {
+				return false
+			}
+			keys = append(keys, "image_url")
+		}
+		if !ok || !exact(item, keys...) {
 			return false
 		}
 		for k, n := range map[string]int{"title": 5 * 1024 * 1024, "link": 8192, "description": 2048, "content_type": 64, "id": 64, "source": 256, "source_url": 8192} {

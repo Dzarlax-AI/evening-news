@@ -1,6 +1,7 @@
 FROM golang:1.26.10-bookworm@sha256:386f0cbb8fb3402ff5a15048c96731e6ff37142d31182f3b72306359a1f5e9b7 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
+COPY articlelink/go.mod ./articlelink/
 RUN go mod download && go mod verify
 COPY . .
 ARG BUILD_VERSION=development

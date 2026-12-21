@@ -73,3 +73,18 @@ func TestPublicationUpgrade(t *testing.T) {
 		t.Fatal("plain post changed")
 	}
 }
+
+func TestTelegramVerificationOutcomes(t *testing.T) {
+	retry := Extracted{Error: "native_browser_http_rejected", Retryable: true}
+	if telegramFallbackAllowed(retry, 1, 3) || !telegramFallbackAllowed(retry, 3, 3) || telegramFallbackAllowed(Extracted{Error: "busy"}, 3, 3) || !telegramFallbackAllowed(Extracted{Error: "upstream_auth_required", Terminal: true}, 1, 3) {
+		t.Fatal("verification retry policy")
+	}
+	for _, host := range []string{"maps.app.goo.gl", "www.google.com/search", "play.google.com", "apps.apple.com", "wa.me", "forms.gle", "wolt.com", "booking.com", "rent.example", "example.org/promo/a", "bit.ly", "www.x.com", "t.me"} {
+		if ExtractableURL("https://" + host) {
+			t.Errorf("non-article %s", host)
+		}
+	}
+	if !ExtractableURL("https://ovdix.com/story?via=t.me") || hasExtractionSkipDomain("https://ovdix.com/story?via=t.me") {
+		t.Fatal("host boundary")
+	}
+}

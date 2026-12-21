@@ -52,12 +52,12 @@ test('sources render stored values as text, restrict URLs, count errors and togg
     let complete;
     const name = "<img src=x onerror=alert(1)> O'Brien";
     const message = '<script>bad()</script>';
-    const item = {name, url: 'javascript:alert(1)', error_count: 0, last_error: message, source_type: 'rss', articles_count: 2, is_active: true};
+    const item = {name, url: 'javascript:alert(1)', consecutive_failures: 3, degraded: true, last_failure: '2026-12-01T10:00:00', last_error: message, source_type: 'rss', articles_count: 2, is_active: true};
     const calls = [];
     const {ctx, get} = fixture(async (url, options) => {
         calls.push([url, options.method, options.body && JSON.parse(options.body)]);
         if (options.method === 'PUT') return new Promise(resolve => { complete = resolve; });
-        return Response.json({sources: [{...item, id: 1}, {...item, id: 2, last_error: '', url: 'https://example.test/feed'}]});
+        return Response.json({sources: [{...item, id: 1}, {...item, id: 2, consecutive_failures: 0, degraded: false, last_error: '', url: 'https://example.test/feed'}]});
     });
     const table = get('sources');
     table.dataset.unconfirmed = 'Unexpected state';

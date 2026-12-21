@@ -133,6 +133,7 @@ type Extracted struct {
 	Terminal              bool                   `json:"-"`
 	study                 *extractionStudySnapshot
 	applied               bool
+	upstreamStatus        int
 	failureReason         string
 	pendingEditorialMedia bool
 	documentURL           string
@@ -383,6 +384,7 @@ func (c *ExtractorClient) extractOnce(ctx context.Context, rawURL, title, source
 			Retryable         *bool  `json:"retryable"`
 			RetryAfterSeconds *int   `json:"retry_after_seconds"`
 			Reason            string `json:"reason"`
+			UpstreamStatus    int    `json:"upstream_status"`
 		} `json:"error"`
 		Observations []ExtractorObservation `json:"observations"`
 	}
@@ -407,6 +409,7 @@ func (c *ExtractorClient) extractOnce(ctx context.Context, rawURL, title, source
 			return Extracted{}, fatal("extractor_protocol")
 		}
 		out.Error = envelope.Error.Code
+		out.upstreamStatus = envelope.Error.UpstreamStatus
 		out.failureReason = envelope.Error.Reason
 		out.Retryable = *envelope.Error.Retryable
 		if envelope.Error.RetryAfterSeconds != nil {
@@ -432,7 +435,7 @@ func (c *ExtractorClient) extractOnce(ctx context.Context, rawURL, title, source
 			out.Error = "extractor_failed"
 		}
 	}
-	out.Terminal = terminalExtractorError(out.Error)
+	out.Terminal = terminalExtractorError(out.Error) && !(out.Error == "native_browser_http_rejected" && out.Retryable)
 	for _, m := range out.MediaFiles {
 		if _, ok := m["type"].(string); !ok {
 			return Extracted{}, fatal("extractor_protocol")

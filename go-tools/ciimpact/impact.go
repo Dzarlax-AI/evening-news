@@ -19,7 +19,7 @@ import (
 	"strings"
 )
 
-var Modules = []string{"go", "go-background", "go-domain", "go-editorial", "go-execution", "go-ingestion", "go-processing", "go-scheduler", "go-tools", "go-web", "go-worker"}
+var Modules = []string{"go", "go-background", "go-domain", "go-editorial", "go-execution", "go-ingestion", "go-processing", "go-scheduler", "go-tools", "go-web", "go-worker", "go/articlelink"}
 var Targets = []string{"background", "executor", "web"}
 var CheckNames = []string{"extractor", "browser", "recovery"}
 
@@ -56,8 +56,8 @@ var sourceReaders = map[string][]string{
 	"go-tools/cmd/prepare-runtime-env/main.go":            {"go-tools/configcatalog"},
 }
 var reviewedRecipes = map[string][]string{
-	"docker/Dockerfile":           {"d24c0c0ff5fbb335944742b2f4e855f7bd5185b6957cc3d19831f1f2bffb9d3e", "9ac3e9e40785d9f6e9d39340a228c071962f084a0275bfdfa9c2669208d94ddf", "fe3d2479aa1ecb3f0ae75144b6882eade51525ec24dcd69178ab5105864555a0", "23aea6a0e98e41ce8d2621894a603e31bd8d02498ec88f599a33f235f6071b0b", "3c5096cb7a5b5bc198962c0af01212daa408b955dc02ab455c5f6983e8139092", "7bb21c410c67a5ca9185a2a386f1142c0b764c03b0441e1cdb77966e82349c13", "d96e96b0f2b0e0e1b7f1514b7e79f33b03dc18e69e179a1cb3b2249f0c94a7b5", "4a6907d359351a7c138b7e42c35882633fb5d3e136348aff142880f74e5079ca", "16a7caab424735b13256d63da0ea64e2f156957b250915d66266b7c99beeb08d", "58bc88b9d15d0cea3a2e5d6a36936ba97b437152eae84f5f9958b44f081ad714"},
-	"docker/Dockerfile.extractor": {"04f832b3cde6aefef5f7179330498dcb49975fd6520f74523ff60573efe4b09f"},
+	"docker/Dockerfile":           {"d24c0c0ff5fbb335944742b2f4e855f7bd5185b6957cc3d19831f1f2bffb9d3e", "9ac3e9e40785d9f6e9d39340a228c071962f084a0275bfdfa9c2669208d94ddf", "fe3d2479aa1ecb3f0ae75144b6882eade51525ec24dcd69178ab5105864555a0", "23aea6a0e98e41ce8d2621894a603e31bd8d02498ec88f599a33f235f6071b0b", "3c5096cb7a5b5bc198962c0af01212daa408b955dc02ab455c5f6983e8139092", "7bb21c410c67a5ca9185a2a386f1142c0b764c03b0441e1cdb77966e82349c13", "d96e96b0f2b0e0e1b7f1514b7e79f33b03dc18e69e179a1cb3b2249f0c94a7b5", "4a6907d359351a7c138b7e42c35882633fb5d3e136348aff142880f74e5079ca", "16a7caab424735b13256d63da0ea64e2f156957b250915d66266b7c99beeb08d", "58bc88b9d15d0cea3a2e5d6a36936ba97b437152eae84f5f9958b44f081ad714", "9101dad0f264a9cbacc02957dcd1c3d144091b05c61b5f3483341c0224e51d39"},
+	"docker/Dockerfile.extractor": {"04f832b3cde6aefef5f7179330498dcb49975fd6520f74523ff60573efe4b09f", "9e9da50e4aeebabe3d1b3f678ff8bdf3ef52e0409d88c540fa6f7e2cd7edde66"},
 	"docker/Dockerfile.browser":   {"37368cf07b34d01be992c25675c0fdde00ee06bfb89b9214c6c2fb9408893066"},
 }
 
@@ -223,6 +223,9 @@ func readSnapshot(root, rev string) (*snapshot, error) {
 	return s, nil
 }
 func module(p string) string {
+	if p == "go/articlelink" || strings.HasPrefix(p, "go/articlelink/") {
+		return "go/articlelink"
+	}
 	for _, m := range Modules {
 		if p == m || strings.HasPrefix(p, m+"/") {
 			return m
@@ -288,6 +291,9 @@ func included(s *snapshot, target, f string, pkgs map[string]bool) bool {
 	}
 	if target == "web" && (strings.HasPrefix(f, "go-web/templates/") || strings.HasPrefix(f, "go-web/contracts/") || strings.HasPrefix(f, "web/static/") || f == "web/package.json" || f == "web/package-lock.json" || f == "web/tsconfig.json") {
 		return true
+	}
+	if f == "go/articlelink/go.mod" {
+		return target == "background" || target == "executor" || target == "extractor"
 	}
 	// Every module manifest visible to its build stage influences dependency resolution.
 	ms := map[string][]string{"web": {"go-web", "go-tools"}, "background": {"go-background", "go-tools", "go-worker", "go-scheduler", "go-ingestion", "go-processing", "go-execution"}, "executor": {"go-domain", "go-editorial", "go", "go-tools"}, "extractor": {"go"}}

@@ -9,7 +9,7 @@ interface Window {
     compactTime(value?: string): string;
     formatTime(value?: string): string;
     formatUSD(value: number): string;
-    sourceHasError(source: {error_count: number; last_error?: string}): boolean;
+    sourceHasError(source: {consecutive_failures: number; degraded: boolean}): boolean;
     showNotification(message: string, type?: string): void;
     httpURL(value: string): string | null;
     tableRow(table: HTMLTableElement, cells: (Node | string)[]): HTMLTableRowElement;
@@ -19,7 +19,7 @@ interface Window {
 (() => {
   type Source = {
     id: number; name: string; url: string; source_type: string; is_active: boolean; articles_count: number;
-    error_count: number; last_error?: string; last_updated?: string; last_success?: string;
+    consecutive_failures: number; degraded: boolean; empty_runs: number; last_failure?: string; last_error?: string; last_updated?: string; last_success?: string;
   };
   type Category = {
     id: number; category: string; display_name: string; serbian_display_name?: string;
@@ -101,12 +101,14 @@ interface Window {
     const failed = sourceHasError(source);
     const state = el('div');
     if (!source.is_active) state.append(el('span', copy.disabled, 'state muted'));
-    if (failed) state.append(el('span', copy.error, 'state danger'));
-    if (failed && source.last_error) state.append(el('small', source.last_error));
+    if (failed) state.append(el('span', source.degraded ? copy.degraded : copy.error, 'state danger'));
+    if (source.consecutive_failures) state.append(el('small', copy.failures + ' ' + source.consecutive_failures));
+    if (source.empty_runs) state.append(el('small', copy.emptyRuns + ' ' + source.empty_runs));
+    if (source.last_failure) state.append(el('small', [copy.lastFailure, compactTime(source.last_failure), source.last_error].filter(Boolean).join(' · ')));
     const last = compactTime(source.last_updated || source.last_success);
     const updated = el('div', last);
     const success = compactTime(source.last_success);
-    if (source.last_success && success !== last) updated.append(el('small', copy.lastSuccess + ' ' + success));
+    if (source.last_success) updated.append(el('small', copy.lastSuccess + ' ' + success));
     const toggle = el('input');
     toggle.type = 'checkbox';
     toggle.checked = pending.get(source.id) ?? source.is_active;

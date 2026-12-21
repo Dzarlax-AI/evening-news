@@ -38,7 +38,26 @@ func pgConflict(err error) bool {
 }
 
 func (r *ManagementRepository) Sources(ctx context.Context) (map[string]any, error) {
-	rows, err := r.pool.Query(ctx, `SELECT s.id,s.name,s.source_type,s.url,s.enabled,s.last_fetch,s.last_success,s.error_count,s.last_error,(SELECT count(*) FROM articles a WHERE a.source_id=s.id) FROM sources s ORDER BY s.id`)
+	rows, err := r.pool.Query(ctx, `WITH runs AS (
+ SELECT source_id,fetched_at,error_code,state='succeeded' AS ok,saved,
+   row_number() OVER (PARTITION BY source_id ORDER BY fetched_at DESC,run_id DESC) AS n,
+   max(fetched_at) FILTER (WHERE saved>0) OVER (PARTITION BY source_id) AS last_new
+ FROM article_ingestion_source_runs
+ WHERE fetched_at IS NOT NULL AND state IN ('succeeded','failed','partial','resource_limit','unavailable')
+), health AS (
+ SELECT source_id,max(fetched_at) AS latest,max(fetched_at) FILTER (WHERE ok) AS success,
+   max(fetched_at) FILTER (WHERE NOT ok) AS failure,
+   (array_agg(error_code ORDER BY n) FILTER (WHERE NOT ok))[1] AS code,
+   coalesce(min(n) FILTER (WHERE ok)-1,count(*)) AS failures,
+   coalesce(min(n) FILTER (WHERE NOT ok OR saved>0)-1,count(*)) AS empty_runs,
+   max(last_new) AS last_new,
+   bool_or(saved>0 AND last_new::date-fetched_at::date BETWEEN 7 AND 13) AS weekly
+ FROM runs GROUP BY source_id
+)
+SELECT s.id,s.name,s.source_type,s.url,s.enabled,h.latest,h.success,h.failure,h.code,
+ coalesce(h.failures,0),coalesce(h.empty_runs,0),h.last_new,coalesce(h.weekly,false),
+ (SELECT count(*) FROM articles a WHERE a.source_id=s.id)
+FROM sources s LEFT JOIN health h ON h.source_id=s.id ORDER BY s.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -48,17 +67,26 @@ func (r *ManagementRepository) Sources(ctx context.Context) (map[string]any, err
 		var id int64
 		var name, typ, raw string
 		var active bool
-		var lastFetch, lastSuccess *time.Time
-		var errorsCount int
+		var lastFetch, lastSuccess, lastFailure, lastNew *time.Time
+		var weekly bool
+		var failures, emptyRuns int
 		var lastError *string
 		var count int64
-		if err = rows.Scan(&id, &name, &typ, &raw, &active, &lastFetch, &lastSuccess, &errorsCount, &lastError, &count); err != nil {
+		if err = rows.Scan(&id, &name, &typ, &raw, &active, &lastFetch, &lastSuccess, &lastFailure, &lastError, &failures, &emptyRuns, &lastNew, &weekly, &count); err != nil {
 			return nil, err
 		}
-		out = append(out, map[string]any{"id": id, "name": name, "source_type": typ, "url": raw, "is_active": active, "last_updated": isoNaive(lastFetch), "last_success": isoNaive(lastSuccess), "articles_count": count, "error_count": errorsCount, "last_error": lastError})
+		out = append(out, map[string]any{"id": id, "name": name, "source_type": typ, "url": raw, "is_active": active, "last_updated": isoNaive(lastFetch), "last_success": isoNaive(lastSuccess), "articles_count": count, "error_count": failures, "last_error": lastError,
+			"last_failure": isoNaive(lastFailure), "consecutive_failures": failures, "empty_runs": emptyRuns,
+			"degraded": sourceDegraded(failures, emptyRuns, weekly, lastNew, lastSuccess)})
 	}
 	return map[string]any{"sources": out}, rows.Err()
 }
+
+// Weekly sources also saved articles in the week preceding their last productive week.
+func sourceDegraded(failures, emptyRuns int, weekly bool, lastNew, lastSuccess *time.Time) bool {
+	return failures >= 3 || (weekly && emptyRuns > 0 && lastNew != nil && lastSuccess != nil && lastSuccess.Sub(*lastNew) >= 7*24*time.Hour)
+}
+
 func (r *ManagementRepository) CreateSource(ctx context.Context, in management.SourceCreate) (map[string]any, error) {
 	active := true
 	if in.IsActive != nil {

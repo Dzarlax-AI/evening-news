@@ -58,6 +58,7 @@ func TestParseTelegramChannelMatchesPythonBaseline(t *testing.T) {
 					t.Fatal("admission_uncertain signal missing")
 				}
 				delete(rawData, "admission_uncertain")
+				delete(rawData, "choice_reason")
 				if raw, ok := row["published_at"].(string); ok && raw != "" {
 					parsed, err := time.Parse(time.RFC3339Nano, raw)
 					if err != nil {
@@ -76,6 +77,31 @@ func TestParseTelegramChannelMatchesPythonBaseline(t *testing.T) {
 			}
 			if name == "channel" {
 				got = withoutIntentionalTelegramCleanupFixes(t, got.([]any))
+			}
+			// The frozen collector flattened lines and chose forwarded and attachment links.
+			if name == "channel" {
+				for _, expected := range want.([]any) {
+					row := expected.(map[string]any)
+					raw := row["raw_data"].(map[string]any)
+					switch raw["message_id"] {
+					case "101":
+						raw["external_links"] = []any{raw["original_link"]}
+						row["content"] = strings.Replace(row["content"].(string), "! ", "!\n", 1)
+						row["title"] = strings.Split(row["content"].(string), "\n")[0]
+					case "102", "106", "115", "123", "124":
+						row["url"] = raw["telegram_url"]
+						raw["external_links"] = []any{}
+						raw["original_link"] = nil
+						if raw["message_id"] == "102" {
+							row["image_url"] = "https://cdn.example.org/poster.jpg"
+							row["published_at"] = "2026-10-22T00:15:00Z"
+						}
+					case "120":
+						row["url"] = "https://example.org/story?keep=one&keep=two"
+						raw["original_link"] = row["url"]
+						raw["external_links"] = []any{row["url"]}
+					}
+				}
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("Go Telegram output differs from Python baseline at %s", firstTelegramDifference(got, want, "$"))
@@ -248,15 +274,15 @@ func TestCleanTelegramContentRemovesOnlyIdentifiableChrome(t *testing.T) {
 		"➡️ Breaking: parliament approves the budget":              "➡️ Breaking: parliament approves the budget",
 		"Forwarded from Daily News: storm hits the coast":          "Forwarded from Daily News: storm hits the coast",
 		"Forwarded from X\nActual story text here":                 "Actual story text here",
-		"Update\n➡️ Parliament approved the budget today":          "Update ➡️ Parliament approved the budget today",
-		"Today's update:\n➡️ The evacuation order has been lifted": "Today's update: ➡️ The evacuation order has been lifted",
-		"Normal post\n→ https://example.com/more":                  "Normal post → https://example.com/more",
-		"Story text\nForwarded from a reader's note":               "Story text Forwarded from a reader's note",
+		"Update\n➡️ Parliament approved the budget today":          "Update\n➡️ Parliament approved the budget today",
+		"Today's update:\n➡️ The evacuation order has been lifted": "Today's update:\n➡️ The evacuation order has been lifted",
+		"Normal post\n→ https://example.com/more":                  "Normal post\n→ https://example.com/more",
+		"Story text\nForwarded from a reader's note":               "Story text\nForwarded from a reader's note",
 		"Story text\nView in Telegram":                             "Story text",
 		"Story text\n  Open in Telegram  ":                         "Story text",
 		"This guide explains how to open in Telegram":              "This guide explains how to open in Telegram",
 		"Story text View in Telegram":                              "Story text View in Telegram",
-		"line one\n\n  line\ttwo\x00":                              "line one line two",
+		"line one\n\n  line\ttwo\x00":                              "line one\n\nline two",
 		"View in Telegram":                                         "View in Telegram",
 	}
 	for input, want := range cases {
@@ -275,7 +301,7 @@ func withoutIntentionalTelegramCleanupFixes(t *testing.T, articles []any) []any 
 	t.Helper()
 	wantContent := map[string]string{
 		"https://t.me/testchannel/117": "Forwarded text stays subject to the Python cleanup order and this remains enough content.",
-		"https://t.me/testchannel/118": "↩ Reply Channel Arrow-prefixed text follows the same Python cleanup order and retains this remaining message.",
+		"https://t.me/testchannel/118": "↩ Reply Channel\nArrow-prefixed text follows the same Python cleanup order and retains this remaining message.",
 	}
 	kept := make([]any, 0, len(articles))
 	for _, article := range articles {
@@ -302,5 +328,33 @@ func TestLinkedPostKeepsSeparatePostingTime(t *testing.T) {
 	rows, err := ParseTelegramChannel(html, "https://t.me/s/sample", "Sample", 1, time.Now())
 	if err != nil || len(rows) != 1 || rows[0].URL != "https://example.org/story" || rows[0].PublishedAt != nil || rows[0].RawData["posted_at"] != "2026-12-20T16:12:00Z" {
 		t.Fatal("linked source inherited post time or lost context")
+	}
+}
+
+func TestTelegramArticleChoiceAndCaption(t *testing.T) {
+	html := `<div class="tgme_widget_message" data-post="sample/12">
+ <div class="tgme_widget_message_reply"><a class="link_preview" href="https://ignore.test/a">Quote</a></div>
+ <div class="tgme_widget_message_text">First paragraph<br><br>Second paragraph
+ ` + strings.Repeat(`<a href="https://wolt.com/shop"></a>`, 2) + `<a href="https://booking.com/"></a><a href="https://forms.gle/f"></a><a href="https://wa.me/chat"></a><a href="https://x.com/post"></a>
+ <a href="https://ovdix.com/story?via=t.me&amp;amp;utm_source=tg"></a></div>
+ <a class="tgme_widget_message_link_preview" href="https://ovdix.com/story?via=t.me"></a>
+ <a class="url_button" href="https://news.example/a">Read</a>
+ <span class="tgme_widget_message_video_thumb" style="background-image:url('https://cdn.test/thumb.jpg')"></span></div>`
+	rows, err := ParseTelegramChannel(html, "https://t.me/s/sample", "Sample", 1, time.Now())
+	if err != nil || len(rows) != 1 {
+		t.Fatal("missing post")
+	}
+	a := rows[0]
+	if a.URL != "https://ovdix.com/story?via=t.me" || a.RawData["choice_reason"] != "text_and_preview" || len(a.RawData["external_links"].([]string)) != 7 || a.Content != "First paragraph\n\nSecond paragraph" || a.ImageURL == nil || *a.ImageURL != "https://cdn.test/thumb.jpg" {
+		t.Fatal("incorrect selection, caption or thumbnail")
+	}
+}
+
+func TestTelegramContextLinksOnly(t *testing.T) {
+	html := `<div class="tgme_widget_message" data-post="sample/1"><div class="tgme_widget_message_text">A useful local update <a href="https://wolt.com/order">here</a></div></div>
+ <div class="tgme_widget_message" data-post="sample/2"><div class="tgme_widget_message_grouped_wrap">Album controls and counters</div>Please open Telegram to view this post</div>`
+	rows, err := ParseTelegramChannel(html, "https://t.me/s/sample", "Sample", 3, time.Now())
+	if err != nil || len(rows) != 1 || rows[0].URL != "https://t.me/sample/1" {
+		t.Fatal("non-article link or unavailable post")
 	}
 }

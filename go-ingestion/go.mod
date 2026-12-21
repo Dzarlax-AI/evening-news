@@ -11,3 +11,7 @@ require (
 	golang.org/x/sync v0.17.0 // indirect
 	golang.org/x/text v0.29.0 // indirect
 )
+
+require github.com/Dzarlax-AI/evening-news/go/articlelink v0.0.0
+
+replace github.com/Dzarlax-AI/evening-news/go/articlelink => ../go/articlelink

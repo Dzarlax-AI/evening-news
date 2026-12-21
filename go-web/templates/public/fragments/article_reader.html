@@ -52,7 +52,7 @@
   <div class="modal-body">
     <div id="modalSummary" class="modal-summary">{{if .Article.Summary}}<p>{{.Article.Summary}}</p>{{end}}</div>
     <details id="modalContentSpoiler" class="modal-content-spoiler"{{if not .Article.Content}} style="display:none"{{end}}>
-      <summary class="spoiler-toggle">{{if eq .Locale "sr-Latn"}}Prikaži izvorni tekst{{else}}Показать полный текст статьи{{end}}</summary>
+      <summary class="spoiler-toggle">{{if .Article.SourceUnverified}}{{if eq .Locale "sr-Latn"}}Prikaži objavu na Telegramu{{else}}Показать пост в Telegram{{end}}{{else if eq .Locale "sr-Latn"}}Prikaži izvorni tekst{{else}}Показать полный текст статьи{{end}}</summary>
       {{if eq .Locale "sr-Latn"}}<h2>Izvorni tekst</h2>{{end}}
       <div id="modalContent" class="modal-content-text"{{if eq .Locale "sr-Latn"}} lang="und"{{end}}>{{range paragraphs .Article.Content}}<p>{{.}}</p>{{end}}</div>
     </details>

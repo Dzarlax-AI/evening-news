@@ -1,9 +1,11 @@
 package extractor
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 
+	"github.com/Dzarlax-AI/evening-news/go/articlelink"
 	"github.com/PuerkitoBio/goquery"
 	"golang.org/x/net/html"
 )
@@ -73,7 +75,8 @@ func isTelegramContentImageURL(candidate string) bool {
 			return true
 		}
 	}
-	return strings.Contains(lower, "t.me") || strings.Contains(lower, "cdn.telegram")
+	u, err := url.Parse(lower)
+	return err == nil && (articlelink.Telegram(u.Hostname()) || articlelink.HostIs(u.Hostname(), "cdn.telegram.org"))
 }
 
 func telegramMedia(msg *goquery.Selection) []Media {
