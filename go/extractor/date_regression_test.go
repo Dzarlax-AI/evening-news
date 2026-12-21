@@ -76,3 +76,19 @@ func TestMetadataIgnoresIncidentalScriptTimestamp(t *testing.T) {
 		t.Fatalf("repository creation timestamp reported as publication: %q", result.PublicationDate)
 	}
 }
+
+func TestPublicationEvidence(t *testing.T) {
+	for _, tc := range []struct{ html, want string }{
+		{`<script type="application/ld+json">{"@graph":[{"@type":"WebPage","dateModified":"2026-01-05"},{"@type":"Article","datePublished":"2026-12-19T17:39:33-05:00"}]}</script><meta property="article:published_time" content="2026-01-01">`, "2026-12-19T22:39:33Z"},
+		{`<script type="application/ld+json">{"@type":"NewsArticle","datePublished":"bad","dateModified":"2026-12-01"}</script><meta property="article:published_time" content="2026-12-20T17:12:00Z">`, "2026-12-20T16:12:00Z"},
+		{`<article>Updated <time datetime="2026-07-20T17:12:00Z"></time></article>`, ""},
+		{`<aside><article><time>2026-01-01</time></article></aside><article><time datetime="2026-07-20T17:12:00Z"></time></article>`, "2026-07-20T15:12:00Z"},
+		{`<article><div class="comments"><time>2026-12-19</time></div><time itemprop="dateModified">2026-03-01</time><div class="related"><time>2026-01-01</time></div></article><footer><time>2026-06-01</time></footer>`, ""},
+	} {
+		r := Result{URL: "https://www.studenti.org.rs/story"}
+		metadata(parse(tc.html), &r)
+		if r.PublicationDate != tc.want {
+			t.Errorf("got %q want %q", r.PublicationDate, tc.want)
+		}
+	}
+}

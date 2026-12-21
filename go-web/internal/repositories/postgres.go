@@ -123,6 +123,14 @@ func (p *Postgres) feedEligibility(conditions []string) string {
 	return eligible
 }
 
+// Recency uses the actual publication day. Only ordering breaks a
+// same-day midnight tie using the collection time.
+// articleOrderKey must stay identical to idx_articles_feed_effective_time
+// (migration 044) so the feed reads that index instead of sorting every row.
+const effectiveTime = `CASE WHEN a.published_at <= a.fetched_at THEN a.published_at ELSE a.fetched_at END`
+const articleOrderKey = `CASE WHEN a.published_at = date_trunc('day',a.fetched_at) THEN a.fetched_at WHEN a.published_at <= a.fetched_at THEN a.published_at ELSE a.fetched_at END`
+const articleOrder = articleOrderKey + ` DESC NULLS LAST,a.id DESC`
+
 func (p *Postgres) Feed(ctx context.Context, q FeedQuery) (FeedResponse, error) {
 	where := []string{published(q.Category == "advertisements" || !q.HideAds)}
 	if isSerbian(ctx) {
@@ -134,7 +142,7 @@ func (p *Postgres) Feed(ctx context.Context, q FeedQuery) (FeedResponse, error) 
 		where = append(where, fmt.Sprintf(expr, len(args)))
 	}
 	if q.SinceHours != nil {
-		add(`a.published_at >= now() AT TIME ZONE 'UTC' - ($%d * interval '1 hour')`, *q.SinceHours)
+		add(effectiveTime+` >= now() AT TIME ZONE 'UTC' - ($%d * interval '1 hour')`, *q.SinceHours)
 	}
 	if q.HideAds && strings.ToLower(q.Category) != "advertisements" {
 		where = append(where, `a.is_advertisement IS FALSE`)
@@ -169,7 +177,7 @@ func (p *Postgres) Feed(ctx context.Context, q FeedQuery) (FeedResponse, error) 
 	}
 	eligible := p.feedEligibility(where)
 	args = append(args, q.Limit, q.Offset)
-	sql := `SELECT ` + p.localizedProjection(ctx) + ` FROM articles a LEFT JOIN sources s ON s.id=a.source_id WHERE ` + eligible + fmt.Sprintf(` ORDER BY a.published_at DESC,a.id DESC OFFSET $%d LIMIT $%d`, len(args), len(args)-1)
+	sql := `SELECT ` + p.localizedProjection(ctx) + ` FROM articles a LEFT JOIN sources s ON s.id=a.source_id WHERE ` + eligible + fmt.Sprintf(` ORDER BY `+articleOrder+` OFFSET $%d LIMIT $%d`, len(args), len(args)-1)
 	rows, err := p.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return FeedResponse{}, err
@@ -545,7 +553,7 @@ func statsConditions(q StatsQuery) ([]string, []any) {
 	}
 	if q.SinceHours != nil {
 		a = append(a, *q.SinceHours)
-		c = append(c, fmt.Sprintf(`a.published_at >= now() AT TIME ZONE 'UTC' - ($%d * interval '1 hour')`, len(a)))
+		c = append(c, fmt.Sprintf(effectiveTime+` >= now() AT TIME ZONE 'UTC' - ($%d * interval '1 hour')`, len(a)))
 	}
 	return c, a
 }
@@ -594,24 +602,22 @@ func (p *Postgres) Search(ctx context.Context, q SearchQuery) (map[string]any, e
 	}
 	if q.SinceHours != nil {
 		args = append(args, *q.SinceHours)
-		conditions = append(conditions, fmt.Sprintf(`a.published_at >= now() AT TIME ZONE 'UTC' - ($%d * interval '1 hour')`, len(args)))
+		conditions = append(conditions, fmt.Sprintf(effectiveTime+` >= now() AT TIME ZONE 'UTC' - ($%d * interval '1 hour')`, len(args)))
 	}
 	where := strings.Join(conditions, " AND ")
-	order := `a.published_at DESC`
-	if q.Sort == "date" {
-		order = `a.published_at DESC`
-	} else if q.Sort == "title" {
-		order = `a.title`
+	order := articleOrder
+	if q.Sort == "title" {
+		order = `a.title,a.id DESC`
 	}
 	if isSerbian(ctx) && q.Sort == "title" {
-		order = `(SELECT l.title FROM article_localizations l WHERE l.article_id=a.id AND l.locale='sr-Latn' AND l.status='completed')`
+		order = `(SELECT l.title FROM article_localizations l WHERE l.article_id=a.id AND l.locale='sr-Latn' AND l.status='completed'),a.id DESC`
 	}
 	countArgs := append([]any(nil), args...)
 	if q.Sort != "date" && q.Sort != "title" {
 		// Bind the relevance query separately; user input remains data, never SQL.
 		args = append(args, "%"+query+"%")
 		rankIndex := len(args)
-		order = fmt.Sprintf(`CASE WHEN a.title ILIKE $%d THEN 3 WHEN COALESCE(a.summary,'') ILIKE $%d THEN 2 ELSE 1 END DESC,a.published_at DESC`, rankIndex, rankIndex)
+		order = fmt.Sprintf(`CASE WHEN a.title ILIKE $%d THEN 3 WHEN COALESCE(a.summary,'') ILIKE $%d THEN 2 ELSE 1 END DESC,`, rankIndex, rankIndex) + articleOrder
 	}
 	if isSerbian(ctx) {
 		order = strings.ReplaceAll(order, "a.title", "(SELECT l.title FROM article_localizations l WHERE l.article_id=a.id AND l.locale='sr-Latn' AND l.status='completed')")
@@ -747,7 +753,7 @@ func (p *Postgres) APIFeed(ctx context.Context, q APIFeedQuery) (APIFeedResponse
 	args := []any{}
 	if q.SinceHours != nil {
 		args = append(args, *q.SinceHours)
-		conditions = append(conditions, fmt.Sprintf(`a.published_at >= now() AT TIME ZONE 'UTC' - ($%d * interval '1 hour')`, len(args)))
+		conditions = append(conditions, fmt.Sprintf(effectiveTime+` >= now() AT TIME ZONE 'UTC' - ($%d * interval '1 hour')`, len(args)))
 	}
 	if c := strings.ToLower(q.Category); c != "" && c != "all" {
 		if c == "advertisements" {
@@ -804,7 +810,7 @@ func (p *Postgres) RSS(ctx context.Context, limit int) ([]RSSArticle, error) {
 		projection = `a.id,(SELECT l.title FROM article_localizations l WHERE l.article_id=a.id AND l.locale='sr-Latn' AND l.status='completed'),a.url,(SELECT l.summary FROM article_localizations l WHERE l.article_id=a.id AND l.locale='sr-Latn' AND l.status='completed'),a.published_at`
 		condition += ` AND ` + serbianReady
 	}
-	rows, err := p.pool.Query(ctx, `SELECT `+projection+` FROM articles a WHERE `+condition+` AND a.is_advertisement IS FALSE ORDER BY a.published_at DESC LIMIT $1`, limit)
+	rows, err := p.pool.Query(ctx, `SELECT `+projection+` FROM articles a WHERE `+condition+` AND a.is_advertisement IS FALSE ORDER BY `+articleOrder+` LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
 	}

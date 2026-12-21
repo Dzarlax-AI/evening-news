@@ -20,7 +20,8 @@ interface ReaderArticle {
   summary?: string;
   content?: string;
   source_name?: string;
-  published_at?: string;
+  published_at?: string | null;
+  fetched_at?: string | null;
   url?: string;
   category?: string;
   categories?: ReaderCategory[];
@@ -59,7 +60,8 @@ interface Window {
     id: number;
     title: string;
     source_name?: string;
-    published_at?: string;
+    published_at?: string | null;
+    fetched_at?: string | null;
     article_url: string;
     token: string;
   }
@@ -68,13 +70,6 @@ interface Window {
   const safeInternalArticleURL = (value: unknown): string => {
     if (typeof value !== 'string') return '';
     return /^(?:\/sr)?\/article\/\d+$/.test(value) ? value : '';
-  };
-  const formatRelatedDate = (raw?: string): string => {
-    if (!raw) return '';
-    const parsed = new Date(/(?:Z|[+-]\d\d:\d\d)$/i.test(raw) ? raw : raw + 'Z');
-    if (isNaN(parsed.valueOf())) return '';
-    const pad = (n: number): string => String(n).padStart(2, '0');
-    return `${pad(parsed.getUTCDate())}.${pad(parsed.getUTCMonth() + 1)}.${parsed.getUTCFullYear()}`;
   };
   const clearRelated = (preserveRefreshState = false): void => {
     relatedGeneration++;
@@ -211,7 +206,7 @@ interface Window {
         main.append(link);
 
         const metaParts: string[] = [];
-        const dateText = formatRelatedDate(item.published_at);
+        const dateText = window.publicationLabel(item.published_at, item.fetched_at, 'date');
         if (dateText) metaParts.push(dateText);
         if (typeof item.source_name === 'string' && item.source_name.trim()) {
           metaParts.push(item.source_name.trim());
@@ -432,14 +427,9 @@ interface Window {
       container.append(span);
     });
   };
-  // Dates are shown in the reader's own time zone and language.
-  const formatDate = (date: Date): string => date.toLocaleString(isSerbianLocale() ? 'sr-Latn' : 'ru-RU', {
-    day: 'numeric', month: 'long', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', hour: '2-digit', minute: '2-digit',
-  });
   const localizeDate = (): void => {
     const time = document.getElementById('modalDate') as HTMLTimeElement | null;
-    const date = time?.dateTime ? new Date(time.dateTime) : null;
-    if (time && date && !isNaN(date.valueOf())) time.textContent = formatDate(date);
+    if (time) time.textContent = window.publicationLabel(time.dateTime, time.dataset.fetched, 'reader', time);
   };
   const articleURL = (): string => {
     const id = Number(root()?.dataset.articleId || 0);
@@ -507,12 +497,9 @@ interface Window {
     el('modalAdMarkers').style.display = article.is_advertisement && article.ad_reasoning && markers.length ? '' : 'none';
     el('modalTitle').textContent = article.title || '';
     el('modalSource').textContent = article.source_name || '';
-    const rawDate = article.published_at || '';
-    const date = rawDate ? new Date(/(?:Z|[+-]\d\d:\d\d)$/i.test(rawDate) ? rawDate : rawDate + 'Z') : null;
-    const pad = (n: number): string => String(n).padStart(2, '0');
     const dateElement = el('modalDate') as HTMLTimeElement;
-    dateElement.dateTime = date && !isNaN(date.valueOf()) ? date.toISOString().replace('.000Z', 'Z') : rawDate;
-    dateElement.textContent = date && !isNaN(date.valueOf()) ? formatDate(date) : '';
+    dateElement.dataset.fetched = article.fetched_at || '';
+    dateElement.textContent = window.publicationLabel(article.published_at, article.fetched_at, 'reader', dateElement);
     const summary = el('modalSummary');
     summary.replaceChildren();
     summary.style.display = article.summary ? '' : 'none';

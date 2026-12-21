@@ -395,10 +395,12 @@ type relatedFeedbackItem struct {
 	SourceTitle        string     `json:"source_title"`
 	SourceName         string     `json:"source_name"`
 	SourcePublishedAt  *time.Time `json:"source_published_at,omitempty"`
+	SourceFetchedAt    *time.Time `json:"source_fetched_at,omitempty"`
 	RelatedArticleID   int64      `json:"related_article_id"`
 	RelatedTitle       string     `json:"related_title"`
 	RelatedSourceName  string     `json:"related_source_name"`
 	RelatedPublishedAt *time.Time `json:"related_published_at,omitempty"`
+	RelatedFetchedAt   *time.Time `json:"related_fetched_at,omitempty"`
 	SimilarityScore    float64    `json:"similarity_score"`
 	CreatedAt          time.Time  `json:"created_at"`
 }
@@ -452,11 +454,11 @@ func (s *Server) relatedFeedbackList(w http.ResponseWriter, r *http.Request) {
 		SELECT f.source_article_id,
 		       COALESCE(sa.title, ''),
 		       COALESCE(ss.name, ''),
-		       sa.published_at AT TIME ZONE 'UTC',
+		       sa.published_at AT TIME ZONE 'UTC', sa.fetched_at AT TIME ZONE 'UTC',
 		       f.related_article_id,
 		       COALESCE(ra.title, ''),
 		       COALESCE(rs.name, ''),
-		       ra.published_at AT TIME ZONE 'UTC',
+		       ra.published_at AT TIME ZONE 'UTC', ra.fetched_at AT TIME ZONE 'UTC',
 		       f.similarity_score,
 		       f.created_at
 		FROM related_news_feedback f
@@ -476,8 +478,8 @@ func (s *Server) relatedFeedbackList(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var item relatedFeedbackItem
 		if scanErr := rows.Scan(
-			&item.SourceArticleID, &item.SourceTitle, &item.SourceName, &item.SourcePublishedAt,
-			&item.RelatedArticleID, &item.RelatedTitle, &item.RelatedSourceName, &item.RelatedPublishedAt,
+			&item.SourceArticleID, &item.SourceTitle, &item.SourceName, &item.SourcePublishedAt, &item.SourceFetchedAt,
+			&item.RelatedArticleID, &item.RelatedTitle, &item.RelatedSourceName, &item.RelatedPublishedAt, &item.RelatedFetchedAt,
 			&item.SimilarityScore, &item.CreatedAt,
 		); scanErr != nil {
 			reject(w, 503, "Domain database is unavailable")

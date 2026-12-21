@@ -538,7 +538,16 @@ func (s *Store) SaveOutcome(ctx context.Context, f Fence, a Article, attempt int
 			v = b
 		}
 		args = append(args, v)
-		sets = append(sets, fmt.Sprintf("%s=$%d", key, len(args)))
+		if key == "published_at" {
+			// Collection may have filled the date while extraction ran.
+			sets = append(sets, fmt.Sprintf(`published_at=CASE
+ WHEN published_at IS NULL THEN $%[1]d::timestamp
+ WHEN published_at::time=time '00:00' AND $%[1]d::timestamp::time<>time '00:00'
+ AND abs($%[1]d::timestamp::date-published_at::date)<=1 THEN $%[1]d::timestamp
+ ELSE published_at END`, len(args)))
+		} else {
+			sets = append(sets, fmt.Sprintf("%s=$%d", key, len(args)))
+		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE articles SET `+strings.Join(sets, ",")+` WHERE id=$1`, args...); err != nil {
 		return articleOperation("outcome_update_article", "article update failed", err)

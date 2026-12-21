@@ -129,6 +129,7 @@ type ArticleView struct {
 	CategoryTextColor string
 	PublishedAt       string
 	PublishedISO      string
+	FetchedISO        string
 }
 
 func buildEditorialDigestView(date time.Time, edition *repositories.EditorialDigestEdition) EditorialDigestView {
@@ -369,7 +370,7 @@ func russianCount(count int, one, few, many string) string {
 }
 
 func buildArticleView(id int64, article map[string]any) ArticleView {
-	view := ArticleView{ID: strconv.FormatInt(id, 10), Title: stringField(article, "title"), Summary: stringField(article, "summary"), Content: stringField(article, "content"), SourceName: stringField(article, "source_name"), SourceURL: safeExternalURL(stringField(article, "url")), Category: stringField(article, "category"), PublishedISO: stringField(article, "published_at")}
+	view := ArticleView{ID: strconv.FormatInt(id, 10), Title: stringField(article, "title"), Summary: stringField(article, "summary"), Content: stringField(article, "content"), SourceName: stringField(article, "source_name"), SourceURL: safeExternalURL(stringField(article, "url")), Category: stringField(article, "category"), PublishedISO: stringField(article, "published_at"), FetchedISO: stringField(article, "fetched_at")}
 
 	view.IsAdvertisement, _ = article["is_advertisement"].(bool)
 	view.AdReasoning = stringField(article, "ad_reasoning")
@@ -467,7 +468,16 @@ func buildArticleView(id int64, article map[string]any) ArticleView {
 	}
 	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999", "2006-01-02T15:04:05"} {
 		if published, err := time.Parse(layout, view.PublishedISO); err == nil {
-			view.PublishedISO = published.UTC().Format(time.RFC3339)
+			if published.After(time.Now()) {
+				view.PublishedISO = ""
+				break
+			}
+			if published.Equal(published.Truncate(24 * time.Hour)) {
+				view.PublishedISO = published.UTC().Format(time.DateOnly)
+				view.PublishedAt = published.UTC().Format("02.01.2006")
+				break
+			}
+			view.PublishedISO = published.UTC().Format(time.RFC3339Nano)
 			view.PublishedAt = published.UTC().Format("02.01.2006, 15:04 UTC")
 			break
 		}

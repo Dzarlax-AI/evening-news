@@ -24,11 +24,11 @@ Paths below are relative to `news_aggregator/`.
 | E14 | After retry exhaustion: canonical then AMP then read-more/full-article links, resolved URLs, first two only | `extraction/core_extractor.py:259`, `extraction/metadata_extractor.py:74` |
 | E15 | Cleaning, minimum length/sentences/vocabulary/whitespace/navigation/repetition/error quality, Smart Filter; final sentence/word truncation at 8000 characters | `extraction/extraction_utils.py:51`, `:153`, `extraction/html_processor.py:184` |
 | M01 | Title OG/Twitter/title/h1; description OG/Twitter/meta; author microdata/rel/classes/meta | `extraction/metadata_extractor.py:109`, `:133`, `:230` |
-| M02 | Date JSON-LD fields/types then ordered CSS/meta/time attributes then text patterns | `extraction/date_extractor.py:18`, `:105` |
+| M02 | Validated article JSON-LD publication, then published metadata and article-scoped time elements. Never use modification time | `extraction/date_extractor.py:18`, `:105` |
 | M03 | Image OG/Twitter/image_src/JSON-LD/main-content image, with tiny/avatar/logo/tracker exclusion | `extraction/metadata_extractor.py:152` |
 | M04 | Article image/video/source and embedded video/document links, relative resolution, HTTP(S), URL dedup | `processing/media_extractor.py:33`, `processing/ai_processor.py:701` |
 | R01 | RSS/Atom parsing: content versus description/summary, title/link/guid/author/tags, missing-link skip and malformed-feed behavior | `sources/rss_source.py:20`, `:51` |
-| R02 | RSS enclosure/media:content/media:thumbnail/inline image priority; published/updated/created/parsed-time/current-time fallback | `sources/rss_source.py:98`, `:154` |
+| R02 | RSS enclosure/media:content/media:thumbnail/inline image priority; Published then Dublin Core date/created, Updated only in the absence of publication values | `sources/rss_source.py:98`, `:154` |
 | T01 | Telegram browser then HTTP; t.me/s then telegram.me/s; selector readiness, three scrolls, alternate HTTP headers | `telegram/telegram_source.py:109`, `:158`, `:187` |
 | T02 | Message container fallbacks; read metadata/media before removing UI; text selector/text/meta fallback; media-only posts | `telegram/telegram_source.py:244`, `telegram/message_parser.py:36`, `:158` |
 | T03 | Message permalink/date/ID/forwarding; external-link priority/dedup/normalization, original URL and Telegram provenance, hashtags/title | `telegram/message_parser.py:203` through `:468` |
@@ -36,7 +36,7 @@ Paths below are relative to `news_aggregator/`.
 | T05 | Telegram image/video/round-video/audio/voice/sticker/GIF/document/poll/location/contact, CSS backgrounds, media metadata and exclusions | `telegram/media_extractor.py:106` through `:655` |
 | C01 | Custom browser default, explicit HTTP mode, JS wait and bounded markup; no implicit browser-to-HTTP fallback | `sources/page_monitor_adapter.py:18`, `sources/page_monitor_source.py:241` |
 | C02 | Custom learned containers, top-three learned selectors above 0.7, configured selectors; learned/configured title/link/date and ancestor/self links | `sources/page_monitor_source.py:337`, `:443`, `:479`, `:514` |
-| C03 | Custom date families, relative dates, future/old rejection, missing-date fallback | `sources/page_monitor_source.py:598`, `:667` |
+| C03 | Custom date families, relative dates, future/old rejection, unknown dates stay null | `sources/page_monitor_source.py:598`, `:667` |
 | C04 | List-page detection, AI structure study, extraction rerun with new selectors; persistent learned structure, failure-triggered heuristics | `sources/page_monitor_source.py:375`, `:798`, `:820`, `:858`, `:918` |
 | C05 | First/unchanged/changed snapshots, title/link/description hash, case-insensitive title dedup, max count and description limit | `sources/page_monitor_source.py:194`, `:708`, `:733`, `:758`, `:849` |
 | X01 | Identity/gzip/deflate/br; dishonest length/chunking, wire/output caps, unsupported/truncated/trailing encodings; browser char/UTF-8 bounds | `core/resource_limits.py` |

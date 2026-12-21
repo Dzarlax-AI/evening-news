@@ -1,4 +1,5 @@
 interface Window {
+  publicationLabel: (published?: string | null, fetched?: string | null, style?: 'relative' | 'date' | 'reader', element?: HTMLTimeElement) => string;
   acceptForm: (form: HTMLFormElement) => void;
   serbianCountForm: (value: number, one: string, few: string, many: string) => string;
   presentError: (error: unknown) => string;
@@ -9,6 +10,46 @@ interface Window {
 
 (() => {
   const locale = document.documentElement.lang === 'sr-Latn' ? 'sr-Latn' : 'ru';
+  const utcDate = (raw?: string | null): Date | null => {
+    if (!raw) return null;
+    const value = raw.length === 10 ? raw + 'T00:00:00Z' : /(?:Z|[+-]\d\d:?\d\d)$/i.test(raw) ? raw : raw + 'Z';
+    const date = new Date(value);
+    return Number.isFinite(date.valueOf()) ? date : null;
+  };
+
+  window.publicationLabel = (published, fetched, style = 'relative', element) => {
+    const sr = locale === 'sr-Latn';
+    const now = new Date();
+    const date = utcDate(published);
+    const unknown = !date || date > now;
+    const value = unknown ? utcDate(fetched) : date;
+    const dayOnly = !unknown && value && value.valueOf() % 86400000 === 0;
+    if (element) {
+      if (unknown || !value) element.removeAttribute('datetime');
+      else element.dateTime = dayOnly ? value.toISOString().slice(0, 10) : value.toISOString().replace('.000Z', 'Z');
+    }
+    if (!value) return '';
+    if (dayOnly) {
+      const days = (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - value.valueOf()) / 86400000;
+      if (days === 0) return sr ? 'danas' : 'сегодня';
+      if (days === 1) return sr ? 'juče' : 'вчера';
+      return value.toLocaleDateString(locale, { timeZone: 'UTC' });
+    }
+    if (unknown || style === 'relative') {
+      const prefix = unknown ? (sr ? 'pronađeno ' : 'найдено ') : '';
+      const hours = Math.max(0, Math.floor((now.valueOf() - value.valueOf()) / 3600000));
+      if (hours === 0) return prefix + (sr ? 'upravo sada' : 'только что');
+      if (hours < 24) return prefix + (sr ? 'pre ' + hours + ' h' : hours + ' ч. назад');
+      const days = Math.floor(hours / 24);
+      if (days < 7) return prefix + (sr ? 'pre ' + days + ' ' + window.serbianCountForm(days, 'dan', 'dana', 'dana') : days + ' дн. назад');
+      return prefix + value.toLocaleDateString(locale);
+    }
+    return value.toLocaleString(locale, {
+      day: 'numeric', month: 'long', year: value.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+      ...(style === 'reader' ? { hour: '2-digit', minute: '2-digit' } : {}),
+    });
+  };
+
   const viberLabels: Record<string, Record<string, string>> = {
     ru: {
       heading:'Viber · Srpski', loading:'Загрузка настроек…', overview:'Состояние подключения', credential:'Токен канала', channel:'Канал', sender:'Отправитель',

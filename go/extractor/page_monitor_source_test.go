@@ -63,9 +63,9 @@ func TestParsePageMonitorSharedPythonOracle(t *testing.T) {
 			}
 			actual := make([]map[string]any, 0, len(got))
 			for _, item := range got {
-				published := item.Published.UTC().Format("2006-01-02T15:04:05")
-				if item.Published.Nanosecond() != 0 {
-					published = item.Published.UTC().Format("2006-01-02T15:04:05.000000")
+				var published any
+				if item.Published != nil {
+					published = item.Published.UTC().Format("2006-01-02T15:04:05.999999999")
 				}
 				actual = append(actual, map[string]any{
 					"title": item.Title, "link": item.Link, "description": item.Description,
@@ -348,6 +348,31 @@ func BenchmarkParsePageMonitorList(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		if _, _, err := ParsePageMonitorList(in); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+func TestListingPublicationDates(t *testing.T) {
+	now := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ raw, want string }{
+		{"2026-12-19T17:39:33-05:00", "2026-12-19T22:39:33Z"},
+		{"2026-12-19T17:39:33.12345678999-05:00", "2026-12-19T22:39:33.123456789Z"},
+		{"today", "2026-12-20T00:00:00Z"}, {"just now", ""},
+	} {
+		d, ok := pageMonitorDate(tc.raw, now)
+		if ok != (tc.want != "") || ok && d.Format(time.RFC3339Nano) != tc.want {
+			t.Errorf("%s: %v", tc.raw, d)
+		}
+	}
+	items, _, err := ParsePageMonitorList(PageMonitorOptions{URL: "https://studenti.org.rs/", Now: now, Selectors: PageMonitorSelectors{Article: []string{"a[href] h2, a[href] h3, a[href] h4", "h2, h3, h4"}, Date: []string{"time"}}, Limit: 3, HTML: `<h2>Listing section heading</h2><a href="/one" class="latest clear"><h2>Winter report</h2><time datetime="2026-12-20T17:12:00.000Z"></time></a><a href="/two"><h2>Undated report</h2></a><a href="/three"><h2>Summer report</h2><time datetime="2026-07-20T17:12:00Z"></time></a>`})
+	if err != nil || len(items) != 3 || items[0].Published == nil || items[0].Published.Hour() != 16 || items[1].Published != nil || items[2].Published == nil || items[2].Published.Hour() != 15 {
+		t.Fatalf("card dates: %v %v", items, err)
+	}
+	for _, clock := range []time.Time{now, now.Add(29 * time.Hour)} {
+		rows, _, err := ParsePageMonitorList(PageMonitorOptions{URL: "https://replicate.com/", Now: clock, Selectors: PageMonitorSelectors{Article: []string{"li"}}, HTML: `<li><a href="/one">New model release</a> 120 stars</li>`})
+		raw, _ := json.Marshal(rows)
+		if err != nil || len(rows) != 1 || !strings.Contains(string(raw), `"published":null`) {
+			t.Fatal("undated listing did not serialize null")
 		}
 	}
 }

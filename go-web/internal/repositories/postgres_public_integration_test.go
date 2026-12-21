@@ -247,6 +247,7 @@ func TestPostgresPublicReaderMultiCategoryAndReadPaths(t *testing.T) {
 	}
 	testPublicRSSImagePolicy(t, ctx, reader, pool)
 	testPublicExactFeedDuplicatePolicy(t, ctx, reader, pool)
+	testPublicationOrder(t, ctx, reader, pool)
 }
 
 func TestPostgresEditorialDigestStatusDoesNotNeedLegacySummaries(t *testing.T) {
@@ -520,5 +521,46 @@ func testPublicExactFeedDuplicatePolicy(t *testing.T, ctx context.Context, reade
 	srRelated, err := filtered.RelatedArticleCandidates(sr, []int64{42, 43, 44})
 	if err != nil || len(srRelated) != 1 || srRelated[43].Title != "Duplikat" {
 		t.Fatalf("expected sr-Latn related candidate {43:'Duplikat'}, got %+v, err=%v", srRelated, err)
+	}
+}
+
+func testPublicationOrder(t *testing.T, ctx context.Context, reader *Postgres, pool *pgxpool.Pool) {
+	t.Helper()
+	if _, err := pool.Exec(ctx, `INSERT INTO articles(id,source_id,title,url,published_at,fetched_at,is_advertisement,processing_state)
+ VALUES (81,7,'Future','https://example.test/81','2099-01-03','2027-01-01 08:00',false,'completed'),
+ (82,7,'Unknown','https://example.test/82',NULL,'2027-01-01 09:00',false,'completed'),
+ (83,7,'Calendar','https://example.test/83','2027-01-01','2027-01-01 09:00',false,'completed'),
+ (84,7,'Exact','https://example.test/84','2027-01-01 08:30','2027-01-01 10:00',false,'completed')`); err != nil {
+		t.Fatal("date fixtures")
+	}
+	for offset, id := range []int64{83, 82, 84, 81} {
+		feed, err := reader.Feed(ctx, FeedQuery{Offset: offset, Limit: 1, HideAds: true})
+		if err != nil || len(feed.Articles) != 1 || feed.Articles[0]["id"] != id {
+			t.Fatalf("feed order at %d", offset)
+		}
+	}
+	// Released mobile apps page this API by offset in collection order.
+	for offset, id := range []int64{84, 83, 82, 81} {
+		api, err := reader.APIFeed(ctx, APIFeedQuery{Offset: offset, Limit: 1})
+		if err != nil || len(api.Items) != 1 || api.Items[0]["article_id"] != id {
+			t.Fatalf("API order at %d", offset)
+		}
+	}
+	rss, err := reader.RSS(ctx, 4)
+	if err != nil || len(rss) != 4 || rss[0].ID != 83 || rss[1].ID != 82 || rss[1].PublishedAt != nil || rss[3].ID != 81 {
+		t.Fatal("RSS publication order")
+	}
+	if _, err = pool.Exec(ctx, `UPDATE articles SET fetched_at=(now() AT TIME ZONE 'UTC')-interval '3 hours' WHERE id=81`); err != nil {
+		t.Fatal("recency fixture")
+	}
+	hours := 1
+	feed, err := reader.Feed(ctx, FeedQuery{SinceHours: &hours, Limit: 20})
+	if err != nil {
+		t.Fatal("recency query")
+	}
+	for _, a := range feed.Articles {
+		if a["id"] == int64(81) {
+			t.Fatal("future date bypassed recency")
+		}
 	}
 }

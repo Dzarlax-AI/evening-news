@@ -41,7 +41,7 @@
         "content": null,
         "summary": "<p>Summary<img src=\"https://publisher.example/inline.png?size=large\" /></p>",
         "image_url": "https://publisher.example/inline.png?size=large",
-        "published_at": "2026-10-23T11:12:13Z",
+        "published_at": null,
         "source_type": "rss",
         "source_name": "Fixture RSS",
         "raw_data": {
@@ -113,7 +113,7 @@
         "content": null,
         "summary": "<p>Safe <a href=\"\">link</a><img src=\"https://publisher.example/images/cover.jpg\" /></p>",
         "image_url": "../images/thumb.jpg",
-        "published_at": "2026-10-23T11:12:13Z",
+        "published_at": null,
         "source_type": "rss",
         "source_name": "Fixture RSS",
         "raw_data": {
@@ -128,7 +128,7 @@
         "content": null,
         "summary": "Missing title",
         "image_url": null,
-        "published_at": "2026-10-23T11:12:13Z",
+        "published_at": null,
         "source_type": "rss",
         "source_name": "Fixture RSS",
         "raw_data": {

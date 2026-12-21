@@ -18,6 +18,7 @@ import (
 )
 
 type fakeReader struct {
+	rssItems                  []repositories.RSSArticle
 	feed                      repositories.FeedResponse
 	article                   map[string]any
 	digest                    repositories.DigestPage
@@ -102,7 +103,7 @@ func (f *fakeReader) RSS(context.Context, int) ([]repositories.RSSArticle, error
 	if f.err != nil {
 		return nil, f.err
 	}
-	return []repositories.RSSArticle{}, nil
+	return f.rssItems, nil
 }
 
 func testHandler(reader repositories.PublicReader) *Handler {
@@ -628,5 +629,14 @@ func TestSerbianRSSUsesConfiguredPublicOrigin(t *testing.T) {
 		if ru.Code != http.StatusOK || !strings.Contains(ru.Body.String(), "<link>http://localhost:8000</link>") {
 			t.Errorf("Russian RSS contract changed: status=%d", ru.Code)
 		}
+	}
+}
+
+func TestRSSOmitsUnknownPublication(t *testing.T) {
+	mux := http.NewServeMux()
+	New(Config{Reader: &fakeReader{rssItems: []repositories.RSSArticle{{ID: 1, URL: "https://example.org/article"}}}}).Register(mux)
+	w := request(mux, "GET", "/api/v1/feed.rss")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<item>") || strings.Contains(w.Body.String(), "<pubDate>") {
+		t.Fatal("RSS invented a date or lost the item")
 	}
 }

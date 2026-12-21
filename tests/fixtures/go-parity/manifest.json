@@ -29,7 +29,7 @@
         ],
         "fields": {
           "title": "Sensor report",
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "method": "rss_content",
         "state": "extracted",
@@ -65,7 +65,7 @@
           "title": "Library preservation project",
           "image_url": "https://cdn.example.test/archive-cover.png",
           "url": "https://rss.example.test/library",
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []
@@ -99,7 +99,7 @@
         "fields": {
           "title": "River archive",
           "image_url": "https://cdn.example.test/lead.png",
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []
@@ -224,7 +224,7 @@
         ],
         "not_contains": [],
         "fields": {
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []
@@ -314,7 +314,7 @@
         ],
         "not_contains": [],
         "fields": {
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []
@@ -472,7 +472,7 @@
         "not_contains": [],
         "fields": {
           "title": "Library update",
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []
@@ -795,7 +795,7 @@
         ],
         "not_contains": [],
         "fields": {
-          "publication_date": "2025-10-14",
+          "publication_date": "2025-10-14T00:00:00",
           "image_url": null
         },
         "state": "extracted",
@@ -1246,7 +1246,7 @@
         ],
         "not_contains": [],
         "fields": {
-          "publication_date": "2025-10-10",
+          "publication_date": "2025-10-10T00:00:00",
           "image_url": null
         },
         "method": "fallback_extraction",
@@ -1475,7 +1475,7 @@
             }
           ],
           "image_url": "https://cdn.example.test/photo.jpg",
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []
@@ -1517,7 +1517,7 @@
               "source": "direct_video"
             }
           ],
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []
@@ -1559,7 +1559,7 @@
               "source": "direct_video"
             }
           ],
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []
@@ -1600,7 +1600,7 @@
               "source": "direct_audio"
             }
           ],
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []
@@ -1641,7 +1641,7 @@
               "source": "sticker"
             }
           ],
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []
@@ -1682,7 +1682,7 @@
               "source": "gif"
             }
           ],
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []
@@ -1722,7 +1722,7 @@
               "thumbnail": "https://cdn.example.test/report-preview.jpg"
             }
           ],
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []
@@ -1768,7 +1768,7 @@
               "source": "poll"
             }
           ],
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []
@@ -1811,7 +1811,7 @@
               "source": "location"
             }
           ],
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []
@@ -1854,7 +1854,7 @@
               "source": "contact"
             }
           ],
-          "publication_date": "2026-10-15T12:00:00"
+          "publication_date": null
         },
         "state": "extracted",
         "trace_contains": []

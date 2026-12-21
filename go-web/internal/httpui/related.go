@@ -219,8 +219,8 @@ func (h *relatedHandler) publicRelated(w http.ResponseWriter, r *http.Request) {
 	for _, entry := range selected {
 		articleURL := localizedPagePath(locale, fmt.Sprintf("/article/%d", entry.summary.ID))
 		published := ""
-		if !entry.sortAt.IsZero() {
-			published = entry.sortAt.Format(time.RFC3339)
+		if entry.summary.PublishedAt != nil {
+			published = entry.summary.PublishedAt.UTC().Format(time.RFC3339Nano)
 		}
 		items = append(items, relatedItemResponse{
 			ID:          entry.summary.ID,

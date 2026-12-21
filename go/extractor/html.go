@@ -345,6 +345,9 @@ func jsonItems(d *goquery.Document) []map[string]any {
 		}
 	}
 	d.Find(`script[type="application/ld+json"]`).Each(func(_ int, s *goquery.Selection) {
+		if s.Closest(unrelatedDates).Length() > 0 || insideRecommendationContainer(s) {
+			return
+		}
 		var v any
 		if json.Unmarshal([]byte(s.Text()), &v) == nil {
 			visit(v)

@@ -14,8 +14,8 @@ import (
 	"unicode"
 
 	"github.com/PuerkitoBio/goquery"
-	"github.com/itlightning/dateparse"
 	"github.com/mmcdole/gofeed"
+	feedatom "github.com/mmcdole/gofeed/atom"
 	nethtml "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
@@ -37,7 +37,7 @@ type RSSArticle struct {
 	Summary     *string        `json:"summary"`
 	ImageURL    *string        `json:"image_url"`
 	MediaFiles  []Media        `json:"media_files"`
-	PublishedAt string         `json:"published_at"`
+	PublishedAt *time.Time     `json:"published_at"`
 	SourceType  string         `json:"source_type"`
 	SourceName  string         `json:"source_name"`
 	RawData     map[string]any `json:"raw_data"`
@@ -47,7 +47,7 @@ type RSSArticle struct {
 // positive limit keeps the first limit entries that have a link. A zero limit
 // means no caller limit, bounded by MaxRSSItems; larger feeds return an error
 // rather than being silently truncated.
-func ParseRSSSource(ctx context.Context, xmlText string, sourceURL, sourceName string, limit int, now time.Time) ([]RSSArticle, error) {
+func ParseRSSSource(ctx context.Context, xmlText string, sourceURL, sourceName string, limit int, _ time.Time) ([]RSSArticle, error) {
 	if ctx == nil || limit < 0 || limit > MaxRSSItems {
 		return nil, ErrInvalidRSSInput
 	}
@@ -56,9 +56,6 @@ func ParseRSSSource(ctx context.Context, xmlText string, sourceURL, sourceName s
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
-	}
-	if now.IsZero() {
-		now = time.Now()
 	}
 	xmlText = normalizeRSSXMLDeclaration(xmlText)
 	feedURL := safeRSSHTTPURL(sourceURL, "")
@@ -73,7 +70,7 @@ func ParseRSSSource(ctx context.Context, xmlText string, sourceURL, sourceName s
 		return nil, ErrInvalidRSSFeed
 	}
 
-	feed, err := gofeed.NewParser().ParseString(xmlText)
+	feed, err := publicationFeedParser().ParseString(xmlText)
 	if err != nil || feed == nil || (feed.FeedType != "rss" && feed.FeedType != "atom") {
 		return nil, ErrInvalidRSSFeed
 	}
@@ -119,7 +116,7 @@ func ParseRSSSource(ctx context.Context, xmlText string, sourceURL, sourceName s
 			MediaFiles:  []Media{},
 			Title:       entry.Title,
 			URL:         articleURL,
-			PublishedAt: rssPublishedAt(entry, now),
+			PublishedAt: rssPublishedAt(entry, articleURL),
 			SourceType:  "rss",
 			SourceName:  sourceName,
 			RawData: map[string]any{
@@ -536,50 +533,61 @@ func rssAuthor(entry *gofeed.Item) string {
 	return ""
 }
 
-func rssPublishedAt(entry *gofeed.Item, now time.Time) string {
-	// Parse raw fields in Python's priority order. In particular, a malformed
-	// published value must not hide a valid updated value.
-	for _, value := range []string{entry.Published, entry.Updated} {
-		if parsed, ok := parseRSSDate(value); ok {
-			return parsed.UTC().Format(time.RFC3339)
+// gofeed otherwise fills an absent Atom published field from updated
+// before the Dublin Core fields can be considered.
+type publicationAtomTranslator struct{ gofeed.DefaultAtomTranslator }
+
+func (t *publicationAtomTranslator) Translate(raw any) (*gofeed.Feed, error) {
+	feed, err := t.DefaultAtomTranslator.Translate(raw)
+	if err == nil {
+		for i, entry := range raw.(*feedatom.Feed).Entries {
+			feed.Items[i].Published = entry.Published
 		}
 	}
-	if entry.DublinCoreExt != nil {
-		for _, value := range entry.DublinCoreExt.Date {
-			if parsed, ok := parseRSSDate(value); ok {
-				return parsed.UTC().Format(time.RFC3339)
-			}
-		}
-	}
-	namespaces := make([]string, 0, len(entry.Extensions))
-	for namespace := range entry.Extensions {
-		namespaces = append(namespaces, namespace)
-	}
-	sort.Strings(namespaces)
-	for _, namespace := range namespaces {
-		for _, created := range entry.Extensions[namespace]["created"] {
-			if parsed, ok := parseRSSDate(created.Value); ok {
-				return parsed.UTC().Format(time.RFC3339)
-			}
-		}
-	}
-	for _, parsed := range []*time.Time{entry.PublishedParsed, entry.UpdatedParsed} {
-		if parsed != nil {
-			return parsed.UTC().Format(time.RFC3339)
-		}
-	}
-	return now.UTC().Format(time.RFC3339)
+	return feed, err
+}
+func publicationFeedParser() *gofeed.Parser {
+	p := gofeed.NewParser()
+	p.AtomTranslator = &publicationAtomTranslator{}
+	return p
 }
 
-func parseRSSDate(value string) (time.Time, bool) {
-	if strings.TrimSpace(value) == "" {
-		return time.Time{}, false
+func rssPublishedAt(entry *gofeed.Item, source string) *time.Time {
+	values := []string{entry.Published}
+	if entry.DublinCoreExt != nil {
+		values = append(values, entry.DublinCoreExt.Date...)
 	}
-	parsed, err := dateparse.ParseAny(value)
-	if err != nil {
-		return time.Time{}, false
+	namespaces := make([]string, 0, len(entry.Extensions))
+	for ns := range entry.Extensions {
+		namespaces = append(namespaces, ns)
 	}
-	return parsed, true
+	sort.Strings(namespaces)
+	for _, key := range []string{"date", "created"} {
+		for _, ns := range namespaces {
+			if key == "date" && ns != "dc" && ns != "dcterms" {
+				continue
+			}
+			for _, ext := range entry.Extensions[ns][key] {
+				values = append(values, ext.Value)
+			}
+		}
+	}
+	hasPublication := false
+	for _, value := range values {
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
+		hasPublication = true
+		if t, ok := publicationTime(value, source); ok {
+			return &t
+		}
+	}
+	if !hasPublication {
+		if t, ok := publicationTime(entry.Updated, source); ok {
+			return &t
+		}
+	}
+	return nil
 }
 
 func rssImage(entry *gofeed.Item, meta rssEntryMetadata, feedURL string) string {

@@ -185,8 +185,8 @@ func TestParseTelegramChannelOrderLimitAndDates(t *testing.T) {
 	if got := articles[0].PublishedAt.Format(time.RFC3339); got != "2026-10-21T16:30:00Z" {
 		t.Fatalf("timezone not normalized to UTC: %s", got)
 	}
-	if !articles[1].PublishedAt.Equal(fallback.UTC()) {
-		t.Fatalf("fallback time = %s, want %s", articles[1].PublishedAt, fallback.UTC())
+	if articles[1].PublishedAt != nil || articles[1].RawData["posted_at"] != nil {
+		t.Fatal("invented post date")
 	}
 	limited, err := ParseTelegramChannel(telegramSourceFixture, "https://t.me/s/sample", "Sample Channel", 1, fallback)
 	if err != nil || len(limited) != 1 {
@@ -295,4 +295,12 @@ func withoutIntentionalTelegramCleanupFixes(t *testing.T, articles []any) []any 
 		t.Errorf("%s was dropped by Telegram content cleanup", url)
 	}
 	return kept
+}
+
+func TestLinkedPostKeepsSeparatePostingTime(t *testing.T) {
+	html := `<div class="tgme_widget_message" data-post="sample/10"><div class="tgme_widget_message_text">Original post caption</div><div class="tgme_widget_message_link_preview"><a href="https://example.org/story">Source</a></div><time datetime="2026-12-20T17:12:00+01:00"></time></div>`
+	rows, err := ParseTelegramChannel(html, "https://t.me/s/sample", "Sample", 1, time.Now())
+	if err != nil || len(rows) != 1 || rows[0].URL != "https://example.org/story" || rows[0].PublishedAt != nil || rows[0].RawData["posted_at"] != "2026-12-20T16:12:00Z" {
+		t.Fatal("linked source inherited post time or lost context")
+	}
 }

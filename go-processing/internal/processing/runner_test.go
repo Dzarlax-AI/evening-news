@@ -1,19 +1,23 @@
 package processing
 
-import "testing"
+import (
+	"github.com/Dzarlax-AI/evening-news/go-processing/internal/store"
+	"testing"
+	"time"
+)
 
-func TestParseCollectorPublicationDateAndPreserveNaiveWallTime(t *testing.T) {
+func TestParseCollectorPublicationDateInUTC(t *testing.T) {
 	for _, tc := range []struct {
 		input string
 		want  string
 	}{
 		{"2026-10-14T00:00:00", "2026-10-14 00:00:00"},
-		{"2026-10-14T12:34:56.123456789-04:00", "2026-10-14 12:34:56"},
-		{"Wed, 14 Oct 2026 12:34:56 -0400", "2026-10-14 12:34:56"},
+		{"2026-10-14T12:34:56.123456789-04:00", "2026-10-14 16:34:56"},
+		{"Wed, 14 Oct 2026 12:34:56 -0400", "2026-10-14 16:34:56"},
 	} {
 		got := parseDate(tc.input)
 		if got == nil || got.UTC().Format("2006-01-02 15:04:05") != tc.want {
-			t.Errorf("parseDate(%q)=%v want wall time %s", tc.input, got, tc.want)
+			t.Errorf("parseDate(%q)=%v want UTC %s", tc.input, got, tc.want)
 		}
 	}
 	if got := parseDate("not a publication date"); got != nil {
@@ -41,5 +45,31 @@ func TestScientificTitleFallbackIsLimitedToKnownResearchDomains(t *testing.T) {
 	}
 	if scientificTitleFallback(title, "https://ordinary.example/news") {
 		t.Fatal("ordinary site unexpectedly received scientific-title fallback")
+	}
+}
+
+func TestPublicationUpgrade(t *testing.T) {
+	for _, tc := range []struct {
+		old, next string
+		want      bool
+	}{
+		{"", "2026-12-19T17:39:33-05:00", true},
+		{"2018-01-01T10:00:00", "2018-01-01T11:00:00", false},
+		{"2026-12-18", "2026-12-18T12:00:00", true},
+		{"2026-12-18", "2026-12-17T23:00:00Z", true},
+		{"2026-12-18", "2026-12-19", false},
+		{"2026-12-18", "2026-12-16T23:00:00Z", false},
+		{"", "1989-12-31", false}, {"", time.Now().Add(3 * time.Minute).Format(time.RFC3339), false},
+	} {
+		for _, source := range []string{"rss", "custom", "telegram"} {
+			a := store.Article{SourceType: source, URL: "https://example.org/article", PublishedAt: parseDate(tc.old)}
+			d := publicationUpgrade(a, tc.next)
+			if (d != nil) != tc.want || tc.want && tc.old == "" && d.Format(time.RFC3339) != "2026-12-19T22:39:33Z" {
+				t.Errorf("%s %v: %v", source, tc, d)
+			}
+		}
+	}
+	if publicationUpgrade(store.Article{SourceType: "telegram", URL: "https://t.me/sample/1"}, "2026-12-18T08:12:00Z") != nil {
+		t.Fatal("plain post changed")
 	}
 }

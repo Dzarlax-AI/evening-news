@@ -281,7 +281,7 @@ func TestTelegramLinkedReplayInheritsCancellation(t *testing.T) {
 	}
 }
 
-func TestSourceMissingDatesUseInjectedUTCClock(t *testing.T) {
+func TestSourceMissingDatesStayUnknown(t *testing.T) {
 	now := "2026-10-15T14:00:00+02:00"
 	for _, tt := range []struct {
 		name string
@@ -294,7 +294,7 @@ func TestSourceMissingDatesUseInjectedUTCClock(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.in.Now = now
 			r := Extract(context.Background(), tt.in)
-			if r.State != "extracted" || r.PublicationDate != "2026-10-15T12:00:00" {
+			if r.State != "extracted" || r.PublicationDate != "" {
 				t.Fatalf("missing-date source clock: %+v", r)
 			}
 		})

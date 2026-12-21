@@ -159,6 +159,16 @@ func TestResponseContractRejectsMismatchAndMalformed(t *testing.T) {
 	base := func() map[string]any {
 		return map[string]any{"contract_version": "1", "request_id": "req", "original_url": "https://fixture.test/a", "outcome": "success", "result": map[string]any{"content": "fixture", "media": []any{}}, "observations": []any{}}
 	}
+	for _, date := range []any{nil, ""} {
+		p := base()
+		p["result"].(map[string]any)["publication_date"] = date
+		if !expectedMatches(map[string]any{"state": "extracted", "fields": map[string]any{"publication_date": nil}}, p["result"].(map[string]any), "extracted") {
+			t.Fatal("unknown date mismatch")
+		}
+		if err := validateResponse(p, "req", "https://fixture.test/a"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, change := range []func(map[string]any){func(p map[string]any) { p["request_id"] = "other" }, func(p map[string]any) { p["original_url"] = "https://other.test" }, func(p map[string]any) { p["outcome"] = "partial" }, func(p map[string]any) { p["result"].(map[string]any)["content"] = "" }, func(p map[string]any) { p["result"].(map[string]any)["media"] = []any{map[string]any{"type": "image"}} }, func(p map[string]any) {
 		p["observations"] = []any{map[string]any{"selector": "x", "method": "x", "success": "true"}}
 	}, func(p map[string]any) {

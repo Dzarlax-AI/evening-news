@@ -366,6 +366,9 @@ func expectedMatches(e, r map[string]any, state string) bool {
 	if fields, ok := e["fields"].(map[string]any); ok {
 		for k, v := range fields {
 			a, ok := r[k]
+			if ok && k == "publication_date" && (v == nil || v == "") && (a == nil || a == "") {
+				continue
+			}
 			if !ok || !projected(v, a) {
 				return false
 			}

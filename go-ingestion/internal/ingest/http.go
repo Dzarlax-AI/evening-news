@@ -760,6 +760,16 @@ func ensureTelegramSourceContext(article *telegramArticle) {
 	if article.RawData == nil {
 		article.RawData = map[string]any{}
 	}
+	// A collector predating posted_at put the post clock in published_at.
+	if _, exists := article.RawData["posted_at"]; !exists {
+		article.RawData["posted_at"] = nil
+		if article.PublishedAt != nil {
+			article.RawData["posted_at"] = article.PublishedAt.UTC().Format(time.RFC3339Nano)
+		}
+		if link, _ := article.RawData["original_link"].(string); link != "" {
+			article.PublishedAt = nil
+		}
+	}
 	if _, exists := article.RawData["source_text"]; !exists {
 		article.RawData["source_text"] = article.Content
 	}
@@ -771,7 +781,8 @@ type telegramEnrichmentResponse struct {
 	OriginalURL     string `json:"original_url"`
 	Outcome         string `json:"outcome"`
 	Result          struct {
-		Content string `json:"content"`
+		Content         string `json:"content"`
+		PublicationDate string `json:"publication_date"`
 	} `json:"result"`
 	Error *struct {
 		Code      string `json:"code"`
@@ -785,7 +796,7 @@ func (h *Handler) enrichTelegramArticle(ctx context.Context, article *telegramAr
 		return code
 	}
 	if first.Outcome == "success" {
-		return applyTelegramContent(article, first.Result.Content)
+		return applyTelegramContent(article, first.Result.Content, first.Result.PublicationDate)
 	}
 	failureCode := telegramExtractorError(first)
 	if h.cfg.ExtractorNativeBrowser && telegramBrowserEligible(link) && nativeBrowserRetryAllowed(failureCode) {
@@ -794,7 +805,7 @@ func (h *Handler) enrichTelegramArticle(ctx context.Context, article *telegramAr
 			return browserCode
 		}
 		if browserResult.Outcome == "success" {
-			return applyTelegramContent(article, browserResult.Result.Content)
+			return applyTelegramContent(article, browserResult.Result.Content, browserResult.Result.PublicationDate)
 		}
 		return telegramExtractorError(browserResult)
 	}
@@ -857,7 +868,17 @@ func (h *Handler) requestTelegramEnrichment(ctx context.Context, link string, us
 	return result, ""
 }
 
-func applyTelegramContent(article *telegramArticle, content string) string {
+func applyTelegramContent(article *telegramArticle, content, publication string) string {
+	// A short source may still have a reliable publication timestamp.
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02"} {
+		if t, err := time.Parse(layout, publication); err == nil {
+			t = t.UTC()
+			if t.Year() >= 1990 && !t.After(time.Now().Add(2*time.Minute)) {
+				article.PublishedAt = &t
+			}
+			break
+		}
+	}
 	if utf8.RuneCountInString(content) > 100000 {
 		return "resource_limit"
 	}
@@ -1003,7 +1024,7 @@ func applyPageMonitorSelectorDefaults(c *sourceConfig) {
 			".content li", ".main li", "ul.updates li", "ul.news li",
 			".content > div", ".main > div", ".updates > div",
 			`[class*="item"]`, `[class*="post"]`, `[class*="article"]`,
-			"h2, h3, h4", ".title", ".headline", ".heading",
+			"a[href] h2, a[href] h3, a[href] h4", "h2, h3, h4", ".title", ".headline", ".heading",
 		}
 	}
 	if c.TitleSelectors == nil {
@@ -1015,12 +1036,12 @@ func applyPageMonitorSelectorDefaults(c *sourceConfig) {
 	if c.DateSelectors == nil {
 		c.DateSelectors = []string{
 			"time", "time[datetime]", "[datetime]",
-			".date", ".timestamp", ".published", ".created", ".updated",
+			".date", ".timestamp", ".published", ".created",
 			".publish-date", ".published-date", ".creation-date", ".post-date",
 			".article-date", ".news-date", ".entry-date", ".blog-date",
 			".meta .date", ".meta time", ".metadata .date", ".info .date",
 			".post-meta .date", ".article-meta .date", ".entry-meta .date",
-			".commit-date", ".release-date", ".version-date", ".update-date",
+			".commit-date", ".release-date", ".version-date",
 			".changelog-date", ".timeline .date",
 			".byline .date", ".author-date", ".publish-info .date",
 			`[class*="date"]`, `[class*="time"]`, `[class*="publish"]`,

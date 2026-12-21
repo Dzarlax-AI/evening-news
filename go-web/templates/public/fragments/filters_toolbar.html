@@ -254,7 +254,7 @@ function showSearchResults(articles) {
         <div class="search-result-title">${escapeHtml(article.title)}</div>
         <div class="search-result-meta">
           <span class="search-result-source">${escapeHtml(article.source_name || 'Неизвестный источник')}</span>
-          <span class="search-result-date">${formatSearchDate(article.published_at)}</span>
+          <span class="search-result-date">${window.publicationLabel(article.published_at, article.fetched_at)}</span>
         </div>
       </div>
     `).join('');
@@ -296,26 +296,6 @@ function openArticleFromSearch(articleId) {
   } else {
     // Fallback to article page
     window.location.href = window.localizedURL(`/article/${articleId}`);
-  }
-}
-
-function formatSearchDate(dateString) {
-  if (!dateString) return '';
-
-  try {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffHours = Math.floor((now - date) / (1000 * 60 * 60));
-
-    if (diffHours < 1) return 'только что';
-    if (diffHours < 24) return `${diffHours}ч назад`;
-
-    const diffDays = Math.floor(diffHours / 24);
-    if (diffDays < 7) return `${diffDays}д назад`;
-
-    return date.toLocaleDateString('ru-RU');
-  } catch (e) {
-    return '';
   }
 }
 

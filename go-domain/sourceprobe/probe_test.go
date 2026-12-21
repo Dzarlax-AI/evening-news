@@ -21,12 +21,20 @@ func TestProbeResultValidationAcrossSources(t *testing.T) {
 	if out, _, ok := validateResponse(wrap(t, rss, "rss_articles", []any{rssArticle}), "req", rss, nil); !ok || out != "success" {
 		t.Fatal("valid RSS rejected")
 	}
+	for _, date := range []any{nil, ""} {
+		rssArticle["published_at"] = date
+		if _, _, ok := validateResponse(wrap(t, rss, "rss_articles", []any{rssArticle}), "req", rss, nil); !ok {
+			t.Fatal("unknown publication rejected")
+		}
+	}
 	rssArticle["url"] = "https://bad.test@attacker.test"
 	if _, _, ok := validateResponse(wrap(t, rss, "rss_articles", []any{rssArticle}), "req", rss, nil); ok {
 		t.Fatal("unsafe RSS URL accepted")
 	}
 	tg := Source{ID: 2, Name: "Telegram", Type: "telegram", URL: "https://t.me/example"}
 	article := map[string]any{"title": "Title", "url": "https://t.me/example/1", "content": "text", "summary": nil, "published_at": nil, "source_type": "telegram", "source_name": "Telegram", "image_url": nil, "media_files": []any{}, "raw_data": map[string]any{"channel": "example", "access_method": "http", "content_length": 4, "media_info": map[string]any{}, "has_media": false, "media_count": 0, "external_links": []any{}, "hashtags": []any{}, "original_link": nil, "forwarded_from": nil, "message_id": nil, "telegram_url": "https://t.me/example/1"}}
+	article["raw_data"].(map[string]any)["posted_at"] = "2026-10-28T12:00:00Z"
+	article["raw_data"].(map[string]any)["admission_uncertain"] = false
 	telegram := map[string]any{"contract_version": "1", "build_version": "fixture", "request_id": "source-2", "original_url": tg.URL, "final_url": "https://t.me/s/example", "outcome": "success", "fetch_method": "http", "articles": []any{article}}
 	if _, _, ok := validateResponse(wrap(t, tg, "telegram", telegram), "req", tg, nil); !ok {
 		t.Fatal("valid Telegram rejected")
@@ -44,6 +52,10 @@ func TestProbeResultValidationAcrossSources(t *testing.T) {
 	if _, _, ok := validateResponse(wrap(t, page, "page_monitor", result), "req", page, map[string]any{"limit": 20}); !ok {
 		t.Fatal("valid page rejected")
 	}
+	item["published"] = nil
+	if _, _, ok := validateResponse(wrap(t, page, "page_monitor", result), "req", page, map[string]any{"limit": 20}); !ok {
+		t.Fatal("undated listing rejected")
+	}
 	item["id"] = "bad"
 	if _, _, ok := validateResponse(wrap(t, page, "page_monitor", result), "req", page, map[string]any{"limit": 20}); ok {
 		t.Fatal("bad item identity accepted")
@@ -56,7 +68,7 @@ func TestDescriptorDefaultsAndInvalidTelegram(t *testing.T) {
 		t.Fatal("default descriptor")
 	}
 	p := d["page_monitor"].(map[string]any)
-	if len(p["article_selectors"].([]string)) != 22 || d["limit"] != 20 {
+	if len(p["article_selectors"].([]string)) != 23 || d["limit"] != 20 {
 		t.Fatalf("descriptor=%v", d)
 	}
 	s.Type = "telegram"
