@@ -321,6 +321,8 @@ func TestDedicatedWorkflowRoutes(t *testing.T) {
 	cases := []struct{ file, check string }{
 		{"go-tools/extractorcompare/compare.go", "extractor"}, {"go-tools/browsercontract/check.go", "browser"},
 		{"go-tools/go.mod", "browser"}, {"tests/fixtures/a.json", "extractor"},
+		{"go/transport/native_browser.go", "browser"}, {"go/egress/gateway.go", "browser"},
+		{"go/cmd/extract-service/native_runtime.go", "browser"}, {"go-tools/cloakfixture/gate.go", "browser"},
 		{"scripts/shadow_cdp_relay.py", "browser"}, {"scripts/shadow_cdp_relay.py", "extractor"},
 	}
 	for _, tc := range cases {
