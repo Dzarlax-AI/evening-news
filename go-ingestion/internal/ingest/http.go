@@ -745,6 +745,12 @@ func (h *Handler) enrichTelegram(ctx context.Context, articles []telegramArticle
 		}
 		article := &articles[i]
 		ensureTelegramSourceContext(article)
+		// Only short captions are enriched here: this pass shares the
+		// collection deadline. Processing verifies every other linked source
+		// with its own retries.
+		if article.Content == "" || len([]rune(article.Content)) >= 200 {
+			continue
+		}
 		link, ok := article.RawData["original_link"].(string)
 		if !ok || !articlelink.Eligible(link) {
 			continue

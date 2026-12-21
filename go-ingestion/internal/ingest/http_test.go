@@ -658,3 +658,26 @@ func TestShorterTelegramSourceWins(t *testing.T) {
 		t.Fatal("linked body and source context")
 	}
 }
+
+type countingTransport struct{ calls atomic.Int32 }
+
+func (c *countingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	c.calls.Add(1)
+	return nil, errors.New("offline")
+}
+
+func TestTelegramEnrichmentOnlyForShortCaptionsWithinCollection(t *testing.T) {
+	transport := &countingTransport{}
+	h := &Handler{cfg: Config{ExtractorURL: "http://extractor.invalid"}, http: &http.Client{Transport: transport}}
+	link := map[string]any{"original_link": "https://news.example/story"}
+	long := telegramArticle{Content: strings.Repeat("Длинный пост со ссылкой. ", 20), RawData: link}
+	h.enrichTelegram(context.Background(), []telegramArticle{long})
+	if transport.calls.Load() != 0 {
+		t.Fatal("a long caption must leave source verification to processing")
+	}
+	short := telegramArticle{Content: "Коротко", RawData: map[string]any{"original_link": "https://news.example/story"}}
+	h.enrichTelegram(context.Background(), []telegramArticle{short})
+	if transport.calls.Load() == 0 {
+		t.Fatal("a short caption should still be enriched during collection")
+	}
+}
