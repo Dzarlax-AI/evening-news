@@ -6,9 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
+
+const wantNativePolicy = "worker-src 'none'; connect-src https:; sandbox allow-scripts allow-same-origin " +
+	"allow-forms allow-downloads allow-top-navigation allow-modals allow-orientation-lock " +
+	"allow-pointer-lock allow-presentation allow-storage-access-by-user-activation"
 
 // TestNativeWorkerPolicyPreservesResponse retains publisher status, headers and policies when
 // constructing the added worker restriction.
@@ -24,7 +29,7 @@ func TestNativeWorkerPolicyPreservesResponse(t *testing.T) {
 		t.Fatal("status changed")
 	}
 	got := params["responseHeaders"].([]nativeResponseHeader)
-	if !reflect.DeepEqual(got[:len(headers)], original) || !reflect.DeepEqual(headers, original) || got[len(headers)] != (nativeResponseHeader{"Content-Security-Policy", "worker-src 'none'; connect-src https:"}) {
+	if !reflect.DeepEqual(got[:len(headers)], original) || !reflect.DeepEqual(headers, original) || got[len(headers)] != (nativeResponseHeader{"Content-Security-Policy", wantNativePolicy}) {
 		t.Fatal("publisher headers changed or worker policy missing")
 	}
 	raw, _ := json.Marshal(params)
@@ -34,6 +39,99 @@ func TestNativeWorkerPolicyPreservesResponse(t *testing.T) {
 		if _, ok := keys[forbidden]; ok {
 			t.Fatal("response body/request rewrite")
 		}
+	}
+}
+
+func TestNativeResponseWithoutDocument(t *testing.T) {
+	location := []nativeResponseHeader{{"lOcAtIoN", "/next"}}
+	for status := 300; status < 400; status++ {
+		redirect := status == 301 || status == 302 || status == 303 || status == 307 || status == 308
+		if nativeResponseWithoutDocument(status, location) != redirect ||
+			nativeResponseWithoutDocument(status, nil) ||
+			nativeResponseWithoutDocument(status, []nativeResponseHeader{{"Location", " \t"}}) {
+			t.Errorf("incorrect document bypass for status %d", status)
+		}
+	}
+	if !nativeResponseWithoutDocument(204, nil) || !nativeResponseWithoutDocument(205, nil) {
+		t.Error("bodyless response requires replay")
+	}
+}
+
+func TestNativePublisherHeaderBoundary(t *testing.T) {
+	// The original combined limit allowed 65,476 bytes of publisher names and values.
+	for _, size := range []int{65476, 65477} {
+		f := newNativeFixture(t)
+		w := f.worker(t)
+		if err := w.Probe(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		f.mu.Lock()
+		f.responsePolicy = true
+		f.pausedHeaders = []nativeResponseHeader{{"X", strings.Repeat("a", size-1)}}
+		f.mu.Unlock()
+		doc, err := w.Fetch(context.Background(), "https://origin.example/", NativeBrowserOptions{})
+		f.mu.Lock()
+		replies := len(f.responseSessions)
+		f.mu.Unlock()
+		if size > 65476 {
+			if !errors.Is(err, ErrNativePolicy) || !errors.Is(err, ErrNativeOwnershipLost) ||
+				nativeEventReason(err) != "response_policy_invalid" || w.Ready() || len(doc.HTML) != 0 || replies != 0 {
+				t.Fatalf("oversized response did not fail closed: err=%v ready=%t replies=%d", err, w.Ready(), replies)
+			}
+		} else if err != nil || !w.Ready() || doc.StatusCode != 200 || replies != 1 {
+			t.Fatalf("boundary response failed: err=%v replies=%d", err, replies)
+		}
+	}
+}
+
+// This fixture checks installation and notification handling. Only the live
+// browser test can establish whether a popup request reached the origin.
+func TestNativePopupNotificationAfterDocumentReplay(t *testing.T) {
+	for _, tc := range []struct {
+		name, opener string
+		sessions     []string
+	}{
+		{"main", "main-request", []string{"owned-session"}},
+		{"same-session-302", "child-request", []string{"owned-session", "owned-session"}},
+		{"separate-session-302", "child-request", []string{"owned-session", "child-session-0"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newNativeFixture(t)
+			w := f.worker(t)
+			if err := w.Probe(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			f.mu.Lock()
+			f.responsePolicy = true
+			f.popupOnFulfill = tc.opener
+			if tc.opener == "child-request" {
+				f.childStatus = 302 // Renderable without Location. Parent stays 200.
+				if tc.sessions[1] == "child-session-0" {
+					f.childEvents = []nativeFixtureChild{{kind: "iframe", paused: true}}
+				}
+			}
+			f.mu.Unlock()
+
+			doc, err := w.Fetch(context.Background(), "https://origin.example/", NativeBrowserOptions{})
+			if !errors.Is(err, ErrNativeUnsupported) || nativeEventReason(err) != "popup_denied" || len(doc.HTML) != 0 {
+				t.Fatalf("unexpected popup outcome: %v, reason %q", err, nativeEventReason(err))
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if !reflect.DeepEqual(f.responseSessions, tc.sessions) {
+				t.Fatalf("unexpected document replays: %v", f.responseSessions)
+			}
+			var policies []string
+			for _, raw := range f.popupHeaders.([]any) {
+				header := raw.(map[string]any)
+				if header["name"] == "Content-Security-Policy" {
+					policies = append(policies, header["value"].(string))
+				}
+			}
+			if !reflect.DeepEqual(policies, []string{"default-src 'self'", wantNativePolicy}) {
+				t.Fatal("opener replay missing popup sandbox or changed publisher headers")
+			}
+		})
 	}
 }
 

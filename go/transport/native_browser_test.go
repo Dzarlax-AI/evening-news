@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -28,8 +31,11 @@ type nativeFixture struct {
 	budgetRevokeDelay                                                                                                  time.Duration
 	budgetReceipts                                                                                                     map[string]nativeBudgetReceipt
 	responsePolicy, failResponse, stallResponse, exhaustBudgetOnFulfill                                                bool
+	pausedHeaders                                                                                                      []nativeResponseHeader
 	responseParams                                                                                                     map[string]any
 	responseSessions                                                                                                   []string
+	popupOnFulfill                                                                                                     string
+	popupHeaders                                                                                                       any
 	childGuardFail, childRequestURL, childDetach                                                                       string
 	childWire, childRequestBurst, childResumes                                                                         int
 	childNested                                                                                                        bool
@@ -183,11 +189,47 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 			}
 			return true
 		}
-		emitResponse := func(childSession, id string) bool {
-			if !f.responsePolicy {
+		documentResponses := map[string]bool{}
+		type document struct {
+			session, frame, networkID string
+			status                    int
+		}
+		paused := map[string]document{}
+		pauseDocument := func(d document, headers []nativeResponseHeader) bool {
+			if !documentResponses[d.session] {
+				t.Error("document response interception missing")
+				return false
+			}
+			if headers == nil {
+				headers = []nativeResponseHeader{{"Content-Type", "text/html"}, {"Content-Security-Policy", "default-src 'self'"}}
+			}
+			fetchID := "fetch-" + d.networkID
+			paused[fetchID] = d
+			return write(map[string]any{"method": "Network.requestWillBeSent", "sessionId": d.session, "params": map[string]string{
+				"requestId": d.networkID, "frameId": d.frame, "type": "Document",
+			}}) && write(map[string]any{"method": "Fetch.requestPaused", "sessionId": d.session, "params": map[string]any{
+				"requestId": fetchID, "networkId": d.networkID, "frameId": d.frame, "resourceType": "Document",
+				"request": map[string]string{"url": "https://origin.example/"}, "responseStatusCode": d.status,
+				"responseStatusText": http.StatusText(d.status), "responseHeaders": headers,
+			}})
+		}
+		finishDocument := func(d document) bool {
+			if !write(map[string]any{"method": "Network.responseReceived", "sessionId": d.session, "params": map[string]any{
+				"requestId": d.networkID, "frameId": d.frame, "type": "Document", "response": map[string]any{"status": d.status, "headers": map[string]string{}},
+			}}) || !write(map[string]any{"method": "Network.loadingFinished", "sessionId": d.session, "params": map[string]any{
+				"requestId": d.networkID, "encodedDataLength": 0,
+			}}) {
+				return false
+			}
+			if d.frame != "main-frame" {
 				return true
 			}
-			return write(map[string]any{"method": "Fetch.requestPaused", "sessionId": childSession, "params": map[string]any{"requestId": id, "networkId": id, "resourceType": "Document", "request": map[string]string{"url": "https://origin.example/"}, "responseStatusCode": 200, "responseStatusText": "OK", "responseHeaders": []map[string]string{{"name": "Content-Type", "value": "text/html"}, {"name": "Content-Security-Policy", "value": "default-src 'self'"}}}})
+			if f.childStatus != 0 && len(f.childEvents) == 0 {
+				return write(map[string]any{"method": "Page.frameAttached", "sessionId": sessionID, "params": map[string]string{
+					"frameId": "child-frame", "parentFrameId": "main-frame",
+				}}) && pauseDocument(document{sessionID, "child-frame", "child-request", f.childStatus}, nil)
+			}
+			return f.childEventsAtRuntime || emitChildren()
 		}
 
 		emittedRequests := 0
@@ -226,6 +268,7 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 			f.commands = append(f.commands, nativeFixtureCommand{msg.Method, msg.Session})
 			result := map[string]any{}
 			reply := true
+			var fulfilled *document
 			protocolErr := false
 			responseDelay := time.Duration(0)
 			authBurst := 0
@@ -320,10 +363,38 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 				if f.invalidChildReceipt && len(f.closedChildTargets) > 0 {
 					delete(result, "targetInfos")
 				}
+			case "Fetch.enable":
+				patterns, _ := msg.Params["patterns"].([]any)
+				requests := false
+				documentResponses[msg.Session] = false
+				for _, raw := range patterns {
+					pattern, _ := raw.(map[string]any)
+					if pattern["urlPattern"] != "*" {
+						continue
+					}
+					switch pattern["requestStage"] {
+					case "Request":
+						requests = requests || pattern["resourceType"] == nil
+					case "Response":
+						if pattern["resourceType"] == "Document" {
+							documentResponses[msg.Session] = true
+						}
+					}
+				}
+				if !requests || !documentResponses[msg.Session] {
+					protocolErr = true
+					t.Error("missing wildcard request or document response interception")
+				}
+			case "Fetch.disable":
+				delete(documentResponses, msg.Session)
 			case "Page.navigate":
-				if !emitResponse(sessionID, "main-response") {
-					f.mu.Unlock()
-					return
+				if f.responsePolicy {
+					result["frameId"] = "main-frame"
+					if !pauseDocument(document{sessionID, "main-frame", "main-request", f.status}, f.pausedHeaders) {
+						f.mu.Unlock()
+						return
+					}
+					break
 				}
 				if !f.childEventsAtRuntime && !emitChildren() {
 					f.mu.Unlock()
@@ -416,7 +487,7 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 				if f.childStatus != 0 {
 					write(map[string]any{"method": "Network.responseReceived", "sessionId": sessionID, "params": map[string]any{"requestId": "child-request", "frameId": "child-frame", "type": "Document", "response": map[string]any{"status": f.childStatus, "headers": map[string]string{}}}})
 				}
-				if f.responseFailureFrame != "" {
+				if f.responseFailureFrame != "" && documentResponses[sessionID] {
 					frame := f.responseFailureFrame
 					write(map[string]any{"method": "Network.requestWillBeSent", "sessionId": sessionID, "params": map[string]string{"requestId": "failed-document", "frameId": frame, "type": "Document"}})
 					params := map[string]any{"requestId": "failed-fetch", "networkId": "failed-document", "frameId": frame, "resourceType": "Document", "responseErrorReason": "Failed",
@@ -493,6 +564,17 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 				result["data"] = "<html><body>Original synthetic document</body></html>"
 				result["eof"] = true
 			case "Fetch.fulfillRequest", "Fetch.continueResponse":
+				if f.responsePolicy {
+					fetchID, _ := msg.Params["requestId"].(string)
+					d, ok := paused[fetchID]
+					if !ok || msg.Method != "Fetch.fulfillRequest" || msg.Session != d.session || msg.Params["responseCode"] != float64(d.status) {
+						t.Error("expected matching session, request and status on document fulfillment")
+						protocolErr = true
+						break
+					}
+					delete(paused, fetchID)
+					fulfilled = &d
+				}
 				if msg.Method == "Fetch.fulfillRequest" && f.exhaustBudgetOnFulfill {
 					f.budgetMu.Lock()
 					id := fmt.Sprintf("%032x", f.budgetNext)
@@ -552,10 +634,6 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 			case "Fetch.failRequest":
 				responseDelay = f.policyRPCDelay
 			case "Runtime.runIfWaitingForDebugger":
-				if !emitResponse(msg.Session, "child-response") {
-					f.mu.Unlock()
-					return
-				}
 				target := childSessions[msg.Session]
 				if target == "" || childKinds[msg.Session] != "iframe" {
 					t.Error("resumed a non-frame target")
@@ -574,6 +652,17 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 					}
 				}
 				f.childResumes++
+				if f.responsePolicy {
+					status := f.childStatus
+					if status == 0 {
+						status = http.StatusOK
+					}
+					if !pauseDocument(document{msg.Session, target, "child-request", status}, nil) {
+						f.mu.Unlock()
+						return
+					}
+					break
+				}
 				write(map[string]any{"method": "Network.requestWillBeSent", "sessionId": msg.Session, "params": map[string]string{"requestId": target, "frameId": target, "type": "Document"}})
 				write(map[string]any{"method": "Network.responseReceived", "sessionId": msg.Session, "params": map[string]any{"requestId": target, "frameId": target, "type": "Document", "response": map[string]any{"status": 404, "headers": map[string]string{}}}})
 				write(map[string]any{"method": "Network.loadingFinished", "sessionId": msg.Session, "params": map[string]any{"requestId": target, "encodedDataLength": 0}})
@@ -697,6 +786,18 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 				}
 				if !write(response) {
 					return
+				}
+				if fulfilled != nil && !protocolErr {
+					f.mu.Lock()
+					ok := finishDocument(*fulfilled)
+					if ok && f.popupOnFulfill == fulfilled.networkID {
+						f.popupHeaders = msg.Params["responseHeaders"]
+						ok = write(map[string]any{"method": "Page.windowOpen", "sessionId": msg.Session, "params": map[string]string{"url": "https://origin.example/forbidden"}})
+					}
+					f.mu.Unlock()
+					if !ok {
+						return
+					}
 				}
 			}
 			if authBurst > 0 {
@@ -1402,6 +1503,173 @@ func TestNativeBrowserPinnedCloakProbe(t *testing.T) {
 	if w.CheckReady(context.Background()) {
 		t.Fatal("closed native worker recovered readiness")
 	}
+}
+
+// TestNativeBrowserLivePopups requires GO_NATIVE_BROWSER_TEST_POPUPS=1 and
+// GO_BROWSER_TEST_ENDPOINT pointing to a dedicated offline Chromium with
+// --disable-popup-blocking and the Go httptest certificate pinned via
+// --ignore-certificate-errors-spki-list=OJ+e3lINvDPSrrxIkkatieIh0ewV9pPDSMWLCCGTZ6o=
+// Use a disposable profile. The fixture never forwards to external hosts.
+func TestNativeBrowserLivePopups(t *testing.T) {
+	if os.Getenv("GO_NATIVE_BROWSER_TEST_POPUPS") != "1" {
+		t.Skip("requires dedicated offline Chromium with the httptest certificate pinned")
+	}
+	endpoint := browserTestEndpoint(t)
+	u, err := url.Parse(endpoint)
+	if err != nil || validateLoopbackURL(u) != nil {
+		t.Fatal("popup tests require a loopback HTTP debugger")
+	}
+	// noopener allows popup navigation to race the Page.windowOpen handler.
+	const openPopup = "window.open('/popup', '_blank', 'noopener')"
+	for _, tc := range []struct{ name, frame, action string }{
+		{"positive-control", "", openPopup},
+		{"main", "", openPopup},
+		{"child", "/child", openPopup},
+		{"cross-origin", "https://frame.test/child", openPopup},
+		{"link", "", "document.querySelector('a').click()"},
+		{"form", "", "document.querySelector('form').submit()"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var executed, restricted, popups atomic.Int32
+			popupSeen := make(chan struct{})
+			origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/popup":
+					if popups.Add(1) == 1 {
+						close(popupSeen)
+					}
+					w.WriteHeader(http.StatusNoContent)
+				case "/executed":
+					executed.Add(1)
+					if r.URL.Query().Get("domain") == "SecurityError" {
+						restricted.Add(1)
+					}
+					w.WriteHeader(http.StatusNoContent)
+				case "/", "/child":
+					w.Header().Set("Content-Type", "text/html")
+					if r.URL.Path == "/" && tc.frame != "" {
+						fmt.Fprintf(w, `<!doctype html><body>Parent<iframe src="%s"></iframe>`, tc.frame)
+						return
+					}
+					fmt.Fprintf(w, `<!doctype html><body>Opener
+<a href="/popup" target="_blank">Link</a><form action="/popup" target="_blank"></form>
+<script>
+let domain = "allowed";
+try { document.domain = location.hostname } catch (e) { domain = e.name }
+fetch("/executed?domain=" + domain).then(() => { %s; });
+</script>`, tc.action)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer origin.Close()
+			proxy, drain := nativePopupProxy(t, origin.Listener.Addr().String())
+			defer drain()
+			worker, err := NewNativeBrowser(NativeBrowserConfig{
+				Endpoint: endpoint, ProxyURL: proxy.URL, ProxyToken: "sixteen-byte-token", NetworkIsolationVerified: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			defer worker.Close(ctx)
+			if err := worker.Probe(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "positive-control" {
+				// Use the same isolated proxy and opener without installing Fetch guards.
+				res, err := worker.openCDP(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = res.client.call(ctx, res.sessionID, "Page.navigate", map[string]any{"url": "https://opener.test/"}, nil)
+				if err == nil {
+					select {
+					case <-popupSeen:
+					case <-ctx.Done():
+						err = ctx.Err()
+					}
+				}
+				if err := errors.Join(err, res.cleanup()); err != nil {
+					t.Fatal(err)
+				}
+				drain()
+				origin.Close()
+				t.Logf("control executed=%d popup_requests=%d", executed.Load(), popups.Load())
+				if executed.Load() != 1 || popups.Load() != 1 {
+					t.Fatal("expected one unguarded opener and one popup request")
+				}
+				return
+			}
+			doc, err := worker.Fetch(ctx, "https://opener.test/", NativeBrowserOptions{})
+			drain()
+			origin.Close()
+			t.Logf("executed=%d domain_restricted=%d popup_requests=%d", executed.Load(), restricted.Load(), popups.Load())
+			if executed.Load() != 1 || restricted.Load() != 1 || popups.Load() != 0 {
+				t.Error("expected one sandboxed opener and zero popup requests")
+			}
+			if !errors.Is(err, ErrNativeUnsupported) || nativeEventReason(err) != "popup_denied" || len(doc.HTML) != 0 || !worker.Ready() {
+				t.Fatalf("unexpected popup outcome: reason=%q err=%v", nativeEventReason(err), err)
+			}
+		})
+	}
+}
+
+// nativePopupProxy terminates budget requests and tunnels both synthetic
+// origins to the same loopback listener without resolving the requested host.
+func nativePopupProxy(t *testing.T, address string) (*httptest.Server, func()) {
+	var budget nativeFixture
+	var tunnels sync.WaitGroup
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/render-budgets") {
+			budget.serveBudget(w, r)
+			return
+		}
+		if r.Method != http.MethodConnect || (r.Host != "opener.test:443" && r.Host != "frame.test:443") {
+			http.Error(w, "denied", http.StatusForbidden)
+			return
+		}
+		upstream, err := dialLoopback(r.Context(), "tcp", address)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		// Server.Close stops tracking a connection as soon as it is hijacked.
+		tunnels.Add(1)
+		defer tunnels.Done()
+		defer upstream.Close()
+		client, buffered, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer client.Close()
+		deadline := time.Now().Add(10 * time.Second)
+		client.SetDeadline(deadline)
+		upstream.SetDeadline(deadline)
+		io.WriteString(client, "HTTP/1.1 200 Connection Established\r\n\r\n")
+		// Forward buffered bytes through EOF, then let the origin finish
+		// processing the request even if Chromium has already disconnected.
+		sent := make(chan error, 1)
+		go func() {
+			_, err := io.Copy(upstream, buffered.Reader)
+			upstream.(*net.TCPConn).CloseWrite()
+			sent <- err
+		}()
+		if _, err := io.Copy(client, upstream); err != nil {
+			if _, err := io.Copy(io.Discard, upstream); err != nil {
+				t.Errorf("popup origin did not drain: %v", err)
+			}
+		}
+		if err := <-sent; err != nil {
+			t.Errorf("popup tunnel did not drain: %v", err)
+		}
+	}))
+	return proxy, sync.OnceFunc(func() {
+		proxy.Close()
+		tunnels.Wait()
+	})
 }
 
 func TestNativeBrowserControlledOrigin(t *testing.T) {

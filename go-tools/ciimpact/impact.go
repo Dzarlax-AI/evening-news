@@ -28,7 +28,7 @@ const prefix = "github.com/Dzarlax-AI/evening-news/"
 // Exact paths and directory prefixes mirror the dedicated workflow triggers.
 var workflowInputs = map[string][]string{
 	"extractor": {"go/", "go-tools/", "go-processing/", "go-web/templates/public/fragments/feed_core.html", "tests/fixtures/", "scripts/shadow_cdp_relay.py", "scripts/shadow_x11_client.sh", "deploy/news-extractor/", "docker/Dockerfile.extractor", "deploy/compose/extractor-test.yml", ".github/workflows/extractor-service.yml"},
-	"browser":   {"deploy/news-extractor/browser/", "deploy/news-extractor/compose.shared-browser.yml", "deploy/news-extractor/compose.native.yml", "docker/Dockerfile.browser", "scripts/launch_shadow_cloak.py", "scripts/shadow_cdp_relay.py", "scripts/shadow_x11_client.sh", "go-tools/browsercontract/", "go-tools/go.mod", "go-tools/go.sum", ".github/workflows/shared-browser.yml"},
+	"browser":   {"deploy/news-extractor/browser/", "deploy/news-extractor/compose.shared-browser.yml", "deploy/news-extractor/compose.native.yml", "docker/Dockerfile.browser", "scripts/launch_shadow_cloak.py", "scripts/shadow_cdp_relay.py", "scripts/shadow_x11_client.sh", "go-tools/browsercontract/", "go-tools/cloakfixture/", "go-tools/cmd/cloak-fixture/", "go/transport/", "go/egress/", "go/cmd/extract-service/", "go/cmd/extract-egress/", "go-tools/go.mod", "go-tools/go.sum", ".github/workflows/shared-browser.yml"},
 }
 
 // Direct cross-module file reads; other shared test fixtures fail closed.
